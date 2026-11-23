@@ -54,6 +54,7 @@ from app.views.dialogs._tag_row_helpers import (
     node_info as _node_info_fn,
     ply_for_path as _ply_for_path_fn,
 )
+from app.views.dialogs.confirmation_dialog import ConfirmationDialog
 from app.views.dialogs.message_dialog import MessageDialog
 from app.views.dialogs.show_tags_dialog import _TagRowWidget, _PRESET_ORDER
 from app.views.style.style_manager import StyleManager
@@ -619,6 +620,20 @@ class ShowShallowTagsDialog(QDialog):
             )
             return
         self.accept()
+
+    def reject(self) -> None:
+        """Cancel, Esc and the window close button.
+
+        When recording the run failed (``record_pending``) this is the last chance to keep
+        its paid results, so discarding asks first; "No" keeps the dialog open for Save.
+        """
+        if self._record_pending and not ConfirmationDialog.show_confirmation(
+            self._config, "Check Logs",
+            "The results of this Check Logs run haven't been recorded. Discard them?",
+            self,
+        ):
+            return
+        super().reject()
 
     def _clear_stale_flags_after_edit(
         self,

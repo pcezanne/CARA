@@ -9,7 +9,7 @@ import os
 import subprocess
 import sys
 import unittest
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock, call, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -47,6 +47,7 @@ if _QT_OK:
 # ---------------------------------------------------------------------------
 
 _ORIGINAL_DIALOG_INIT = None
+_CONFIRM_PATCH = None
 
 
 def setUpModule():
@@ -62,9 +63,16 @@ def setUpModule():
         _ORIGINAL_DIALOG_INIT(self, *args, **kwargs)
 
     module.ShowShallowTagsDialog.__init__ = init
+    # Cancel in retry mode asks "Discard them?" (tested in test_chess_log_save_model_104.py);
+    # the tests here that Cancel answer it Yes.
+    global _CONFIRM_PATCH
+    _CONFIRM_PATCH = patch.object(module.ConfirmationDialog, "show_confirmation", return_value=True)
+    _CONFIRM_PATCH.start()
 
 
 def tearDownModule():
+    if _CONFIRM_PATCH is not None:
+        _CONFIRM_PATCH.stop()
     if _ORIGINAL_DIALOG_INIT is not None:
         from app.views.dialogs import show_shallow_tags_dialog as module
         module.ShowShallowTagsDialog.__init__ = _ORIGINAL_DIALOG_INIT

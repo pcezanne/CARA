@@ -184,6 +184,104 @@ class TestDialogSaveAndCancelAreEditsOnly(unittest.TestCase):
         env.dc.mark_database_unsaved.assert_called_with(env.db_model)
 
 
+@requires_qt
+class TestNormalModeSaveAfterAutomaticRecording(unittest.TestCase):
+    """The dialog's Save/Cancel in normal mode (the run is already recorded), with real row widgets."""
+
+    def _open(self):
+        env = Env("live_full")
+        _record(env, _charts(env))
+        recorded = env.snapshot()
+        env.dc.mark_database_unsaved.reset_mock()
+        dlg = env.open_dialog()
+        i = next(i for i, (pk, pr, _e) in enumerate(dlg._rows) if pk == "0" and pr == "CLAMP")
+        return env, dlg, dlg._widget_for_row[i], recorded
+
+    def test_editing_an_answer_drops_its_chip_and_keeps_its_old_check_hash(self):
+        from app.services.chess_log_storage_service import ChessLogStorageService as S
+        env, dlg, widget, recorded = self._open()
+        old_hash = recorded[0]["tags"]["0"][0]["check_hash"]
+        widget._why_texts["why"].setPlainText("I blundered a piece")
+        dlg._on_save()
+        entry = env.snapshot()[0]["tags"]["0"][0]
+        self.assertEqual(entry["why"], "I blundered a piece")
+        self.assertNotIn("is_shallow", entry)
+        self.assertEqual(entry["check_hash"], old_hash)               # not cleared, not re-stamped
+        self.assertNotEqual(old_hash, S.compute_check_hash("I blundered a piece"))
+        self.assertGreaterEqual(env.clc.count_unchecked_answers(env.games), 1)   # new text counts as unchecked
+        self.assertEqual(env.snapshot()[1:], recorded[1:])
+
+    def test_restoring_the_original_text_keeps_the_chip_and_stays_checked(self):
+        env, dlg, widget, recorded = self._open()
+        widget._why_texts["why"].setPlainText("changed")
+        widget._why_texts["why"].setPlainText("I blundered")
+        dlg._on_save()
+        self.assertEqual(env.snapshot(), recorded)
+
+    def test_ignore_toggle_is_written(self):
+        env, dlg, widget, recorded = self._open()
+        widget._ignore_check.setChecked(True)
+        dlg._on_save()
+        entry = env.snapshot()[0]["tags"]["0"][0]
+        self.assertTrue(entry["ignore_shallow"])
+        import hashlib
+        self.assertEqual(entry["ignore_text_hash"], hashlib.sha256(b"I blundered").hexdigest())
+        self.assertEqual(entry["check_hash"], recorded[0]["tags"]["0"][0]["check_hash"])
+        self.assertEqual(env.snapshot()[1:], recorded[1:])
+        env.dc.mark_database_unsaved.assert_called_with(env.db_model)
+
+    def test_save_with_no_edits_writes_nothing_and_does_not_mark_unsaved(self):
+        env, dlg, _w, recorded = self._open()
+        dlg._on_save()
+        self.assertEqual(env.snapshot(), recorded)
+        env.dc.mark_database_unsaved.assert_not_called()
+
+    def test_cancel_asks_nothing_in_normal_mode(self):
+        env, dlg, widget, recorded = self._open()
+        widget._why_texts["why"].setPlainText("edit")
+        with patch("app.views.dialogs.show_shallow_tags_dialog.ConfirmationDialog.show_confirmation") as ask:
+            dlg.reject()
+        ask.assert_not_called()
+        self.assertEqual(env.snapshot(), recorded)
+
+
+@requires_qt
+class TestCancelInRetryMode(unittest.TestCase):
+    """Cancel is the last chance to keep a run's results when recording failed: it asks first."""
+
+    def _failed_run_dialog(self):
+        env = Env("live_full")
+        charts = _charts(env)
+        with patch(_STORE, return_value=False):
+            _record(env, charts)
+        self.assertEqual(env.snapshot(), _GOLDEN["live_full"]["before"])
+        return env, env.open_dialog(record_pending=True)
+
+    def test_cancel_asks_and_no_keeps_the_dialog_and_save_still_records(self):
+        env, dlg = self._failed_run_dialog()
+        dlg.show()
+        with patch("app.views.dialogs.show_shallow_tags_dialog.ConfirmationDialog.show_confirmation",
+                   return_value=False) as ask:
+            dlg._cancel_btn.click()
+            dlg.close()                       # the window close button and Esc go through reject() too
+        self.assertEqual(ask.call_count, 2)
+        self.assertIn("haven't been recorded", ask.call_args[0][2])
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(env.snapshot(), _GOLDEN["live_full"]["before"])
+        dlg._on_save()
+        self.assertEqual(env.snapshot(), _GOLDEN["live_full"]["after"])
+
+    def test_cancel_then_yes_discards(self):
+        from PyQt6.QtWidgets import QDialog
+        env, dlg = self._failed_run_dialog()
+        with patch("app.views.dialogs.show_shallow_tags_dialog.ConfirmationDialog.show_confirmation",
+                   return_value=True) as ask:
+            dlg.reject()
+        ask.assert_called_once()
+        self.assertEqual(dlg.result(), QDialog.DialogCode.Rejected)
+        self.assertEqual(env.snapshot(), _GOLDEN["live_full"]["before"])
+
+
 # ---------------------------------------------------------------------------
 # A run that cannot be recorded
 # ---------------------------------------------------------------------------

@@ -1453,34 +1453,6 @@ class MainWindow(QMainWindow):
                     self.controller.get_database_controller().mark_database_unsaved(database_model)
             self.controller.set_status("Notes saved to current game")
 
-    def _save_chess_log_for_current_game(self) -> None:
-        """Save Chess Log moments to the active game's PGN tag (in memory)."""
-        if not self.controller:
-            return
-        chess_log_controller = self.controller.get_chess_log_controller()
-        if chess_log_controller and chess_log_controller.save_tags_for_current_game():
-            self.controller.set_status("Chess Log saved to current game")
-
-    def _save_chess_logs_for_all_games(self) -> None:
-        """Persist dirty Chess Log edits for all games in the multi-game cache."""
-        if not self.controller:
-            return
-        chess_log_controller = self.controller.get_chess_log_controller()
-        if not chess_log_controller:
-            return
-        saved, failed = chess_log_controller.save_all_dirty_games()
-        if saved == 0 and failed == 0:
-            self.controller.set_status("No unsaved Chess Log changes")
-        elif failed == 0:
-            self.controller.set_status(
-                f"Chess Log saved for {saved} game{'s' if saved != 1 else ''}"
-            )
-        else:
-            self.controller.set_status(
-                f"Chess Log saved for {saved} game{'s' if saved != 1 else ''}; "
-                f"{failed} failed"
-            )
-
     def _show_chess_logs_for_all_games(self) -> None:
         """Open Show Chess Logs dialog scoped to tagged games in the active database."""
         if not self.controller:
@@ -1570,13 +1542,32 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def _clear_chess_log_for_current_game(self) -> None:
-        """Clear Chess Log moments for the current game (removes CARAChessLog tags in memory)."""
+        """Clear Chess Log moments for the current game, after confirmation; written into the game at once."""
         if not self.controller:
             return
         chess_log_controller = self.controller.get_chess_log_controller()
-        if chess_log_controller:
-            chess_log_controller.clear_tags_for_current_game()
+        if not chess_log_controller:
+            return
+        game = self.controller.get_game_controller().get_game_model().active_game
+        if game is None:
+            return
+        if not ConfirmationDialog.show_confirmation(
+            self.config,
+            "Clear Chess Log",
+            "Remove all logged moments from the current game? "
+            "This changes the game; it is not saved until you save the database.",
+            self,
+        ):
+            return
+        if chess_log_controller.clear_tags_for_current_game():
             self.controller.set_status("Chess Log cleared for current game")
+        else:
+            MessageDialog.show_warning(
+                self.config, "Chess Log",
+                "The Chess Log was NOT cleared. Writing the change into the game failed, "
+                "so the logged moments are unchanged.",
+                self,
+            )
 
     def _on_highlight_chess_log_moves_toggled(self, checked: bool) -> None:
         """Handle 'Highlight Logged Moments in Moves List' toggle."""

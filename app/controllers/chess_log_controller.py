@@ -17,22 +17,23 @@ from app.utils.pgn_variation_path import decode_path, encode_path, node_at_path
 class ChessLogController(QObject):
     """Controller for Chess Log tagging.
 
-    Maintains an in-memory cache of the current game's moments (paths_data)
-    and writes them back to the PGN tag only on an explicit save gesture,
-    matching the Annotations / Notes explicit-save convention.
+    Keeps an in-memory copy of each game's moments (paths_data) and writes every
+    change straight into the game's PGN tag, then marks its database unsaved, the
+    same as saving a game's notes.  There is no separate save step and no pending
+    state; the copy always equals what is in the game.
 
     Lifecycle:
     - Instantiated by AppController alongside NotesController.
     - Connects to game_model.active_game_changed to reload cache on game switch.
-    - Views call add_moment_at_active_path() on user action, then
-      save_tags_for_current_game() via the Chess Log menu or Ctrl+Alt+L.
+    - Views call add_moment_at_active_path() / clear_tags_for_current_game() on
+      user action; both write into the game before returning.
 
     Owns every logged moment, so it also announces every change: views that
     show Chess Log data subscribe to ``chess_log_changed`` instead of being
     told by whichever caller happened to make the edit.
     """
 
-    # Emitted after any in-memory write (_write_store) or successful persist
+    # Emitted after any cache write (_write_store) or successful persist
     # (_save_single_game).  Payload is the affected game, or None for
     # "several or all games".  A save of many games emits once per game;
     # subscribers debounce.
@@ -54,12 +55,11 @@ class ChessLogController(QObject):
         self._cached_game_id: Optional[int] = None
         self._cached_game: Optional[Any] = None  # game object for the active game
 
-        # Multi-game cache for Tags Report and save-all.  Keyed by id(game) so
-        # two databases with the same sequential game_number cannot collide.
+        # Multi-game cache for the dialogs that show several games.  Keyed by id(game)
+        # so two databases with the same sequential game_number cannot collide.
         # The active game lives in _cached_paths_data/_cached_game_id; inactive
-        # games live here.  Games move between stores on active-game transitions.
+        # games live here.  Both are mirrors of what is stored in the games.
         self._multi_cache: Dict[int, Dict[str, List[Dict[str, Any]]]] = {}  # keyed by id(game)
-        self._dirty_games: Dict[int, Any] = {}  # keyed by id(game) -> GameData
 
         # Nag persistence: once the "more than three moments?" nag has been shown
         # for a game, it is suppressed for the rest of the session (global flag)
@@ -84,11 +84,6 @@ class ChessLogController(QObject):
         # Write-counter per game, bumped by every in-memory cache mutation.
         # Keyed by id(game); reset to 0 on fresh load.
         self._cache_version_by_game: Dict[int, int] = {}
-
-        # Per-game _check_run override: set by ShowShallowTagsDialog._on_save after
-        # a Check Logs run to write the model+date to the PGN.  _save_single_game
-        # consumes and clears each entry after writing.
-        self._pending_check_runs: Dict[int, Dict[str, str]] = {}  # keyed by id(game)
 
         game_model = game_controller.get_game_model()
         game_model.active_game_changed.connect(self._on_active_game_changed)
@@ -154,7 +149,9 @@ class ChessLogController(QObject):
             parent_widget: Unused; kept for signature compatibility.
 
         Returns:
-            True if the moment was added; False if there was nothing to add.
+            True if the moment was written into the game; False if there was
+            nothing to add or the write failed (the cache is then restored from
+            the game, so the moment is not kept anywhere).
         """
         if not entries:
             return False
@@ -176,78 +173,25 @@ class ChessLogController(QObject):
                 new_data[path_key] = list(new_data[path_key]) + tagged
         else:
             new_data[path_key] = tagged
-        self._write_store(game, id(game), new_data)
-        return True
-
-    def save_tags_for_current_game(self) -> bool:
-        """Persist the active game's Chess Log data to its PGN tag.
-
-        Thin wrapper over _save_single_game, the single persist path.
-        Returns False when there is no active game.
-        """
-        game = self._game_controller.get_game_model().active_game
-        if game is None:
-            return False
+        self._write_store(game, id(game), new_data, notify=False)
         return self._save_single_game(game)
 
     def clear_tags_for_current_game(self) -> bool:
-        """Mark all moments for the active game as cleared (pending — save to persist).
+        """Remove all moments from the active game and write that into the game.
 
-        Does NOT write the PGN immediately.  Call save_tags_for_current_game() or
-        save_all_dirty_games() to persist.  Consistent with add_moment_at_active_path.
+        Callers ask the user to confirm first.  Returns False when there is no
+        active game or the write failed (the moments are then restored from the game).
         """
         game = self._game_controller.get_game_model().active_game
         if game is None:
             return False
-        gid = id(game)
-        self._write_store(game, gid, {})
-        self._dirty_games[gid] = game
-        self._cached_original_paths[gid] = self._cached_original_paths.get(gid, {})
-        self._game_controller.get_game_model().metadata_updated.emit()
-        return True
+        self._write_store(game, id(game), {}, notify=False)
+        return self._save_single_game(game)
 
     def game_has_any_tags(self) -> bool:
         """Return True if the current game has any tagged entries across any preset."""
         data = self.get_tags_for_current_game()
         return any(data.values())
-
-    def replace_entries_at_path(
-        self,
-        path_key: str,
-        preset: str,
-        entries: List[Dict[str, Any]],
-        view=None,
-    ) -> None:
-        """Replace all entries for *preset* at *path_key* in the in-memory cache.
-
-        Analogous to add_moment_at_active_path but takes an explicit path_key
-        instead of the game model's active path.  Only the named preset's entries
-        at that path are replaced; other presets at the same path are preserved.
-        In-memory only — call save_tags_for_current_game() to persist to PGN.
-        """
-        tagged = [
-            ChessLogStorageService.make_entry(
-                e["preset"], e["cat"], e.get("why", ""),
-                ignore_shallow=bool(e.get("ignore_shallow")),
-                is_shallow=bool(e.get("is_shallow")),
-                is_vague=bool(e.get("is_vague")),
-                ignore_text_hash=e.get("ignore_text_hash"),
-                check_hash=e.get("check_hash"),
-            )
-            for e in entries
-        ]
-        new_data = dict(self._cached_paths_data)
-        if path_key in new_data:
-            kept = [e for e in new_data[path_key] if e.get("preset") != preset]
-            merged = kept + tagged
-            if merged:
-                new_data[path_key] = merged
-            else:
-                del new_data[path_key]
-        elif tagged:
-            new_data[path_key] = tagged
-        if self._cached_game is not None:
-            self._write_store(self._cached_game, id(self._cached_game), new_data)
 
     def get_tags_for_game(self, game) -> Dict[str, List[Dict[str, Any]]]:
         """Return moments for any game (orphan-filtered copy).
@@ -277,9 +221,10 @@ class ChessLogController(QObject):
     ) -> None:
         """Replace all entries for *preset* at *path_key* for any game.
 
-        Writes to whichever store owns this game (single-game cache if it is
-        the active game, multi-cache otherwise).  Marks the game dirty so
-        save_all_dirty_games() will persist it later.
+        Stages the change in whichever store owns this game (single-game cache if
+        it is the active game, multi-cache otherwise).  Only the dialog Save and
+        ``commit_check_record`` call this, and each follows it at once with
+        ``save_games``, which writes the game; nothing stays staged.
         """
         gid = id(game)
         tagged = [
@@ -313,78 +258,32 @@ class ChessLogController(QObject):
         elif tagged:
             new_data[path_key] = tagged
 
-        self._write_store(game, gid, new_data)
-        self._dirty_games[gid] = game
+        self._write_store(game, gid, new_data, notify=False)
 
-    def save_games(self, games: Iterable) -> Tuple[int, int]:
-        """Persist the given games' Chess Log data and mark each DB unsaved.
+    def save_games(
+        self, games: Iterable, check_runs: Optional[Dict[Any, Dict[str, str]]] = None
+    ) -> Tuple[int, int]:
+        """Write the given games' Chess Log data into the games and mark each DB unsaved.
 
-        Writes the full in-memory cache for each game — including any pending
-        Log-this-Moment edits on the same game — then marks its database unsaved.
-        Commit granularity is the game, not the individual edit: all pending
-        changes for a game land in a single store_tags call.
+        Each game lands in a single store_tags call.  ``check_runs`` maps a game to
+        the ``_check_run`` ({"model", "date"}) to write with it; games absent from the
+        map keep whatever ``_check_run`` they already have.  A game that fails to
+        write is restored from its stored state.
 
         Returns:
             (n_saved, n_failed)
         """
+        check_runs = check_runs or {}
         saved = failed = 0
         for game in games:
-            if self._save_single_game(game):
+            if self._save_single_game(game, check_runs.get(game)):
                 saved += 1
             else:
                 failed += 1
         return saved, failed
-
-    def save_all_dirty_games(self) -> Tuple[int, int]:
-        """Persist every dirty game via ChessLogStorageService.store_tags.
-
-        Returns:
-            (n_saved, n_failed)
-
-        In addition to games tracked in _dirty_games (which covers edits made via
-        ShowTagsDialog / ShowShallowTagsDialog), this also saves the active game's
-        single-game cache when it has unsaved changes.  add_moment_at_active_path
-        writes only to _cached_paths_data without touching _dirty_games, so without
-        this check a Ctrl+Alt+Shift+L after tagging would silently skip the current game.
-        """
-        self._prune_dirty_games_against_open_databases()
-        saved = failed = 0
-
-        # Save the active game's single-game cache if it has unsaved changes and is
-        # not already captured in _dirty_games (the loop below handles that case).
-        current_game = self._game_controller.get_game_model().active_game
-        if current_game is not None and id(current_game) not in self._dirty_games:
-            if self.has_unsaved_changes():
-                if self._save_single_game(current_game):
-                    saved += 1
-                else:
-                    failed += 1
-
-        for gid, game in list(self._dirty_games.items()):
-            if self._save_single_game(game):
-                saved += 1
-            else:
-                failed += 1
-        return saved, failed
-
-    def set_check_run_for_game(self, game: Any, check_run: Dict[str, str]) -> None:
-        """Queue a _check_run dict to be written the next time this game is saved.
-
-        Called only by ``commit_check_record`` (chess_log_check_record_service) after a live Check Logs run,
-        once per game that had at least one note classified.  _save_single_game
-        consumes and clears the entry after writing.
-        """
-        self._pending_check_runs[id(game)] = check_run
 
     def get_check_run_for_game(self, game: Any) -> Optional[Dict[str, Any]]:
-        """Return the _check_run dict for a game, or None if absent.
-
-        A run queued by set_check_run_for_game but not yet saved takes precedence
-        over the stored one.
-        """
-        pending = self._pending_check_runs.get(id(game))
-        if pending:
-            return pending
+        """Return the _check_run dict stored with a game, or None if absent."""
         return ChessLogStorageService.load_check_run(game)
 
     def get_shallow_vague_keys(self, games) -> Tuple[FrozenSet, FrozenSet]:
@@ -464,17 +363,17 @@ class ChessLogController(QObject):
                                 count += 1
         return count
 
-    def _save_single_game(self, game) -> bool:
-        """Persist one game's Chess Log cache and mark its DB unsaved.
+    def _save_single_game(self, game, check_run: Optional[Dict[str, str]] = None) -> bool:
+        """Write one game's Chess Log cache into the game and mark its DB unsaved.
 
-        The only place that persists a game.  Resolves which store owns the game
+        The only place that writes a game.  Resolves which store owns the game
         (single-game cache if it is the active game, multi-cache otherwise),
         calls store_tags (or clear_tags when empty), refreshes the on-disk
-        snapshot, bumps the version counter, marks the DB unsaved, removes the
-        game from _dirty_games and the pending _check_run, and emits
-        metadata_updated once if the game is the active game.  A failed save
-        leaves the pending _check_run queued and the game dirty.
-        Returns True on success.
+        snapshot, bumps the version counter, marks the DB unsaved, and emits
+        metadata_updated once if the game is the active game.  When
+        ``check_run`` is None, store_tags keeps whatever ``_check_run`` the game
+        already has.  A failed write restores the cache from the game, so no
+        unsaved change is left behind.  Returns True on success.
         """
         gid = id(game)
         data = (
@@ -482,10 +381,6 @@ class ChessLogController(QObject):
             if gid == self._cached_game_id
             else self._multi_cache.get(gid, {})
         )
-        # Consume any pending _check_run override from a Check Logs Save.
-        # When present, store_tags writes the new run info; when absent (None),
-        # store_tags auto-preserves whatever _check_run is already in the PGN.
-        check_run = self._pending_check_runs.get(gid)
         if not data:
             ok = ChessLogStorageService.clear_tags(game)
         else:
@@ -499,109 +394,47 @@ class ChessLogController(QObject):
             self._cached_original_paths[gid] = ChessLogStorageService.load_tags(game)
             self._cache_version_by_game[gid] = self._cache_version_by_game.get(gid, 0) + 1
             self._mark_database_unsaved(game)
-            self._dirty_games.pop(gid, None)
-            self._pending_check_runs.pop(gid, None)
             model = self._game_controller.get_game_model()
             if model.active_game is game:
                 # Not Chess Log-only: the PGN and Metadata views show the
                 # CARAChessLog tag that store_tags just wrote.
                 model.metadata_updated.emit()
             self.chess_log_changed.emit(game)
+        else:
+            self._restore_from_game(game)
         return ok
 
-    def has_dirty_games(self) -> bool:
-        """Return True if any multi-game edits are pending a save."""
-        return bool(self._dirty_games)
-
-    def has_unsaved_changes(self) -> bool:
-        """Return True if in-memory cache differs from what's stored in the PGN.
-
-        Compares against _cached_original_paths (captured at load/save time) to
-        avoid calling load_tags(), which has the side effect of setting
-        game.has_chess_log_tags to the disk value and clobbering a pending Clear.
-        Falls back to bool(_cached_paths_data) when no snapshot is available.
-        """
-        game = self._game_controller.get_game_model().active_game
-        if game is None:
-            return False
+    def _restore_from_game(self, game) -> None:
+        """Replace a game's cache with what is stored in the game (after a failed write)."""
+        loaded = ChessLogStorageService.load_tags(game)
         gid = id(game)
-        if gid != self._cached_game_id:
-            return False
-        original = self._cached_original_paths.get(gid)
-        if original is None:
-            return bool(self._cached_paths_data)
-        return self._cached_paths_data != original
+        self._cached_original_paths[gid] = dict(loaded)
+        self._write_store(game, gid, loaded)
 
     # ------------------------------------------------------------------
     # Private helpers
     # ------------------------------------------------------------------
 
     def _on_active_game_changed(self, game) -> None:
-        """Reload cache when the active game changes.
+        """Reload the cache when the active game changes.
 
-        Rule B (deactivation): flush the outgoing active game into _multi_cache
-        so edits made via the Tags Report survive the game switch.
-
-        Rule A (activation): promote from _multi_cache if present, so edits to
-        an inactive game made via the Tags Report are visible once it becomes active.
+        Every change is already written into its game, so the outgoing game's copy
+        is simply dropped; it is read again from the game when next needed.
         """
-        # Rule B — flush outgoing active game into multi-cache
-        old_gid = self._cached_game_id
-        old_game = self._cached_game
-        if old_gid is not None and (self._cached_paths_data or old_gid in self._dirty_games):
-            self._multi_cache[old_gid] = dict(self._cached_paths_data)
-            # Ensure save_all_dirty_games can reach this game.  add_moment_at_active_path
-            # and replace_entries_at_path only write _cached_paths_data; a game that has
-            # unsaved UI edits but was never touched by replace_entries_at_path_for_game
-            # (the only method that explicitly marks dirty) would be silently skipped by
-            # save_all.  setdefault preserves any richer game object already in the map.
-            if old_game is not None and old_gid not in self._dirty_games and self._outgoing_has_real_edits():
-                self._dirty_games[old_gid] = old_game
-
-        if game is None:
-            # Flush outgoing active game's REAL edits into dirty-set before
-            # clearing pointers.  Compare against the OUTGOING game's disk
-            # snapshot — the game model's active_game is already None here.
-            if old_gid is not None and self._outgoing_has_real_edits():
-                self._multi_cache[old_gid] = dict(self._cached_paths_data)
-                self._dirty_games.setdefault(old_gid, old_game)
-            self._cached_paths_data = {}
-            self._cached_game_id = None
-            self._cached_game = None
-            # Prune cache entries whose GameData is no longer in any open DB
-            # (reload / close).  Preserves dirty entries belonging to other
-            # still-open databases.
-            self._prune_dirty_games_against_open_databases()
-            for gid in list(self._multi_cache.keys()):
-                if gid not in self._dirty_games:
-                    del self._multi_cache[gid]
-            for gid in list(self._nag_shown_by_game.keys()):
-                if gid not in self._dirty_games:
-                    del self._nag_shown_by_game[gid]
-            for gid in list(self._cached_original_paths.keys()):
-                if gid not in self._dirty_games:
-                    del self._cached_original_paths[gid]
-            for gid in list(self._resolved_cache.keys()):
-                if gid not in self._dirty_games:
-                    del self._resolved_cache[gid]
-            for gid in list(self._cache_version_by_game.keys()):
-                if gid not in self._dirty_games:
-                    del self._cache_version_by_game[gid]
-        else:
+        self._drop_all_caches()
+        if game is not None:
             self._load_into_cache(game)
 
     def _load_into_cache(self, game) -> None:
         """Load *game* into the single-game cache.
 
-        Rule A: check _multi_cache first so unsaved edits on an inactive game
-        survive being made active.  Remove from _multi_cache once promoted
-        (a game lives in exactly one store at a time).
+        A copy already peeked into _multi_cache is promoted (a game lives in
+        exactly one store at a time); otherwise the game is read.  Either copy
+        equals what is stored in the game.
 
-        On any fresh disk read (either branch), capture a fresh on-disk
-        snapshot into _cached_original_paths for the save-side orphan guard.
-        On _multi_cache promotion the snapshot that was captured on first
-        peek is already correct — don't overwrite with the possibly-edited
-        in-memory dict.
+        On a fresh read, capture an on-disk snapshot into _cached_original_paths
+        for the save-side orphan guard.  On promotion the snapshot captured on
+        the first peek is already correct, so it is left alone.
         """
         gid = id(game)
         # Invalidate the resolved-view cache so the next call recomputes from
@@ -611,8 +444,6 @@ class ChessLogController(QObject):
         if gid in self._multi_cache:
             self._cached_paths_data = self._multi_cache.pop(gid)
             # Keep any in-session nag flag set for this game; don't overwrite from disk.
-            # Snapshot already captured on first peek via get_tags_for_game /
-            # replace_entries_at_path_for_game — leave it alone.
             if gid not in self._cached_original_paths:
                 self._cached_original_paths[gid] = ChessLogStorageService.load_tags(game)
         else:
@@ -636,82 +467,23 @@ class ChessLogController(QObject):
         panel_model.active_database_changed.connect(self._on_active_database_changed)
 
     def _on_active_database_changed(self, _database) -> None:
-        """Preserve unsaved Chess Log edits when the active database changes.
+        """Drop the cached copies when the active database changes; they are re-read from the games."""
+        self._drop_all_caches()
 
-        Flush the outgoing active game's real edits into _multi_cache +
-        _dirty_games (compared against the outgoing game's own disk snapshot
-        — the game model's active_game may already be None or newly-switched
-        by the time this handler runs).  Preserve _dirty_games byte-for-byte
-        and prune only cache-only entries belonging to games no longer in any
-        open database.
-        """
-        old_gid = self._cached_game_id
-        old_game = self._cached_game
-        if old_gid is not None and self._outgoing_has_real_edits():
-            self._multi_cache[old_gid] = dict(self._cached_paths_data)
-            self._dirty_games.setdefault(old_gid, old_game)
-
+    def _drop_all_caches(self) -> None:
         self._cached_game = None
         self._cached_game_id = None
         self._cached_paths_data = {}
+        self._drop_inactive_caches(keep_gid=None)
 
-        self._prune_dirty_games_against_open_databases()
-
-        for gid in list(self._multi_cache.keys()):
-            if gid not in self._dirty_games:
-                del self._multi_cache[gid]
-        for gid in list(self._nag_shown_by_game.keys()):
-            if gid not in self._dirty_games:
-                del self._nag_shown_by_game[gid]
-        for gid in list(self._cached_original_paths.keys()):
-            if gid not in self._dirty_games:
-                del self._cached_original_paths[gid]
-        for gid in list(self._resolved_cache.keys()):
-            if gid not in self._dirty_games:
-                del self._resolved_cache[gid]
-        for gid in list(self._cache_version_by_game.keys()):
-            if gid not in self._dirty_games:
-                del self._cache_version_by_game[gid]
-
-    def _outgoing_has_real_edits(self) -> bool:
-        """True iff the current outgoing-game cache differs from its on-disk snapshot.
-
-        Compares against _cached_original_paths (captured at load/save time) instead
-        of calling load_tags() directly.  load_tags() has the side effect of setting
-        game.has_chess_log_tags to the disk value, which clobbers a pending Clear's
-        False flag and makes the Log column flicker back to ✓ after a game switch.
-        Falls back to bool(_cached_paths_data) when no snapshot is available.
-        """
-        if self._cached_game is None:
-            return False
-        gid = id(self._cached_game)
-        original = self._cached_original_paths.get(gid)
-        if original is None:
-            return bool(self._cached_paths_data)
-        return self._cached_paths_data != original
-
-    def _prune_dirty_games_against_open_databases(self) -> None:
-        """Drop _dirty_games (and companion dicts) for games no longer in any
-        open database. Prevents stale GameData refs from being written to by
-        save_all_dirty_games and from being double-counted.
-        """
-        if self._database_controller is None:
-            return
-        panel_model = self._database_controller.get_panel_model()
-        if panel_model is None:
-            return
-        live_ids: set = set()
-        for db_model in panel_model.get_all_database_models():
-            for g in db_model.get_all_games():
-                live_ids.add(id(g))
-        for gid in list(self._dirty_games.keys()):
-            if gid not in live_ids:
-                del self._dirty_games[gid]
-                self._multi_cache.pop(gid, None)
-                self._nag_shown_by_game.pop(gid, None)
-                self._cached_original_paths.pop(gid, None)
-                self._resolved_cache.pop(gid, None)
-                self._cache_version_by_game.pop(gid, None)
+    def _drop_inactive_caches(self, keep_gid: Optional[int]) -> None:
+        """Forget every game's copy except ``keep_gid``'s (the copies are mirrors of the games)."""
+        for store in (
+            self._multi_cache, self._nag_shown_by_game, self._cached_original_paths,
+            self._resolved_cache, self._cache_version_by_game,
+        ):
+            for gid in [g for g in store if g != keep_gid]:
+                del store[gid]
 
     def _mark_database_unsaved(self, game) -> None:
         if self._database_controller is None or game is None:
@@ -728,13 +500,17 @@ class ChessLogController(QObject):
         game,
         gid: int,
         new_data: Dict[str, List[Dict[str, Any]]],
+        notify: bool = True,
     ) -> None:
         """Update a game's Chess Log store in-memory and sync all dependent state.
 
         This is the ONLY method that may write _cached_paths_data, _multi_cache[gid],
         or game.has_chess_log_tags for user-visible operations (Log, Clear, Edit).
         Bumps the version counter, emits dataChanged on the Log column when the
-        has_chess_log_tags flag transitions, and emits chess_log_changed.
+        has_chess_log_tags flag transitions, and emits chess_log_changed unless
+        ``notify`` is False.  Callers that write the game straight afterwards
+        (Log, Clear, a dialog Save) pass False: ``_save_single_game`` announces the
+        change once it is written.
         """
         old_has = getattr(game, "has_chess_log_tags", False)
         if gid == self._cached_game_id:
@@ -745,7 +521,8 @@ class ChessLogController(QObject):
         self._cache_version_by_game[gid] = self._cache_version_by_game.get(gid, 0) + 1
         if old_has != game.has_chess_log_tags:
             self._notify_database_row_changed(game)
-        self.chess_log_changed.emit(game)
+        if notify:
+            self.chess_log_changed.emit(game)
 
     def _notify_database_row_changed(self, game) -> None:
         """Emit dataChanged for the game's Log column in the database panel."""

@@ -47,6 +47,7 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = self.stored
         ctrl.count_unchecked_answers.return_value = 0
+        ctrl.save_games.return_value = (1, 0)
         return ShowShallowTagsDialog(
             {}, [self.game], ctrl, shallow_keys=shallow_keys, saved_mode=saved_mode,
         )

@@ -38,7 +38,6 @@ from app.controllers.chess_log_charts_controller import (
     ChessLogChartsController,
     CheckLogMoment,
 )
-from app.views.dialogs.chess_log_save_message_dialog import SaveCancelMessageDialog
 from app.views.dialogs.message_dialog import MessageDialog
 from app.services.ai_service import TokenUsage
 from app.services.chess_log_narrative_service import sanitize_narrative_markdown
@@ -73,6 +72,9 @@ class DetailChessLogChartsView(QWidget):
         # shallow_ready handler to show inline in the dialog rather than a
         # separate message dialog.
         self._pending_partial_message: Optional[str] = None
+        # Set when recording the run's results failed and the results dialog follows;
+        # consumed by the next shallow_ready handler.
+        self._pending_record_failure: Optional[str] = None
 
         self._build_ui()
         self._apply_styling()
@@ -95,6 +97,7 @@ class DetailChessLogChartsView(QWidget):
                 self._controller.shallow_ready.disconnect(self._on_shallow_ready)
                 self._controller.shallow_failed.disconnect(self._on_shallow_failed)
                 self._controller.shallow_partial.disconnect(self._on_shallow_partial)
+                self._controller.check_record_failed.disconnect(self._on_check_record_failed)
                 self._controller.ai_configured_changed.disconnect(self._on_ai_configured_changed)
                 self._controller.ai_model_changed.disconnect(self._on_ai_model_changed)
                 self._controller.results_invalidated.disconnect(self._clear_narrative_and_check_logs)
@@ -116,6 +119,7 @@ class DetailChessLogChartsView(QWidget):
         controller.shallow_ready.connect(self._on_shallow_ready)
         controller.shallow_failed.connect(self._on_shallow_failed)
         controller.shallow_partial.connect(self._on_shallow_partial)
+        controller.check_record_failed.connect(self._on_check_record_failed)
         controller.ai_configured_changed.connect(self._on_ai_configured_changed)
         controller.ai_model_changed.connect(self._on_ai_model_changed)
         controller.results_invalidated.connect(self._clear_narrative_and_check_logs)
@@ -667,6 +671,7 @@ class DetailChessLogChartsView(QWidget):
         self._flagged_box.setVisible(False)
         self._shallow_token_label.setText("")
         self._pending_partial_message = None
+        self._pending_record_failure = None
 
     def _reset_player_selection(self) -> None:
         self._player_combo.blockSignals(True)
@@ -708,6 +713,9 @@ class DetailChessLogChartsView(QWidget):
         self._refresh_ai_state()
         partial_notice = self._pending_partial_message
         self._pending_partial_message = None
+        record_failure = self._pending_record_failure
+        self._pending_record_failure = None
+        record_pending = bool(record_failure)
         if not self._controller:
             return
         if not shallow_keys and not vague_keys:
@@ -716,17 +724,16 @@ class DetailChessLogChartsView(QWidget):
             ).get("shallow_notes", {}).get("none_found", {})
             title = msgs.get("title", "Nothing Flagged")
             message = msgs.get("message_template", "No shallow notes or vague lessons found — great job.")
-            # Something was checked → offer to record it; a run that checked nothing has nothing to save.
-            can_save = bool(classified_keys)
-            if can_save:
-                message = f"{message}<br><br>{msgs.get('save_explanation', '')}"
+            # The run's results are already recorded; this is a plain message.
+            if record_failure:
+                message = f"{html.escape(record_failure)}<br><br>{message}<br><br>Run Check Logs again to record it."
             if partial_notice:
                 message = f"{html.escape(partial_notice)}<br><br>{message}"
-            if not can_save:
-                MessageDialog.show_information(self._config, title, message, self)
-            elif SaveCancelMessageDialog.ask(self._config, title, message, self):
-                self._controller.save_clean_check_run(classified_keys)
+            MessageDialog.show_information(self._config, title, message, self)
             return
+        dialog_notice = "\n".join(
+            n for n in (f"{record_failure} Save will try again." if record_failure else "", partial_notice) if n
+        ) or None
         games = self._controller.resolve_games()
         chess_log_ctrl = self._controller.get_chess_log_controller()
         if not chess_log_ctrl:
@@ -743,10 +750,11 @@ class DetailChessLogChartsView(QWidget):
             shallow_keys=shallow_keys,
             vague_keys=vague_keys,
             classified_keys=classified_keys,
-            partial_notice=partial_notice,
+            partial_notice=dialog_notice,
             source_label=source_label,
             model_label=model_label,
             check_run_info=check_run_info,
+            record_pending=record_pending,
             parent=self,
         )
         dlg.exec()
@@ -760,6 +768,13 @@ class DetailChessLogChartsView(QWidget):
 
     def _on_shallow_partial(self, message: str) -> None:
         self._pending_partial_message = message
+
+    def _on_check_record_failed(self, message: str, results_follow: bool) -> None:
+        """Recording a run's results failed: say so now, or with the results that follow."""
+        if results_follow:
+            self._pending_record_failure = message
+            return
+        MessageDialog.show_warning(self._config, "Check Logs", html.escape(message), self)
 
     def _refresh_ai_state(self, prefer_default: bool = False) -> None:
         configured = bool(self._controller and self._controller.is_ai_configured())

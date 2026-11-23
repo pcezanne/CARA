@@ -55,7 +55,7 @@ class TestChessLogControllerStoreIsPrivate(unittest.TestCase):
     """The per-game stores belong to ChessLogController: nothing else reads or writes them."""
 
     _PRIVATE = {
-        "_nag_shown_by_game", "_pending_check_runs", "_dirty_games", "_resolved_cache",
+        "_nag_shown_by_game", "_resolved_cache",
         "_cache_version_by_game", "_cached_original_paths", "_multi_cache",
         "_cached_paths_data", "_cached_game_id",
     }
@@ -63,13 +63,10 @@ class TestChessLogControllerStoreIsPrivate(unittest.TestCase):
     def test_no_code_outside_the_owner_touches_its_stores(self):
         self.assertEqual(_attribute_uses(self._PRIVATE, {_OWNER_CTRL}), [])
 
-    def test_pending_check_runs_written_only_by_set_and_save(self):
-        writers = _writers_by_function(_OWNER_CTRL, "ChessLogController", {"_pending_check_runs"})
-        # set_check_run_for_game queues; _save_single_game consumes (pop is a call, not an assignment).
-        self.assertEqual(writers, {"_pending_check_runs": {"__init__"}})
+    def test_there_is_no_pending_state_to_write(self):
         src = (_REPO / _OWNER_CTRL).read_text(encoding="utf-8")
-        self.assertEqual(src.count("self._pending_check_runs[id(game)] ="), 1)
-        self.assertEqual(src.count("self._pending_check_runs.pop("), 1)
+        for name in ("_pending_check_runs", "_dirty_games"):
+            self.assertNotIn(name, src)
 
     def test_nag_flag_written_only_by_load_and_confirm(self):
         src = (_REPO / _OWNER_CTRL).read_text(encoding="utf-8")

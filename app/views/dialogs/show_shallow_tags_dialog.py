@@ -1,14 +1,13 @@
 """Dialog that shows rows flagged as shallow or vague-lesson from the current corpus.
 
-Save/Cancel model: edits are buffered in the row widgets until the user clicks
-Save.  Save writes ``is_shallow=True`` / ``is_vague=True`` on every shown row
-(per key membership), clears stale flags on entries classified-clean this run
-(scoped to ``classified_keys`` only — entries the classifier didn't touch this
-run are never modified), then saves the affected games and marks each database
-unsaved.  The writing is done by ``commit_check_record`` (the one check-record
-writer, shared with the Nothing Flagged Save); this dialog only gathers its rows'
-decisions and calls it.  Cancel and the
-window close button discard all edits.
+Save/Cancel model: a Check Logs run records its own results (verdict flags, check
+hashes, stale-flag clears, ``_check_run``) as soon as it finishes, before this dialog
+opens (``commit_check_record``, called by the charts controller).  Edits made here
+(Ignore toggles, changed answers) are buffered in the row widgets until Save.  Save
+writes only those edits into the games and marks each database unsaved; Cancel and
+the window close button discard them, and the recorded verdicts stay.  The one
+exception is ``record_pending``: when recording the run failed, this dialog opens
+with a notice and its Save records the run again as well.
 
 The Ignore checkbox (via ``_TagRowWidget(show_ignore_checkbox=True)``) lets
 the user dismiss rows from future runs.  The row stays visible for the rest of
@@ -38,7 +37,12 @@ from PyQt6.QtWidgets import (
 
 from datetime import datetime, timezone
 
-from app.services.chess_log_check_record_service import CheckRowDecision, commit_check_record
+from app.services.chess_log_check_record_service import (
+    commit_check_record,
+    make_row_decision,
+    select_flagged_rows,
+    stamp_entries,
+)
 from app.services.chess_log_storage_service import ChessLogStorageService
 from app.utils.chess_log_best_move import resolve_best_move_for_path
 from app.utils.help_icon import make_help_icon
@@ -83,7 +87,10 @@ class ShowShallowTagsDialog(QDialog):
         classified_keys: frozenset of (game, path_key, preset, cat) 4-tuples that were
             sent to the classifier AND received a parsed verdict this run.
             ``shallow_keys ∪ vague_keys ⊆ classified_keys``.  Only entries in this set
-            may be modified by Save; entries outside it are never touched.
+            may be modified by the run's recording; entries outside it are never touched.
+        record_pending: True only when recording this run's results failed; Save then
+            records them again together with the user's edits.  Otherwise Save writes
+            only the user's edits.
     """
 
     def __init__(
@@ -100,6 +107,7 @@ class ShowShallowTagsDialog(QDialog):
         check_run_info: Optional[Dict[str, str]] = None,
         window_title: str = "Check Logs",
         saved_mode: bool = False,
+        record_pending: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -112,8 +120,8 @@ class ShowShallowTagsDialog(QDialog):
         self._partial_notice = partial_notice
         self._source_label = source_label
         self._model_label = model_label
-        # check_run_info: {"model": "...", "date": "..."} written to each game's PGN on Save.
-        # None in Saved-Logs mode (no new classification this session).
+        # check_run_info: {"model": "...", "date": "..."} shown in the header.  The run
+        # recorded it already; None in Saved-Logs mode (no new classification this session).
         self._check_run_info: Optional[Dict[str, str]] = check_run_info
         self._games_in_scope = list(games)
         # Saved mode = explicitly flagged by the caller (opened from Menu, not from a
@@ -121,6 +129,7 @@ class ShowShallowTagsDialog(QDialog):
         # Using an explicit flag avoids treating a live run that parsed zero entries
         # (all-fail) as Saved mode.
         self._is_saved_mode: bool = saved_mode
+        self._record_pending: bool = record_pending
 
         # Unchecked count: answers in scope that haven't been checked yet.
         # Only computed in Saved mode — in live mode the banner is never shown.
@@ -139,30 +148,17 @@ class ShowShallowTagsDialog(QDialog):
 
         preset_rank = {p: i for i, p in enumerate(_PRESET_ORDER)}
 
+        rows_by_game: Dict[int, List[Tuple[Any, str, str, List[Dict[str, Any]]]]] = {}
+        for game, path_key, preset, entries in select_flagged_rows(controller, games, self._flagged_keys):
+            rows_by_game.setdefault(id(game), []).append((game, path_key, preset, entries))
+
         for game in games:
             pgn_game = self._parse_pgn(game)
-            tags = controller.get_tags_for_game(game)
-
-            game_rows: List[Tuple[int, int, str, str, List[Dict[str, Any]]]] = []
-            for path_key, all_entries in tags.items():
-                if not all_entries:
-                    continue
-                path = decode_path(path_key)
-                if path is None:
-                    continue
-
-                by_preset: Dict[str, List[Dict[str, Any]]] = {}
-                for entry in all_entries:
-                    p = entry.get("preset", "")
-                    by_preset.setdefault(p, []).append(entry)
-
-                for preset, entries in by_preset.items():
-                    if not self._moment_has_flag(game, path_key, preset):
-                        continue
-                    ply = _ply_for_path_fn(pgn_game, path)
-                    rank = preset_rank.get(preset, len(_PRESET_ORDER))
-                    game_rows.append((ply, rank, path_key, preset, entries))
-
+            game_rows = []
+            for _g, path_key, preset, entries in rows_by_game.get(id(game), []):
+                ply = _ply_for_path_fn(pgn_game, decode_path(path_key))
+                rank = preset_rank.get(preset, len(_PRESET_ORDER))
+                game_rows.append((ply, rank, path_key, preset, entries))
             game_rows.sort(key=lambda r: (r[0], r[1]))
             for _, _, path_key, preset, entries in game_rows:
                 self._rows.append((path_key, preset, entries))
@@ -210,51 +206,11 @@ class ShowShallowTagsDialog(QDialog):
     # 4-tuple key helpers
     # ------------------------------------------------------------------
 
-    def _moment_has_flag(self, game, pk: str, preset: str) -> bool:
-        """True if any per-cat key for this moment is in flagged_keys."""
-        if preset == "3x3":
-            return any(
-                (game, pk, "3x3", cat) in self._flagged_keys
-                for cat in ("Why1", "Why2", "Why3", "Why4")
-            )
-        return (game, pk, preset, "") in self._flagged_keys
-
-    def _is_shallow_key(self, game, pk: str, preset: str, cat: str) -> bool:
-        if preset == "3x3":
-            return (game, pk, "3x3", cat) in self._shallow_keys
-        return (game, pk, preset, "") in self._shallow_keys
-
-    def _is_vague_key(self, game, pk: str, preset: str, cat: str) -> bool:
-        if preset == "3x3":
-            return (game, pk, "3x3", cat) in self._vague_keys
-        return (game, pk, preset, "") in self._vague_keys
-
     def _stamp_entries(
         self, game, pk: str, preset: str, entries: List[Dict[str, Any]]
     ) -> List[Dict[str, Any]]:
-        """Return entries with is_shallow / is_vague stamped per 4-tuple key membership.
-
-        For 3x3 entries whose Ignore is honoured but whose chip flag is absent from
-        storage (e.g. dropped by a prior bug), the flag is inferred from cat so the
-        chip always appears in the dialog.
-        """
-        result = []
-        for e in entries:
-            e_copy = dict(e)
-            cat = e.get("cat", "")
-            if self._is_shallow_key(game, pk, preset, cat):
-                if preset != "3x3" or cat in ("Why1", "Why2", "Why3"):
-                    e_copy["is_shallow"] = True
-            if self._is_vague_key(game, pk, preset, cat):
-                if preset != "3x3" or cat == "Why4":
-                    e_copy["is_vague"] = True
-            if preset == "3x3" and ChessLogStorageService.is_entry_ignore_honoured(e):
-                if cat in ("Why1", "Why2", "Why3") and not e_copy.get("is_shallow"):
-                    e_copy["is_shallow"] = True
-                elif cat == "Why4" and not e_copy.get("is_vague"):
-                    e_copy["is_vague"] = True
-            result.append(e_copy)
-        return result
+        """Return entries with is_shallow / is_vague stamped per 4-tuple key membership."""
+        return stamp_entries(game, pk, preset, entries, self._shallow_keys, self._vague_keys)
 
     @staticmethod
     def _parse_pgn(game_data):
@@ -630,46 +586,38 @@ class ShowShallowTagsDialog(QDialog):
         )
 
     def _on_save(self) -> None:
-        """Gather each shown row's decision and hand them to the one check-record writer."""
-        rows = []
-        for i, (path_key, preset, _) in enumerate(self._rows):
-            game = self._row_games[i]
-            original = self._original_snapshot.get(i, [])
-            flags_missing = any(
-                (
-                    self._is_shallow_key(game, path_key, preset, e.get("cat", ""))
-                    and not e.get("is_shallow")
-                ) or (
-                    self._is_vague_key(game, path_key, preset, e.get("cat", ""))
-                    and not e.get("is_vague")
-                )
-                for e in original
+        """Write the user's edits through the one check-record writer.
+
+        The run's results were recorded when it finished, so with no edits this writes
+        nothing (apart from repairing a chip flag missing from storage).  Only when the
+        recording failed (``record_pending``) does Save record the run again.
+        """
+        rows = [
+            make_row_decision(
+                self._row_games[i], path_key, preset,
+                self._original_snapshot.get(i, []), self._pending_entries(i),
+                self._shallow_keys, self._vague_keys,
             )
-            # Repair: a honoured-Ignore entry missing its chip flag (dropped by the
-            # stale-clear bug) is forced out so the inference in _stamp_entries writes it back.
-            inference_repair_needed = preset == "3x3" and any(
-                ChessLogStorageService.is_entry_ignore_honoured(e)
-                and not e.get("is_shallow") and not e.get("is_vague")
-                for e in original
-            )
-            rows.append(CheckRowDecision(
-                game=game,
-                path_key=path_key,
-                preset=preset,
-                entries=self._pending_entries(i),
-                original=original,
-                baseline=self._stamp_entries(game, path_key, preset, original),
-                force_write=flags_missing or inference_repair_needed,
-            ))
-        commit_check_record(
+            for i, (path_key, preset, _) in enumerate(self._rows)
+        ]
+        result = commit_check_record(
             self._controller,
             self._games_in_scope,
             rows,
             self._shallow_keys,
             self._vague_keys,
-            self._classified_keys,
-            self._check_run_info,
+            self._classified_keys if self._record_pending else frozenset(),
+            self._check_run_info if self._record_pending else None,
         )
+        if result.failed:
+            s = "" if result.failed == 1 else "s"
+            MessageDialog.show_warning(
+                self._config, "Check Logs",
+                f"{result.failed} game{s} could not be saved; the changes in "
+                f"{'it' if result.failed == 1 else 'them'} were not kept. Press Save to try again.",
+                self,
+            )
+            return
         self.accept()
 
     def _clear_stale_flags_after_edit(

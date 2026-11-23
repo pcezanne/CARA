@@ -550,7 +550,14 @@ class DetailMovesListView(QWidget):
         if not entries:
             return
 
-        self._chess_log_controller.add_moment_at_active_path(entries, self)
+        if not self._chess_log_controller.add_moment_at_active_path(entries, self):
+            from app.views.dialogs.message_dialog import MessageDialog
+            MessageDialog.show_warning(
+                self.config, "Chess Log",
+                "The moment was NOT saved. Writing it into the game failed, so nothing "
+                "was kept. Please log the moment again.",
+                self,
+            )
 
     def _on_show_tags(self) -> None:
         """Open the Show Tags dialog for the current game."""

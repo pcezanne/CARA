@@ -84,7 +84,6 @@ class TestChessLogMenuLabels(unittest.TestCase):
         from app.views.menus.chess_log_menu import setup_chess_log_menu
         mw = QMainWindow()
         for name in ("_show_chess_log_settings", "_clear_chess_log_for_current_game",
-                     "_save_chess_log_for_current_game", "_save_chess_logs_for_all_games",
                      "_show_chess_logs_for_all_games", "_show_saved_shallow_logs"):
             setattr(mw, name, lambda *a, **k: None)
         mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
@@ -93,8 +92,14 @@ class TestChessLogMenuLabels(unittest.TestCase):
         setup_chess_log_menu(mw, mw.menuBar())
         self.assertEqual(mw.chess_log_settings_action.text(), "Chess Log Settings…")
         self.assertEqual(mw.clear_chess_log_action.text(), "Clear Chess Log for current game")
-        self.assertEqual(mw.save_chess_log_action.text(), "Save Chess Log to current game")
-        self.assertEqual(mw.save_all_chess_logs_action.text(), "Save Chess Logs for all games")
+        # #104: there is no separate save step, so no Save items and no save shortcut.
+        self.assertFalse(hasattr(mw, "save_chess_log_action"))
+        self.assertFalse(hasattr(mw, "save_all_chess_logs_action"))
+        chess_log_menu = next(a.menu() for a in mw.menuBar().actions() if a.text() == "Chess Log")
+        menu_texts = [a.text() for a in chess_log_menu.actions() if not a.isSeparator()]
+        self.assertFalse([t for t in menu_texts if t.startswith("Save Chess Log")])
+        shortcuts = [a.shortcut().toString() for a in chess_log_menu.actions()]
+        self.assertNotIn("Ctrl+Alt+L", shortcuts)
         self.assertEqual(mw.show_all_chess_logs_action.text(), "Show Logged Moments for All Games")
         self.assertEqual(mw.show_saved_shallow_logs_action.text(), "Show Shallow/Vague Logs")
         self.assertEqual(mw.highlight_chess_log_moves_action.text(), "Highlight Logged Moments in Moves List")
@@ -239,9 +244,10 @@ class TestShallowVagueLogsTitles(unittest.TestCase):
 
 
 class TestConfigWording(unittest.TestCase):
-    def test_save_explanation_names_menu_item(self):
-        msg = _config()["ui"]["dialogs"]["chess_log_messages"]["shallow_notes"]["none_found"]["save_explanation"]
-        self.assertEqual(msg, "Save records these notes as checked, so Show Shallow/Vague Logs won't count them as new.")
+    def test_nothing_flagged_wording_has_no_save_explanation(self):
+        none_found = _config()["ui"]["dialogs"]["chess_log_messages"]["shallow_notes"]["none_found"]
+        self.assertEqual(none_found["message_template"], "No shallow notes or vague lessons found — great job.")
+        self.assertNotIn("save_explanation", none_found)
 
     def test_help_text_names_menu_item(self):
         help_text = _config()["ui"]["dialogs"]["shallow"]["help_text"]

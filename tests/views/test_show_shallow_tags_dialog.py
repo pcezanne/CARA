@@ -39,6 +39,38 @@ if _QT_OK:
     _APP = QApplication.instance() or QApplication(sys.argv[:1])
 
 # ---------------------------------------------------------------------------
+# #104: a live run records its own results when it finishes, so the dialog's Save writes only the
+# user's edits.  The tests below exercise the writer (commit_check_record) through the one Save that
+# still passes the run's ``classified_keys``: the dialog opened with ``record_pending`` after
+# recording failed.  Live dialogs built here therefore get ``record_pending=True``.  The automatic
+# recording and the edits-only Save are covered in tests/test_chess_log_save_model_104.py.
+# ---------------------------------------------------------------------------
+
+_ORIGINAL_DIALOG_INIT = None
+
+
+def setUpModule():
+    global _ORIGINAL_DIALOG_INIT
+    if not _QT_OK:
+        return
+    from app.views.dialogs import show_shallow_tags_dialog as module
+    _ORIGINAL_DIALOG_INIT = module.ShowShallowTagsDialog.__init__
+
+    def init(self, *args, **kwargs):
+        if kwargs.get("classified_keys") and not kwargs.get("saved_mode"):
+            kwargs.setdefault("record_pending", True)
+        _ORIGINAL_DIALOG_INIT(self, *args, **kwargs)
+
+    module.ShowShallowTagsDialog.__init__ = init
+
+
+def tearDownModule():
+    if _ORIGINAL_DIALOG_INIT is not None:
+        from app.views.dialogs import show_shallow_tags_dialog as module
+        module.ShowShallowTagsDialog.__init__ = _ORIGINAL_DIALOG_INIT
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
@@ -85,6 +117,7 @@ def _make_controller(tags_by_game=None):
     ctrl.get_shallow_vague_keys.side_effect = lambda games: ChessLogController.get_shallow_vague_keys(ctrl, games)
     ctrl.get_custom_categories.return_value = []
     ctrl.replace_entries_at_path_for_game = MagicMock(side_effect=_replace_entries)
+    ctrl.save_games = MagicMock(return_value=(1, 0))
     return ctrl
 
 
@@ -195,7 +228,7 @@ class TestLiveEdit(unittest.TestCase):
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
 
         dlg._on_save()
 
@@ -390,7 +423,7 @@ class TestSaveModel(unittest.TestCase):
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
 
         dlg._on_save()
 
@@ -416,7 +449,7 @@ class TestSaveModel(unittest.TestCase):
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
 
         dlg._on_save()
 
@@ -438,7 +471,7 @@ class TestSaveModel(unittest.TestCase):
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
 
         dlg.reject()
 
@@ -454,7 +487,7 @@ class TestSaveModel(unittest.TestCase):
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
 
         dlg.close()
 
@@ -472,7 +505,7 @@ class TestSaveModel(unittest.TestCase):
         dlg_c, ctrl_c = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl_c.save_games = MagicMock()
+        ctrl_c.save_games = MagicMock(return_value=(1, 0))
         dlg_c._row_widgets[0]._ignore_check.setChecked(True)
         dlg_c.reject()
         ctrl_c.replace_entries_at_path_for_game.assert_not_called()
@@ -481,7 +514,7 @@ class TestSaveModel(unittest.TestCase):
         dlg_s, ctrl_s = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl_s.save_games = MagicMock()
+        ctrl_s.save_games = MagicMock(return_value=(1, 0))
         dlg_s._row_widgets[0]._ignore_check.setChecked(True)
         dlg_s._on_save()
         calls = ctrl_s.replace_entries_at_path_for_game.call_args_list
@@ -504,7 +537,7 @@ class TestSaveModel(unittest.TestCase):
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
 
         dlg._on_save()
 
@@ -529,7 +562,7 @@ class TestSaveModel(unittest.TestCase):
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
 
         dlg._on_save()
 
@@ -549,7 +582,7 @@ class TestSaveModel(unittest.TestCase):
 
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         ctrl = _make_controller({1: tags_a, 2: tags_b})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         dlg = ShowShallowTagsDialog(
             config={},
             games=[game_a, game_b],
@@ -801,7 +834,7 @@ class TestVagueKeysSaveModel(unittest.TestCase):
             entries_list.append(_make_entry("3x3", "Why1", "I wanted to trade queens"))
         entries = {path_key: entries_list}
         ctrl = _make_controller({1: entries})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         sk = frozenset({(game, path_key, "3x3", "Why1")} if shallow else [])
         vk = frozenset({(game, path_key, "3x3", "Why4")} if vague else [])
         ck = frozenset(sk | vk)
@@ -843,7 +876,7 @@ class TestVagueKeysSaveModel(unittest.TestCase):
             "0.0": [stale],
         }
         ctrl = _make_controller({1: tags})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         sk = frozenset({(game, "0", "CLAMP", "")})
         ck = frozenset({(game, "0", "CLAMP", ""), (game, "0.0", "CLAMP", "")})
         dlg = ShowShallowTagsDialog(
@@ -1014,7 +1047,7 @@ class TestPerCatChip3x3(unittest.TestCase):
             ]
         }
         ctrl = _make_controller({1: entries})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         sk = frozenset({(game, "0", "3x3", "Why1")})
         vk = frozenset({(game, "0", "3x3", "Why4")})
         ck = frozenset(sk | vk)
@@ -1040,7 +1073,7 @@ class TestPerCatChip3x3(unittest.TestCase):
         stale_why1 = dict(_make_entry("3x3", "Why1", "I attacked the king"), is_shallow=True)
         entries = {"0": [stale_why1, _make_entry("3x3", "Why4", "Concrete lesson")]}
         ctrl = _make_controller({1: entries})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         # Why4 is FILLER (vague), Why1 now SPECIFIC (not flagged); both classified
         vk = frozenset({(game, "0", "3x3", "Why4")})
         ck = frozenset({(game, "0", "3x3", "Why1"), (game, "0", "3x3", "Why4")})
@@ -1151,7 +1184,7 @@ class TestIgnoredAnswerChipInCheckLogs(unittest.TestCase):
         game = _make_game()
         tags = {"0": entries}
         ctrl = _make_controller({1: tags})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         # Why1 classified shallow this run; Why4 excluded (ignored → not in classified_keys)
         sk = frozenset({(game, "0", "3x3", "Why1")})
         ck = frozenset(sk)
@@ -1463,7 +1496,7 @@ class TestIgnoredAnswerSaveFixC2(unittest.TestCase):
         ]
         tags = {"0": entries}
         ctrl = _make_controller({1: tags})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         # Why1 shallow; Why4 classified this run (simulate edge case) but NOT vague
         sk = frozenset({(game, "0", "3x3", "Why1")})
         # Why4 in classified_keys but NOT in vague_keys — this is the stale-clear scenario
@@ -1505,7 +1538,7 @@ class TestIgnoredAnswerSaveFixC2(unittest.TestCase):
         ]
         tags = {"0": entries}
         ctrl = _make_controller({1: tags})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         sk = frozenset({(game, "0", "3x3", "Why1")})
         ck = frozenset({(game, "0", "3x3", "Why1"), (game, "0", "3x3", "Why4")})
         dlg = ShowShallowTagsDialog(
@@ -1535,7 +1568,7 @@ class TestIgnoredAnswerSaveFixC2(unittest.TestCase):
         entries = self._make_broken_entries()
         tags = {"0": entries}
         ctrl = _make_controller({1: tags})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         # Why1 shallow this run; Why4 excluded from classifier (properly ignored)
         sk = frozenset({(game, "0", "3x3", "Why1")})
         ck = frozenset(sk)
@@ -1585,7 +1618,7 @@ class TestIgnoredAnswerSaveFixC2(unittest.TestCase):
         ]
         tags = {"0": repaired_entries}
         ctrl = _make_controller({1: tags})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         sk = frozenset({(game, "0", "3x3", "Why1")})
         ck = frozenset(sk)
         dlg = ShowShallowTagsDialog(
@@ -1633,7 +1666,7 @@ class TestIgnoredAnswerSaveFixC2(unittest.TestCase):
         ]
         tags = {"0": entries}
         ctrl = _make_controller({1: tags})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         # Why4 was re-classified DEEP (in classified_keys but not in vague/shallow_keys)
         ck = frozenset({(game, "0", "3x3", "Why4")})
         # No flagged_keys → moment not shown; but part (b) still processes all tags
@@ -1733,7 +1766,7 @@ class TestNormalSequenceFromCleanStorage(unittest.TestCase):
         vk = frozenset((game, pk, pr, cat) for pk, pr, cat in vague_key_cats)
         ck = frozenset((game, pk, pr, cat) for pk, pr, cat in classified_key_cats)
         ctrl = _make_controller({1: {"0": list(entries)}})
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         dlg = ShowShallowTagsDialog(
             config={}, games=[game], controller=ctrl,
             shallow_keys=sk, vague_keys=vk,
@@ -2082,7 +2115,7 @@ def _make_id_keyed_ctrl(tags_by_game_id):
     ctrl.get_tags_for_game.side_effect = _get_tags
     ctrl.get_custom_categories.return_value = []
     ctrl.replace_entries_at_path_for_game = MagicMock()
-    ctrl.save_games = MagicMock()
+    ctrl.save_games = MagicMock(return_value=(1, 0))
     return ctrl
 
 

@@ -1,6 +1,6 @@
 """#92: ChessLogController emits chess_log_changed; views subscribe.
 
-Covers the owner's emits (Log, Clear, dialog edit, save current / all), the
+Covers the owner's emits (Log, Clear, dialog Save), the
 Chess Log tab's single debounced refresh, the Moves List's single icon refresh
 for the active game, and a guard that no caller notifies the views directly.
 """
@@ -106,37 +106,35 @@ class TestOwnerEmits(unittest.TestCase):
         self.assertEqual(len(rec.games), 1)
         self.assertIs(rec.games[0], game)
 
-    def test_dialog_edit_emits(self):
+    def test_dialog_edit_emits_once_when_saved(self):
         game = _game()
         owner, _ = _owner(game)
         rec = _Recorder(owner)
-        owner.replace_entries_at_path("0", "CLAMP", [_entry()])
         owner.replace_entries_at_path_for_game(game, "0", "CLAMP", [_entry("L")])
-        self.assertEqual(len(rec.games), 2)
-        self.assertTrue(all(g is game for g in rec.games))
+        owner.replace_entries_at_path_for_game(game, "0.0", "CLAMP", [_entry("C")])
+        self.assertEqual(rec.games, [])             # staging announces nothing
+        owner.save_games([game])
+        self.assertEqual(len(rec.games), 1)
+        self.assertIs(rec.games[0], game)
 
-    def test_save_current_game_emits_after_successful_persist(self):
+    def test_failed_write_announces_the_restored_state_not_the_edit(self):
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _game()
         owner, _ = _owner(game)
-        owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
         rec = _Recorder(owner)
-        self.assertTrue(owner.save_tags_for_current_game())
-        self.assertEqual(len(rec.games), 1)
-        self.assertIs(rec.games[0], game)
-        # A failed persist emits nothing.
-        rec.games.clear()
         with patch.object(ChessLogStorageService, "store_tags", return_value=False):
-            self.assertFalse(owner.save_tags_for_current_game())
-        self.assertEqual(rec.games, [])
+            self.assertFalse(owner.add_moment_at_active_path(
+                [{"preset": "CLAMP", "cat": "C", "why": "x"}]))
+        self.assertEqual(len(rec.games), 1)          # the restore
+        self.assertEqual(owner.get_tags_for_current_game(), {})
 
-    def test_save_all_emits_once_per_game(self):
+    def test_save_games_emits_once_per_game(self):
         g1, g2 = _game(1), _game(2)
         owner, _ = _owner(g1)
         owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
         owner.replace_entries_at_path_for_game(g2, "0", "CLAMP", [_entry()])
         rec = _Recorder(owner)
-        saved, failed = owner.save_all_dirty_games()
+        saved, failed = owner.save_games([g1, g2])
         self.assertEqual((saved, failed), (2, 0))
         self.assertEqual({id(g) for g in rec.games}, {id(g1), id(g2)})
         self.assertEqual(len(rec.games), 2)
@@ -175,7 +173,7 @@ class TestSubscribersRefreshOnce(unittest.TestCase):
     def _settle(self, charts):
         _pump(lambda: charts._schedule_charts_refresh.call_count > 0)
 
-    def test_log_pending_edit_one_chart_refresh_one_icon_refresh(self):
+    def test_log_one_chart_refresh_one_icon_refresh(self):
         game, owner, charts, model, _view = self._wire()
         owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
         self._settle(charts)
@@ -190,42 +188,29 @@ class TestSubscribersRefreshOnce(unittest.TestCase):
         charts._schedule_charts_refresh.assert_called_once()
         model.notify_chess_log_changed.assert_called_once()
 
-    def test_dialog_edit_one_each(self):
+    def test_dialog_save_one_each(self):
         game, owner, charts, model, _view = self._wire()
-        owner.replace_entries_at_path("0", "CLAMP", [_entry()])
+        owner.replace_entries_at_path_for_game(game, "0", "CLAMP", [_entry()])
+        owner.save_games([game])
         self._settle(charts)
         charts._schedule_charts_refresh.assert_called_once()
         model.notify_chess_log_changed.assert_called_once()
 
-    def test_save_current_game_one_each(self):
-        game, owner, charts, model, _view = self._wire()
-        owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
-        self._settle(charts)
-        charts._schedule_charts_refresh.reset_mock()
-        charts._start_dropdown_worker.reset_mock()
-        model.notify_chess_log_changed.reset_mock()
-        owner.save_tags_for_current_game()
-        self._settle(charts)
-        charts._schedule_charts_refresh.assert_called_once()
-        charts._start_dropdown_worker.assert_called_once()
-        model.notify_chess_log_changed.assert_called_once()
-
-    def test_save_all_games_one_chart_refresh_icon_refresh_only_for_active(self):
+    def test_save_of_two_games_one_chart_refresh_icon_refresh_only_for_active(self):
         game, owner, charts, model, _view = self._wire()
         other = _game(2)
-        owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
+        owner.replace_entries_at_path_for_game(game, "0", "CLAMP", [_entry()])
         owner.replace_entries_at_path_for_game(other, "0", "CLAMP", [_entry()])
-        self._settle(charts)
-        charts._schedule_charts_refresh.reset_mock()
-        model.notify_chess_log_changed.reset_mock()
-        owner.save_all_dirty_games()   # two games saved -> two emits
+        owner.save_games([game, other])   # two games saved -> two emits
         self._settle(charts)
         charts._schedule_charts_refresh.assert_called_once()
         model.notify_chess_log_changed.assert_called_once()  # only the active game
 
     def test_change_to_inactive_game_leaves_moves_list_alone(self):
         game, owner, charts, model, _view = self._wire()
-        owner.replace_entries_at_path_for_game(_game(2), "0", "CLAMP", [_entry()])
+        other = _game(2)
+        owner.replace_entries_at_path_for_game(other, "0", "CLAMP", [_entry()])
+        owner.save_games([other])
         self._settle(charts)
         charts._schedule_charts_refresh.assert_called_once()
         model.notify_chess_log_changed.assert_not_called()

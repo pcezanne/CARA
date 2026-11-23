@@ -1,20 +1,22 @@
-"""The one write path for a Check Logs run's check record (#98; owner table in doc/chess_log.md).
+"""The one write path for a Check Logs run's check record (#98, #104; owner table in doc/chess_log.md).
 
 ``commit_check_record`` is the only code that stamps ``check_hash``, clears stale
-``is_shallow`` / ``is_vague`` flags on checked answers, queues ``_check_run`` and
+``is_shallow`` / ``is_vague`` flags on checked answers, writes ``_check_run`` and
 saves the touched games after a live Check Logs run.  It takes plain data, so it
-has no UI dependency: the Check Logs dialog's Save passes the decisions from its
-rows; the Nothing Flagged Save passes none.  Writes go through the Chess Log
-controller's own methods (``replace_entries_at_path_for_game``,
-``set_check_run_for_game``, ``save_games``), which stay the owners of the store.
+has no UI dependency.  A run records its results with it as soon as the run
+finishes (``build_row_decisions`` supplies the rows); the Check Logs dialog's Save
+passes only the user's own edits.  Writes go through the Chess Log controller's own
+methods (``replace_entries_at_path_for_game``, ``save_games``), which stay the
+owners of the store.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from app.services.chess_log_storage_service import ChessLogStorageService
+from app.utils.pgn_variation_path import decode_path
 
 _WHY_CATS = ("Why1", "Why2", "Why3", "Why4")
 
@@ -35,6 +37,124 @@ class CheckRowDecision:
     original: List[Dict[str, Any]]
     baseline: List[Dict[str, Any]]
     force_write: bool = False
+
+
+@dataclass
+class CheckRecordResult:
+    """What ``commit_check_record`` did: the games written and how many games failed to write."""
+    affected: Set = field(default_factory=set)
+    failed: int = 0
+
+
+def moment_has_flag(game: Any, pk: str, preset: str, flagged_keys: FrozenSet) -> bool:
+    """True if any per-cat key for this moment is in ``flagged_keys``."""
+    if preset == "3x3":
+        return any((game, pk, "3x3", cat) in flagged_keys for cat in _WHY_CATS)
+    return (game, pk, preset, "") in flagged_keys
+
+
+def select_flagged_rows(
+    controller, games: Iterable, flagged_keys: FrozenSet
+) -> List[Tuple[Any, str, str, List[Dict[str, Any]]]]:
+    """The rows the Check Logs dialog shows: (game, path_key, preset, stored entries).
+
+    One moment + preset per row, for every moment with a flagged key.  The dialog
+    builds its rows from this same function, so the run's automatic recording and
+    the dialog can never disagree about which rows exist.  Empty moments and path
+    keys that cannot be decoded are skipped.
+    """
+    rows = []
+    for game in games:
+        for path_key, all_entries in controller.get_tags_for_game(game).items():
+            if not all_entries or decode_path(path_key) is None:
+                continue
+            by_preset: Dict[str, List[Dict[str, Any]]] = {}
+            for entry in all_entries:
+                by_preset.setdefault(entry.get("preset", ""), []).append(entry)
+            for preset, entries in by_preset.items():
+                if moment_has_flag(game, path_key, preset, flagged_keys):
+                    rows.append((game, path_key, preset, entries))
+    return rows
+
+
+def stamp_entries(
+    game: Any, pk: str, preset: str, entries: List[Dict[str, Any]],
+    shallow_keys: FrozenSet, vague_keys: FrozenSet,
+) -> List[Dict[str, Any]]:
+    """Return entries with is_shallow / is_vague stamped per 4-tuple key membership.
+
+    For 3x3 entries whose Ignore is honoured but whose chip flag is absent from
+    storage (e.g. dropped by a prior bug), the flag is inferred from cat so the
+    chip always appears.
+    """
+    result = []
+    for e in entries:
+        e_copy = dict(e)
+        cat = e.get("cat", "")
+        key_cat = cat if preset == "3x3" else ""
+        if (game, pk, preset, key_cat) in shallow_keys:
+            if preset != "3x3" or cat in ("Why1", "Why2", "Why3"):
+                e_copy["is_shallow"] = True
+        if (game, pk, preset, key_cat) in vague_keys:
+            if preset != "3x3" or cat == "Why4":
+                e_copy["is_vague"] = True
+        if preset == "3x3" and ChessLogStorageService.is_entry_ignore_honoured(e):
+            if cat in ("Why1", "Why2", "Why3") and not e_copy.get("is_shallow"):
+                e_copy["is_shallow"] = True
+            elif cat == "Why4" and not e_copy.get("is_vague"):
+                e_copy["is_vague"] = True
+        result.append(e_copy)
+    return result
+
+
+def make_row_decision(
+    game: Any, path_key: str, preset: str,
+    original: List[Dict[str, Any]], entries: List[Dict[str, Any]],
+    shallow_keys: FrozenSet, vague_keys: FrozenSet,
+) -> CheckRowDecision:
+    """Build one row's decision from its stored entries and the entries to write.
+
+    ``entries`` is what the row should hold (the dialog passes its widgets' state;
+    the run's automatic recording passes the stored entries, i.e. no edits).
+    Sets ``force_write`` when a chip flag is missing from storage or a honoured-Ignore
+    3x3 entry lost its chip, so Save repairs it.
+    """
+    def key_in(keys: FrozenSet, e: Dict[str, Any]) -> bool:
+        return (game, path_key, preset, e.get("cat", "") if preset == "3x3" else "") in keys
+
+    flags_missing = any(
+        (key_in(shallow_keys, e) and not e.get("is_shallow"))
+        or (key_in(vague_keys, e) and not e.get("is_vague"))
+        for e in original
+    )
+    inference_repair_needed = preset == "3x3" and any(
+        ChessLogStorageService.is_entry_ignore_honoured(e)
+        and not e.get("is_shallow") and not e.get("is_vague")
+        for e in original
+    )
+    return CheckRowDecision(
+        game=game, path_key=path_key, preset=preset,
+        entries=entries, original=original,
+        baseline=stamp_entries(game, path_key, preset, original, shallow_keys, vague_keys),
+        force_write=flags_missing or inference_repair_needed,
+    )
+
+
+def build_row_decisions(
+    controller, games: Iterable, shallow_keys: FrozenSet, vague_keys: FrozenSet
+) -> List[CheckRowDecision]:
+    """The decisions the Check Logs dialog's Save would make with no edits, for every shown row."""
+    shallow_keys, vague_keys = frozenset(shallow_keys), frozenset(vague_keys)
+    return [
+        make_row_decision(
+            game, path_key, preset, entries,
+            stamp_entries(game, path_key, preset, entries, shallow_keys, vague_keys),
+            shallow_keys, vague_keys,
+        )
+        for game, path_key, preset, entries in select_flagged_rows(
+            controller, games, shallow_keys | vague_keys
+        )
+    ]
 
 
 def _normalize(entries: List[Dict[str, Any]]) -> List[Tuple]:
@@ -78,12 +198,6 @@ def _stamp_shown_row(
     return result
 
 
-def _moment_has_flag(game: Any, pk: str, preset: str, flagged_keys: FrozenSet) -> bool:
-    if preset == "3x3":
-        return any((game, pk, "3x3", cat) in flagged_keys for cat in _WHY_CATS)
-    return (game, pk, preset, "") in flagged_keys
-
-
 def _stamp_hash(e_copy: Dict[str, Any]) -> bool:
     """Set check_hash on a non-blank answer; True when it changed."""
     why = (e_copy.get("why") or "").strip()
@@ -104,15 +218,17 @@ def commit_check_record(
     vague_keys: FrozenSet,
     classified_keys: FrozenSet,
     check_run_info: Optional[Dict[str, str]],
-) -> Set:
-    """Write a live Check Logs run's results; returns the set of games saved.
+) -> CheckRecordResult:
+    """Write a Check Logs run's results into the games; returns what was written.
 
-    a) rows: the dialog's shown rows, written when they changed.
+    a) rows: the shown rows, written when they changed.  A finished run passes every
+       shown row with its stored entries; the dialog's Save passes its rows with the
+       user's edits (and no ``classified_keys``).
     b) classified-but-not-shown answers: stale flags cleared, check_hash stamped
        (scoped to ``classified_keys``; unparsed, Ignored and blank answers untouched).
-    c) ``_check_run`` queued for every game the run touched.
-    Then ``controller.save_games`` writes the PGNs and marks each database unsaved.
-    Nothing is written unless this is called (an explicit Save).
+    c) ``_check_run`` written with every game the run touched.
+    Then ``controller.save_games`` writes the games and marks each database unsaved;
+    ``failed`` counts games that could not be written.
     """
     games_in_scope = list(games_in_scope)
     shallow_keys = frozenset(shallow_keys)
@@ -166,7 +282,7 @@ def commit_check_record(
                 else:
                     if (game, path_key, preset, "") not in classified_keys:
                         continue
-                    if _moment_has_flag(game, path_key, preset, flagged_keys):
+                    if moment_has_flag(game, path_key, preset, flagged_keys):
                         continue  # a shown row
                     new_list = []
                     changed = False
@@ -185,11 +301,13 @@ def commit_check_record(
                         affected.add(game)
 
     # c) _check_run for every game the run touched.
+    check_runs: Dict[Any, Dict[str, str]] = {}
     if check_run_info and classified_keys:
         for cg in {key[0] for key in classified_keys}:
-            controller.set_check_run_for_game(cg, check_run_info)
+            check_runs[cg] = check_run_info
             affected.add(cg)
 
+    failed = 0
     if affected:
-        controller.save_games(affected)
-    return affected
+        _saved, failed = controller.save_games(affected, check_runs)
+    return CheckRecordResult(affected=affected, failed=failed)

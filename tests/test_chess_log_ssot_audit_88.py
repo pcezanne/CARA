@@ -115,9 +115,7 @@ class TestB1MovesListIconStaleAfterShowTagsSave(unittest.TestCase):
         ctrl._cached_original_paths[gid] = {path_key: [entry]}
         return ctrl, game_model
 
-    # -- Test 1: save_games() does not emit metadata_updated
-    # save_all_dirty_games() DOES emit metadata_updated for the active game;
-    # save_games() (used by both ShowTagsDialog and ShowShallowTagsDialog) does not.
+    # -- Test 1: save_games() emits metadata_updated for the active game
     def test_save_games_emits_metadata_updated_for_active_game(self):
         """save_games(games) should emit metadata_updated so the Moves List refreshes."""
         from app.services.chess_log_storage_service import ChessLogStorageService

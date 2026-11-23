@@ -184,10 +184,14 @@ class ChessLogShallowThread(QThread):
     """Classify why-notes as SHALLOW/DEEP (CLAMP/CCT) and INTENT/LESSON (3x3) off the UI thread.
 
     Makes up to two API calls: one for legacy (CLAMP/CCT) notes, one for 3x3 notes.
-    Emits a single shallow_ready with combined results when both complete.
+    Emits a single shallow_ready with combined results when both complete.  A run that
+    is cancelled, or ends in an unexpected error, after a call already returned answers
+    emits ``shallow_salvaged`` with what was classified (never together with
+    shallow_ready), so those answers can still be recorded.
     """
 
     shallow_ready = pyqtSignal(object, object, object, object, str)  # (shallow_keys, vague_keys, classified_keys, Optional[TokenUsage], model_label)
+    shallow_salvaged = pyqtSignal(object, object, object, object, str)  # same payload as shallow_ready; record only
     shallow_failed = pyqtSignal(str)             # hard error — no results follow
     shallow_partial = pyqtSignal(str)            # informational: N notes unparsed, results follow
 
@@ -222,16 +226,124 @@ class ChessLogShallowThread(QThread):
         with QMutexLocker(self._mutex):
             self._cancelled = True
 
+    def _merge_results(self, legacy_result, three_result) -> Dict[str, Any]:
+        """Combine the (possibly missing) call results into one outcome.
+
+        A call that returned no result although it had notes (never made, because the
+        run was cancelled first) counts as all-unparsed, like a failed call.
+        """
+        from app.services.ai_service import TokenUsage
+
+        merged_shallow: set = set()
+        merged_vague: set = set()
+        merged_unparsed_legacy: tuple = ()
+        merged_unparsed_three: tuple = ()
+        merged_usage: Optional[Any] = None
+        merged_model_ids: set = set()
+
+        if legacy_result is not None and legacy_result.success:
+            # B11: only trust unparsed_indices on success; failure → all unparsed
+            merged_unparsed_legacy = legacy_result.unparsed_indices
+            merged_shallow.update(legacy_result.shallow_keys)
+            merged_model_ids.add(legacy_result.model)
+            if legacy_result.usage:
+                merged_usage = legacy_result.usage
+        else:
+            merged_unparsed_legacy = tuple(range(len(self._legacy_notes)))
+
+        if three_result is not None and three_result.success:
+            # B11: only trust unparsed_indices on success; failure → all unparsed
+            merged_unparsed_three = three_result.unparsed_indices
+            merged_shallow.update(three_result.shallow_keys)
+            merged_vague.update(three_result.vague_keys)
+            merged_model_ids.add(three_result.model)
+            if three_result.usage and merged_usage:
+                merged_usage = TokenUsage(
+                    input_tokens=(merged_usage.input_tokens or 0) + (three_result.usage.input_tokens or 0),
+                    output_tokens=(merged_usage.output_tokens or 0) + (three_result.usage.output_tokens or 0),
+                    reasoning_tokens=(
+                        (merged_usage.reasoning_tokens or 0) + (three_result.usage.reasoning_tokens or 0)
+                        if (merged_usage.reasoning_tokens is not None
+                            or three_result.usage.reasoning_tokens is not None)
+                        else None
+                    ),
+                    reported=merged_usage.reported and three_result.usage.reported,
+                )
+            elif three_result.usage:
+                merged_usage = three_result.usage
+        else:
+            merged_unparsed_three = tuple(range(len(self._three_notes)))
+
+        # Build lookup {(gn, pk): ignored_cats} for filtering verdicts of ignored answers.
+        three_ignored_lookup: Dict[Tuple[int, str], FrozenSet[str]] = {}
+        if self._three_ignored_sets:
+            for i, n in enumerate(self._three_notes):
+                if i < len(self._three_ignored_sets):
+                    three_ignored_lookup[(n[1], n[2])] = self._three_ignored_sets[i]
+
+        # Filter out verdicts for ignored 3x3 answers.
+        merged_shallow = {
+            k for k in merged_shallow
+            if not (k[2] == "3x3" and k[3] in three_ignored_lookup.get((k[0], k[1]), frozenset()))
+        }
+        merged_vague = {
+            k for k in merged_vague
+            if not (k[2] == "3x3" and k[3] in three_ignored_lookup.get((k[0], k[1]), frozenset()))
+        }
+
+        # Build classified_keys — notes that received a parsed verdict this run.
+        # Keys are 4-tuples (game, path_key, preset, cat)
+        # where game is the GameData object (identity-keyed):
+        #   CLAMP/CCT: cat="" (one entry per note)
+        #   3x3: cat in {"Why1","Why2","Why3","Why4"} (four keys per parsed note)
+        #   Ignored 3x3 cats are excluded: an ignored answer never appears in classified_keys.
+        legacy_unparsed_set = frozenset(merged_unparsed_legacy)
+        three_unparsed_set = frozenset(merged_unparsed_three)
+        classified_keys = frozenset(
+            (n[1], n[2], n[3], "")
+            for i, n in enumerate(self._legacy_notes)
+            if i not in legacy_unparsed_set
+        ) | frozenset(
+            (n[1], n[2], "3x3", cat)
+            for i, n in enumerate(self._three_notes)
+            if i not in three_unparsed_set
+            for cat in ("Why1", "Why2", "Why3", "Why4")
+            if cat not in three_ignored_lookup.get((n[1], n[2]), frozenset())
+        )
+
+        if not merged_model_ids:
+            merged_model_ids.add(self._model)
+        model_id_str = ", ".join(sorted(merged_model_ids))
+        provider_display = _PROVIDER_DISPLAY.get(self._provider.lower(), self._provider)
+        return {
+            "shallow": frozenset(merged_shallow),
+            "vague": frozenset(merged_vague),
+            "classified": classified_keys,
+            "usage": merged_usage,
+            "model_label": f"{provider_display} {model_id_str}",
+            "unparsed": len(merged_unparsed_legacy) + len(merged_unparsed_three),
+        }
+
+    def _salvage(self, legacy_result, three_result) -> None:
+        """Hand back what a cut-short run already classified, so it can still be recorded."""
+        try:
+            outcome = self._merge_results(legacy_result, three_result)
+            if outcome["classified"]:
+                self.shallow_salvaged.emit(
+                    outcome["shallow"], outcome["vague"], outcome["classified"],
+                    outcome["usage"], outcome["model_label"],
+                )
+        except Exception:
+            pass
+
     def run(self) -> None:  # noqa: C901
+        legacy_result = None
+        three_result = None
         try:
             with QMutexLocker(self._mutex):
                 if self._cancelled:
                     return
             from app.services.chess_log_shallow_service import classify_notes, classify_notes_3x3
-            from app.services.ai_service import TokenUsage
-
-            legacy_result = None
-            three_result = None
 
             if self._legacy_notes:
                 legacy_result = classify_notes(
@@ -245,6 +357,7 @@ class ChessLogShallowThread(QThread):
                 )
                 with QMutexLocker(self._mutex):
                     if self._cancelled:
+                        self._salvage(legacy_result, None)
                         return
 
             if self._three_notes:
@@ -259,6 +372,7 @@ class ChessLogShallowThread(QThread):
                 )
                 with QMutexLocker(self._mutex):
                     if self._cancelled:
+                        self._salvage(legacy_result, three_result)
                         return
 
             # Both failed (or both empty) → hard failure.
@@ -274,80 +388,20 @@ class ChessLogShallowThread(QThread):
                 self.shallow_failed.emit(err)
                 return
 
-            # Merge results.
-            all_notes = list(self._legacy_notes) + [
-                (n[0], n[1], n[2], n[3]) + n[4:] for n in self._three_notes  # type: ignore[misc]
-            ]
-            merged_shallow: set = set()
-            merged_vague: set = set()
-            merged_unparsed_legacy: tuple = ()
-            merged_unparsed_three: tuple = ()
-            merged_usage: Optional[Any] = None
-            merged_model_ids: set = set()
-
-            if legacy_result is not None:
-                if legacy_result.success:
-                    # B11: only trust unparsed_indices on success; failure → all unparsed
-                    merged_unparsed_legacy = legacy_result.unparsed_indices
-                    merged_shallow.update(legacy_result.shallow_keys)
-                    merged_model_ids.add(legacy_result.model)
-                    if legacy_result.usage:
-                        merged_usage = legacy_result.usage
-                else:
-                    merged_unparsed_legacy = tuple(range(len(self._legacy_notes)))
-
-            if three_result is not None:
-                if three_result.success:
-                    # B11: only trust unparsed_indices on success; failure → all unparsed
-                    merged_unparsed_three = three_result.unparsed_indices
-                    merged_shallow.update(three_result.shallow_keys)
-                    merged_vague.update(three_result.vague_keys)
-                    merged_model_ids.add(three_result.model)
-                    if three_result.usage and merged_usage:
-                        merged_usage = TokenUsage(
-                            input_tokens=(merged_usage.input_tokens or 0) + (three_result.usage.input_tokens or 0),
-                            output_tokens=(merged_usage.output_tokens or 0) + (three_result.usage.output_tokens or 0),
-                            reasoning_tokens=(
-                                (merged_usage.reasoning_tokens or 0) + (three_result.usage.reasoning_tokens or 0)
-                                if (merged_usage.reasoning_tokens is not None
-                                    or three_result.usage.reasoning_tokens is not None)
-                                else None
-                            ),
-                            reported=merged_usage.reported and three_result.usage.reported,
-                        )
-                    elif three_result.usage:
-                        merged_usage = three_result.usage
-                else:
-                    merged_unparsed_three = tuple(range(len(self._three_notes)))
-
-            # Build lookup {(gn, pk): ignored_cats} for filtering verdicts of ignored answers.
-            three_ignored_lookup: Dict[Tuple[int, str], FrozenSet[str]] = {}
-            if self._three_ignored_sets:
-                for i, n in enumerate(self._three_notes):
-                    if i < len(self._three_ignored_sets):
-                        three_ignored_lookup[(n[1], n[2])] = self._three_ignored_sets[i]
-
-            # Filter out verdicts for ignored 3x3 answers.
-            merged_shallow = {
-                k for k in merged_shallow
-                if not (k[2] == "3x3" and k[3] in three_ignored_lookup.get((k[0], k[1]), frozenset()))
-            }
-            merged_vague = {
-                k for k in merged_vague
-                if not (k[2] == "3x3" and k[3] in three_ignored_lookup.get((k[0], k[1]), frozenset()))
-            }
+            outcome = self._merge_results(legacy_result, three_result)
+            merged_shallow, merged_vague = outcome["shallow"], outcome["vague"]
 
             msgs = (self._config or {}).get("ui", {}).get("dialogs", {}).get(
                 "chess_log_messages", {}
             ).get("shallow_notes", {})
             s = lambda n: "" if n == 1 else "s"
 
-            total_unparsed = len(merged_unparsed_legacy) + len(merged_unparsed_three)
+            total_unparsed = outcome["unparsed"]
             total_flagged = len(merged_shallow) + len(merged_vague)
             total_input = len(self._legacy_notes) + len(self._three_notes)
 
             # An error only when no note at all could be read; a run that read some notes
-            # and flagged none is a partial run (notice + shallow_ready), so its checks can be saved.
+            # and flagged none is a partial run (notice + shallow_ready), so its checks are recorded.
             if total_unparsed > 0 and total_unparsed >= total_input:
                 tmpl = msgs.get("all_failed", {}).get(
                     "message_template",
@@ -371,40 +425,15 @@ class ChessLogShallowThread(QThread):
                 )
                 self.shallow_partial.emit(msg)
 
-            # Build classified_keys — notes that received a parsed verdict this run.
-            # Keys are 4-tuples (game, path_key, preset, cat)
-            # where game is the GameData object (identity-keyed):
-            #   CLAMP/CCT: cat="" (one entry per note)
-            #   3x3: cat in {"Why1","Why2","Why3","Why4"} (four keys per parsed note)
-            #   Ignored 3x3 cats are excluded: an ignored answer never appears in classified_keys.
-            legacy_unparsed_set = frozenset(merged_unparsed_legacy)
-            three_unparsed_set = frozenset(merged_unparsed_three)
-            classified_keys = frozenset(
-                (n[1], n[2], n[3], "")
-                for i, n in enumerate(self._legacy_notes)
-                if i not in legacy_unparsed_set
-            ) | frozenset(
-                (n[1], n[2], "3x3", cat)
-                for i, n in enumerate(self._three_notes)
-                if i not in three_unparsed_set
-                for cat in ("Why1", "Why2", "Why3", "Why4")
-                if cat not in three_ignored_lookup.get((n[1], n[2]), frozenset())
-            )
-
-            if not merged_model_ids:
-                merged_model_ids.add(self._model)
-            model_id_str = ", ".join(sorted(merged_model_ids))
-            provider_display = _PROVIDER_DISPLAY.get(self._provider.lower(), self._provider)
-            model_label = f"{provider_display} {model_id_str}"
-
             self.shallow_ready.emit(
-                frozenset(merged_shallow),
-                frozenset(merged_vague),
-                classified_keys,
-                merged_usage,
-                model_label,
+                merged_shallow,
+                merged_vague,
+                outcome["classified"],
+                outcome["usage"],
+                outcome["model_label"],
             )
         except Exception as exc:
+            self._salvage(legacy_result, three_result)
             self.shallow_failed.emit(f"Unexpected error: {exc}")
 
 
@@ -521,6 +550,9 @@ class ChessLogChartsController(QObject):
     shallow_ready = pyqtSignal(object, object, object, object)  # (shallow_keys, vague_keys, classified_keys, Optional[TokenUsage])
     shallow_failed = pyqtSignal(str)             # hard error — no results follow
     shallow_partial = pyqtSignal(str)            # informational: N notes unparsed, results follow
+    # Recording a run's results into the games failed: (message, results_follow).  True means
+    # shallow_ready follows and the results dialog shows the message; False means there is no dialog.
+    check_record_failed = pyqtSignal(str, bool)
     ai_configured_changed = pyqtSignal(bool)  # True when LLM becomes available or unavailable
     ai_model_changed = pyqtSignal()           # default provider or model changed in AI Settings
     results_invalidated = pyqtSignal()        # stored results were cleared (game set, source, player or colour changed); view resets its display
@@ -1076,6 +1108,7 @@ class ChessLogChartsController(QObject):
         thread.shallow_ready.connect(self._on_shallow_thread_ready)
         thread.shallow_failed.connect(self._on_shallow_thread_failed)
         thread.shallow_partial.connect(self._on_shallow_thread_partial)
+        thread.shallow_salvaged.connect(self._on_shallow_thread_salvaged)
         thread.finished.connect(self._on_shallow_thread_finished)
         self._shallow_thread = thread
         self._shallow_launch_gen = self._game_set_generation
@@ -1113,42 +1146,84 @@ class ChessLogChartsController(QObject):
         self.narrative_failed.emit(message)
 
     def _on_shallow_thread_ready(self, shallow_keys, vague_keys, classified_keys, usage, model_label: str = "") -> None:
-        """Cache shallow/vague results then pass to the view; the dialog's Save commits them."""
+        """Record the run's results, cache them and pass them to the view."""
         if self._shallow_launch_gen != self._game_set_generation:
+            # The tab moved on (source, player or database changed) while the run was going.
+            # There is no dialog to show, but what the run classified is still recorded.
+            self._record_orphaned_run(shallow_keys, vague_keys, classified_keys, model_label)
             return
         self._finish_shallow_run(shallow_keys, vague_keys, classified_keys, usage, model_label)
 
+    def _on_shallow_thread_salvaged(self, shallow_keys, vague_keys, classified_keys, usage, model_label: str = "") -> None:
+        """A run was cut short (cancelled or an unexpected error) after some answers were classified."""
+        self._record_orphaned_run(shallow_keys, vague_keys, classified_keys, model_label)
+
     def _finish_shallow_run(self, shallow_keys, vague_keys, classified_keys, usage, model_label: str = "") -> None:
-        """Store a finished Check Logs run's result and announce it; every successful run ends here."""
+        """Record a finished Check Logs run, store its result and announce it; every finished run ends here.
+
+        The run's results are written into the games before the results dialog opens, so
+        paid results are never lost.  If that fails, the message is announced first and the
+        results dialog still opens, saying so.
+        """
         from datetime import datetime, timezone
         self._cached_shallow_keys = frozenset(shallow_keys or ())
         self._cached_vague_keys = frozenset(vague_keys or ())
         self._cached_shallow_usage = usage
         self._cached_shallow_model_label = model_label
         self._cached_shallow_timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        error = self._record_check_run(
+            self._cached_shallow_keys, self._cached_vague_keys, frozenset(classified_keys or ()),
+            model_label, self._cached_shallow_timestamp,
+        )
+        if error:
+            self.check_record_failed.emit(error, True)
         self.shallow_ready.emit(shallow_keys, vague_keys, classified_keys, usage)
 
-    def save_clean_check_run(self, classified_keys) -> bool:
-        """Record a live Check Logs run that flagged nothing, through the one check-record writer.
+    def _record_orphaned_run(self, shallow_keys, vague_keys, classified_keys, model_label: str) -> None:
+        """Record a run that has no results dialog to show; tell the user if that fails."""
+        from datetime import datetime, timezone
+        error = self._record_check_run(
+            frozenset(shallow_keys or ()), frozenset(vague_keys or ()), frozenset(classified_keys or ()),
+            model_label, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+        if error:
+            self.check_record_failed.emit(error, False)
 
-        Called only from an explicit Save on the Nothing Flagged message.  Writes exactly
-        what the Check Logs dialog's Save would for the same run with no rows: the answers in
-        ``classified_keys`` get their check record, the games are saved and the database is
-        marked unsaved.  Returns False when there was nothing to record.
+    def _record_check_run(
+        self, shallow_keys, vague_keys, classified_keys, model_label: str, timestamp: str
+    ) -> Optional[str]:
+        """Write a run's results into the games through ``commit_check_record``.
+
+        Records exactly what the results dialog's Save recorded before #104: the verdict flags,
+        check hashes, stale-flag clears and ``_check_run``, for the answers in ``classified_keys``
+        only.  A run that classified nothing records nothing.  Returns None on success, or a
+        message saying what was not recorded.
         """
         chess_log_ctrl = self._chess_log_controller
-        if chess_log_ctrl is None or not classified_keys:
-            return False
-        check_run_info = (
-            {"model": self._cached_shallow_model_label, "date": self._cached_shallow_timestamp}
-            if self._cached_shallow_model_label and self._cached_shallow_timestamp else None
+        if not classified_keys:
+            return None
+        failure = (
+            "The results of this Check Logs run could not be recorded in your games, "
+            "so they are not saved."
         )
-        from app.services.chess_log_check_record_service import commit_check_record
-        commit_check_record(
-            chess_log_ctrl, self._resolve_games(), [],
-            frozenset(), frozenset(), frozenset(classified_keys), check_run_info,
-        )
-        return True
+        if chess_log_ctrl is None:
+            return failure
+        from app.services.chess_log_check_record_service import build_row_decisions, commit_check_record
+        check_run_info = {"model": model_label, "date": timestamp} if model_label and timestamp else None
+        try:
+            games = list(dict.fromkeys(list(self._resolve_games()) + [key[0] for key in classified_keys]))
+            rows = build_row_decisions(chess_log_ctrl, games, shallow_keys, vague_keys)
+            result = commit_check_record(
+                chess_log_ctrl, games, rows, shallow_keys, vague_keys, classified_keys, check_run_info,
+            )
+        except Exception as exc:
+            from app.services.logging_service import LoggingService
+            LoggingService.get_instance().error(f"Check Logs: recording the run failed: {exc}")
+            return failure
+        if result.failed:
+            s = "" if result.failed == 1 else "s"
+            return f"{failure} ({result.failed} game{s} could not be written.)"
+        return None
 
     def _on_shallow_thread_partial(self, message: str) -> None:
         if self._shallow_launch_gen != self._game_set_generation:

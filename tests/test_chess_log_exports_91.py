@@ -116,20 +116,30 @@ class TestOnlySavedFlagsAreExported(unittest.TestCase):
     def tearDown(self):
         self.h.close()
 
-    def test_cancelled_check_logs_result_is_not_exported(self):
-        game = _game({"0": [_entry("CLAMP", "C", "I attacked too early")]})  # no saved flag
+    def test_finished_run_is_exported_even_if_its_dialog_is_cancelled(self):
+        """#104: a run records its flags when it finishes, so the export sees them whatever the dialog does."""
+        game = _game({"0": [_entry("CLAMP", "C", "I attacked too early")]})  # no saved flag yet
         self.h = _Harness([game])
-        # The classifier flagged it, but the dialog was Cancelled: nothing was written.
-        self.h.ctrl._on_shallow_thread_ready(
-            frozenset({(game, "0", "CLAMP", "")}), frozenset(), frozenset({(game, "0", "CLAMP", "")}), None,
-        )
         self.assertEqual(self.h.ctrl.get_check_log_moments(), [])
+        key = frozenset({(game, "0", "CLAMP", "")})
+        # The run flags the note; the results dialog is then cancelled (never opened here).
+        self.h.ctrl._on_shallow_thread_ready(key, frozenset(), key, None, "Anthropic test")
+        moments = self.h.ctrl.get_check_log_moments()
+        self.assertEqual(len(moments), 1)
+        self.assertTrue(moments[0].is_shallow)
         view = self.h.view()
         view._copy_log_to_clipboard()
         text, html = _clipboard()
-        self.assertNotIn("Check Logs:", text)
-        self.assertNotIn(SHALLOW_CHIP, html)
-        self.assertNotIn("I attacked too early", html)
+        self.assertIn("Check Logs:", text)
+        self.assertIn(SHALLOW_CHIP, html)
+        self.assertIn("I attacked too early", html)
+
+    def test_run_that_flagged_nothing_exports_no_check_logs_section(self):
+        game = _game({"0": [_entry("CLAMP", "C", "I attacked too early")]})
+        self.h = _Harness([game])
+        key = frozenset({(game, "0", "CLAMP", "")})
+        self.h.ctrl._on_shallow_thread_ready(frozenset(), frozenset(), key, None, "Anthropic test")
+        self.assertEqual(self.h.ctrl.get_check_log_moments(), [])
 
     def test_saved_vague_only_result_is_exported(self):
         game = _game({"0": [_entry("3x3", "Why4", "Calculate next time", is_vague=True)]})

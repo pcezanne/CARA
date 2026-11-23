@@ -1,0 +1,501 @@
+{
+ "live_full": {
+  "after": [
+   {
+    "check_run": {
+     "date": "2026-11-07T10:00:00Z",
+     "model": "Anthropic claude-test"
+    },
+    "tags": {
+     "0": [
+      {
+       "cat": "C",
+       "check_hash": "19976568c808c257",
+       "is_shallow": true,
+       "preset": "CLAMP",
+       "why": "I blundered"
+      }
+     ],
+     "0.0": [
+      {
+       "cat": "L",
+       "check_hash": "53f5f93076991ace",
+       "preset": "CLAMP",
+       "why": "A longer, deeper note about my plan"
+      }
+     ],
+     "0.0.0": [
+      {
+       "cat": "A",
+       "check_hash": "ec6db24e4da311bf",
+       "preset": "CLAMP",
+       "why": "another note"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": {
+     "date": "2026-11-07T10:00:00Z",
+     "model": "Anthropic claude-test"
+    },
+    "tags": {
+     "0": [
+      {
+       "cat": "Checks",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      },
+      {
+       "cat": "Captures",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": {
+     "date": "2026-11-07T10:00:00Z",
+     "model": "Anthropic claude-test"
+    },
+    "tags": {
+     "0": [
+      {
+       "cat": "Why1",
+       "check_hash": "772cb52221f19104",
+       "is_shallow": true,
+       "preset": "3x3",
+       "why": "dunno"
+      },
+      {
+       "cat": "Why2",
+       "ignore_shallow": true,
+       "ignore_text_hash": "284d25f4f05f73d9c74748d6e75d5c7b819f1b1f9385a4b695f3cf39962601b6",
+       "is_shallow": true,
+       "preset": "3x3",
+       "why": "no idea"
+      },
+      {
+       "cat": "Why3",
+       "check_hash": "ada73aafd7c1db4c",
+       "preset": "3x3",
+       "why": "A reasoned answer with real content"
+      },
+      {
+       "cat": "Why4",
+       "check_hash": "9814ac3eaf081b78",
+       "is_vague": true,
+       "preset": "3x3",
+       "why": "be careful"
+      }
+     ]
+    }
+   }
+  ],
+  "before": [
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "C",
+       "preset": "CLAMP",
+       "why": "I blundered"
+      }
+     ],
+     "0.0": [
+      {
+       "cat": "L",
+       "is_shallow": true,
+       "preset": "CLAMP",
+       "why": "A longer, deeper note about my plan"
+      }
+     ],
+     "0.0.0": [
+      {
+       "cat": "A",
+       "preset": "CLAMP",
+       "why": "another note"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Checks",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      },
+      {
+       "cat": "Captures",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Why1",
+       "preset": "3x3",
+       "why": "dunno"
+      },
+      {
+       "cat": "Why2",
+       "ignore_shallow": true,
+       "ignore_text_hash": "284d25f4f05f73d9c74748d6e75d5c7b819f1b1f9385a4b695f3cf39962601b6",
+       "preset": "3x3",
+       "why": "no idea"
+      },
+      {
+       "cat": "Why3",
+       "preset": "3x3",
+       "why": "A reasoned answer with real content"
+      },
+      {
+       "cat": "Why4",
+       "preset": "3x3",
+       "why": "be careful"
+      }
+     ]
+    }
+   }
+  ],
+  "marked_unsaved": true
+ },
+ "live_partial": {
+  "after": [
+   {
+    "check_run": {
+     "date": "2026-11-07T10:00:00Z",
+     "model": "Anthropic claude-test"
+    },
+    "tags": {
+     "0": [
+      {
+       "cat": "C",
+       "check_hash": "19976568c808c257",
+       "is_shallow": true,
+       "preset": "CLAMP",
+       "why": "I blundered"
+      }
+     ],
+     "0.0": [
+      {
+       "cat": "L",
+       "check_hash": "53f5f93076991ace",
+       "preset": "CLAMP",
+       "why": "A longer, deeper note about my plan"
+      }
+     ],
+     "0.0.0": [
+      {
+       "cat": "A",
+       "preset": "CLAMP",
+       "why": "another note"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": {
+     "date": "2026-11-07T10:00:00Z",
+     "model": "Anthropic claude-test"
+    },
+    "tags": {
+     "0": [
+      {
+       "cat": "Checks",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      },
+      {
+       "cat": "Captures",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Why1",
+       "preset": "3x3",
+       "why": "dunno"
+      },
+      {
+       "cat": "Why2",
+       "ignore_shallow": true,
+       "ignore_text_hash": "284d25f4f05f73d9c74748d6e75d5c7b819f1b1f9385a4b695f3cf39962601b6",
+       "preset": "3x3",
+       "why": "no idea"
+      },
+      {
+       "cat": "Why3",
+       "preset": "3x3",
+       "why": "A reasoned answer with real content"
+      },
+      {
+       "cat": "Why4",
+       "preset": "3x3",
+       "why": "be careful"
+      }
+     ]
+    }
+   }
+  ],
+  "before": [
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "C",
+       "preset": "CLAMP",
+       "why": "I blundered"
+      }
+     ],
+     "0.0": [
+      {
+       "cat": "L",
+       "is_shallow": true,
+       "preset": "CLAMP",
+       "why": "A longer, deeper note about my plan"
+      }
+     ],
+     "0.0.0": [
+      {
+       "cat": "A",
+       "preset": "CLAMP",
+       "why": "another note"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Checks",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      },
+      {
+       "cat": "Captures",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Why1",
+       "preset": "3x3",
+       "why": "dunno"
+      },
+      {
+       "cat": "Why2",
+       "ignore_shallow": true,
+       "ignore_text_hash": "284d25f4f05f73d9c74748d6e75d5c7b819f1b1f9385a4b695f3cf39962601b6",
+       "preset": "3x3",
+       "why": "no idea"
+      },
+      {
+       "cat": "Why3",
+       "preset": "3x3",
+       "why": "A reasoned answer with real content"
+      },
+      {
+       "cat": "Why4",
+       "preset": "3x3",
+       "why": "be careful"
+      }
+     ]
+    }
+   }
+  ],
+  "marked_unsaved": true
+ },
+ "saved": {
+  "after": [
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "C",
+       "is_shallow": true,
+       "preset": "CLAMP",
+       "why": "I blundered"
+      }
+     ],
+     "0.0": [
+      {
+       "cat": "L",
+       "preset": "CLAMP",
+       "why": "A longer, deeper note about my plan"
+      }
+     ],
+     "0.0.0": [
+      {
+       "cat": "A",
+       "preset": "CLAMP",
+       "why": "another note"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Checks",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      },
+      {
+       "cat": "Captures",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Why1",
+       "preset": "3x3",
+       "why": "dunno"
+      },
+      {
+       "cat": "Why2",
+       "ignore_shallow": true,
+       "ignore_text_hash": "284d25f4f05f73d9c74748d6e75d5c7b819f1b1f9385a4b695f3cf39962601b6",
+       "is_shallow": true,
+       "preset": "3x3",
+       "why": "no idea"
+      },
+      {
+       "cat": "Why3",
+       "preset": "3x3",
+       "why": "A reasoned answer with real content"
+      },
+      {
+       "cat": "Why4",
+       "is_vague": true,
+       "preset": "3x3",
+       "why": "be careful"
+      }
+     ]
+    }
+   }
+  ],
+  "before": [
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "C",
+       "is_shallow": true,
+       "preset": "CLAMP",
+       "why": "I blundered"
+      }
+     ],
+     "0.0": [
+      {
+       "cat": "L",
+       "preset": "CLAMP",
+       "why": "A longer, deeper note about my plan"
+      }
+     ],
+     "0.0.0": [
+      {
+       "cat": "A",
+       "preset": "CLAMP",
+       "why": "another note"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Checks",
+       "is_shallow": true,
+       "preset": "CCT",
+       "why": "forgot the check"
+      },
+      {
+       "cat": "Captures",
+       "preset": "CCT",
+       "why": "forgot the check"
+      }
+     ]
+    }
+   },
+   {
+    "check_run": null,
+    "tags": {
+     "0": [
+      {
+       "cat": "Why1",
+       "preset": "3x3",
+       "why": "dunno"
+      },
+      {
+       "cat": "Why2",
+       "ignore_shallow": true,
+       "ignore_text_hash": "284d25f4f05f73d9c74748d6e75d5c7b819f1b1f9385a4b695f3cf39962601b6",
+       "preset": "3x3",
+       "why": "no idea"
+      },
+      {
+       "cat": "Why3",
+       "preset": "3x3",
+       "why": "A reasoned answer with real content"
+      },
+      {
+       "cat": "Why4",
+       "is_vague": true,
+       "preset": "3x3",
+       "why": "be careful"
+      }
+     ]
+    }
+   }
+  ],
+  "marked_unsaved": true
+ }
+}

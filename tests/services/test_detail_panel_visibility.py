@@ -313,8 +313,6 @@ if _QT_AVAILABLE:
         mw._apply_menu_styling = lambda menu: None
         mw._show_chess_log_settings = lambda: None
         mw._clear_chess_log_for_current_game = lambda: None
-        mw._save_chess_log_for_current_game = lambda: None
-        mw._save_chess_logs_for_all_games = lambda: None
         mw._show_chess_logs_for_all_games = lambda: None
         mw._show_saved_shallow_logs = lambda: None
         mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
@@ -416,7 +414,6 @@ if _QT_AVAILABLE:
             self._hide()
             self.assertTrue(self.mw.chess_log_settings_action.isVisible())
             self.assertTrue(self.mw.clear_chess_log_action.isVisible())
-            self.assertTrue(self.mw.save_chess_log_action.isVisible())
             self.assertTrue(self.mw.show_all_chess_logs_action.isVisible())
             self.assertTrue(self.mw.highlight_chess_log_moves_action.isVisible())
 

@@ -85,6 +85,7 @@ from app.views.dialogs._tag_row_helpers import (
     node_info as _node_info_fn,
     ply_for_path as _ply_for_path_fn,
 )
+from app.views.dialogs.message_dialog import MessageDialog
 from app.views.style.style_manager import StyleManager
 from app.views.widgets.mini_chessboard_widget import MiniChessBoardWidget
 
@@ -985,7 +986,17 @@ class ShowTagsDialog(QDialog):
                 )
                 affected_games.add(game)
         if affected_games:
-            self._controller.save_games(affected_games)
+            _saved, failed = self._controller.save_games(affected_games)
+            if failed:
+                s = "" if failed == 1 else "s"
+                MessageDialog.show_warning(
+                    self.config, "Chess Log",
+                    f"{failed} game{s} could not be saved; the changes in "
+                    f"{'it' if failed == 1 else 'them'} were not kept. "
+                    "Check the row text and press Save again.",
+                    self,
+                )
+                return
         self.accept()
 
     def _on_copy_to_clipboard(self) -> None:

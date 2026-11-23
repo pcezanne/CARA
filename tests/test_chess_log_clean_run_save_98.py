@@ -1,8 +1,8 @@
-"""#98: a Check Logs run that flags nothing can be Saved (Nothing Flagged → Save / Cancel).
+"""#98, #104: a Check Logs run that flags nothing records its checks itself (no Nothing Flagged Save).
 
 The AI response is stubbed throughout (no API calls).  Real ChessLogController,
 real ChessLogChartsController and real PGN round-trips; only the database
-controller and the message dialog's button press are faked.
+controller is faked.
 """
 
 from __future__ import annotations
@@ -50,7 +50,6 @@ _CONFIG = {
         "none_found": {
             "title": "Nothing Flagged",
             "message_template": "No shallow notes or vague lessons found — great job.",
-            "save_explanation": "Save records these notes as checked, so Show Shallow/Vague Logs won't count them as new.",
         },
     }}}}
 }
@@ -103,73 +102,38 @@ class _Env:
         return [(strip(S.load_tags(g)), S.load_check_run(g)) for g in self.games]
 
 
-def _view(env):
-    from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-    view = DetailChessLogChartsView(_CONFIG)
-    view._controller = env.charts
-    return view
+_MODEL = "Anthropic claude-test"
+_STAMP = "2026-11-07T10:00:00Z"
 
 
-def _run_view(env, view, classified, partial=None, answer=True):
-    """Feed a no-flags result to the view; returns (ask_message_or_None, info_message_or_None)."""
-    view._pending_partial_message = partial
-    with patch("app.views.detail_chess_log_charts_view.SaveCancelMessageDialog.ask",
-               return_value=answer) as ask, \
-         patch("app.views.detail_chess_log_charts_view.MessageDialog.show_information") as info:
-        view._on_shallow_ready(frozenset(), frozenset(), classified, None)
-    return (ask.call_args[0][2] if ask.called else None,
-            info.call_args[0][2] if info.called else None)
+def _record(env, classified, shallow=frozenset(), vague=frozenset()):
+    """What a finished Check Logs run does (#104): record its results into the games."""
+    return env.charts._record_check_run(shallow, vague, classified, _MODEL, _STAMP)
 
 
 @requires_qt
-class TestCleanRunSaveAndCancel(unittest.TestCase):
-    def test_save_records_checked_answers_and_marks_database_unsaved(self):
+class TestCleanRunRecordsItself(unittest.TestCase):
+    """#104: a run that flagged nothing records its checks as soon as it finishes (was Save on Nothing Flagged)."""
+
+    def test_run_records_checked_answers_and_marks_database_unsaved(self):
         env = _Env()
         self.assertEqual(env.unchecked(), 2)
         self.assertFalse(env.clc.has_any_checked_answer(env.games))
-        ask, info = _run_view(env, _view(env), env.classified(), answer=True)
-        self.assertIsNotNone(ask)
-        self.assertIsNone(info)
+        self.assertIsNone(_record(env, env.classified()))
         self.assertEqual(env.unchecked(), 0)
-        sk, vk = env.clc.get_shallow_vague_keys(env.games)
-        self.assertEqual((sk, vk), (frozenset(), frozenset()))
+        self.assertEqual(env.clc.get_shallow_vague_keys(env.games), (frozenset(), frozenset()))
         self.assertTrue(env.clc.has_any_checked_answer(env.games))
         env.dc.mark_database_unsaved.assert_called_with(env.db_model)
         from app.services.chess_log_storage_service import ChessLogStorageService as S
-        self.assertEqual(S.load_check_run(env.games[0]),
-                         {"model": "Anthropic claude-test", "date": "2026-11-07T10:00:00Z"})
+        self.assertEqual(S.load_check_run(env.games[0]), {"model": _MODEL, "date": _STAMP})
 
     def test_saved_logs_menu_data_is_nothing_flagged_with_no_unchecked_count(self):
         env = _Env()
-        _run_view(env, _view(env), env.classified(), answer=True)
+        _record(env, env.classified())
         # What Show Shallow/Vague Logs reads: a saved record, no flags, nothing unchecked.
         self.assertTrue(env.clc.has_any_checked_answer(env.games))
         self.assertEqual(env.clc.get_shallow_vague_keys(env.games), (frozenset(), frozenset()))
         self.assertEqual(env.clc.count_unchecked_answers(env.games), 0)
-
-    def test_cancel_stores_nothing(self):
-        env = _Env()
-        before = env.pgn_tags()
-        ask, _ = _run_view(env, _view(env), env.classified(), answer=False)
-        self.assertIsNotNone(ask)
-        self.assertEqual(env.pgn_tags(), before)
-        env.dc.mark_database_unsaved.assert_not_called()
-        self.assertEqual(env.unchecked(), 2)
-        self.assertFalse(env.clc.has_any_checked_answer(env.games))
-
-    def test_message_text_has_first_line_and_save_explanation(self):
-        env = _Env()
-        ask, _ = _run_view(env, _view(env), env.classified(), answer=False)
-        self.assertIn("No shallow notes or vague lessons found — great job.", ask)
-        self.assertIn("Save records these notes as checked, so Show Shallow/Vague Logs won't count them as new.", ask)
-
-    def test_nothing_is_written_without_an_explicit_save(self):
-        env = _Env()
-        with patch.object(env.clc, "save_games") as save, \
-             patch.object(env.clc, "set_check_run_for_game") as run:
-            _run_view(env, _view(env), env.classified(), answer=False)
-        save.assert_not_called()
-        run.assert_not_called()
 
 
 @requires_qt
@@ -180,7 +144,7 @@ class TestIgnoredAndUnreadableStayUnchecked(unittest.TestCase):
         from app.services.chess_log_shallow_service import build_notes
         legacy, _three, _ign = build_notes(env.games, env.clc.get_tags_for_game)
         self.assertEqual([n[4] for n in legacy], ["note one"])
-        _run_view(env, _view(env), env.classified(indexes=(0,)), answer=True)
+        _record(env, env.classified(indexes=(0,)))
         e1 = env.clc.get_tags_for_game(env.games[0])["0"][0]
         e2 = env.clc.get_tags_for_game(env.games[1])["0"][0]
         self.assertIn("check_hash", e1)
@@ -190,7 +154,7 @@ class TestIgnoredAndUnreadableStayUnchecked(unittest.TestCase):
 
     def test_unreadable_answer_not_recorded(self):
         env = _Env()
-        _run_view(env, _view(env), env.classified(indexes=(0,)), partial="1 of 2 notes couldn't be classified", answer=True)
+        _record(env, env.classified(indexes=(0,)))
         e1 = env.clc.get_tags_for_game(env.games[0])["0"][0]
         e2 = env.clc.get_tags_for_game(env.games[1])["0"][0]
         self.assertIn("check_hash", e1)
@@ -199,55 +163,15 @@ class TestIgnoredAndUnreadableStayUnchecked(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService as S
         self.assertIsNone(S.load_check_run(env.games[1]))
 
-    def test_partial_notice_shown_in_the_same_message(self):
-        env = _Env()
-        ask, _ = _run_view(env, _view(env), env.classified(indexes=(0,)),
-                           partial="1 of 2 notes couldn't be classified", answer=False)
-        # The notice is HTML-escaped into the rich-text message (' -> &#x27;); compare the text the user sees.
-        import html
-        self.assertIn("1 of 2 notes couldn't be classified", html.unescape(ask))
-        self.assertIn("great job", ask)
-        self.assertIn("Save records these notes as checked", ask)
 
-    def test_partial_cancel_stores_nothing(self):
+@requires_qt
+class TestZeroAnswerRunRecordsNothing(unittest.TestCase):
+    def test_zero_checked_answers_writes_nothing(self):
         env = _Env()
         before = env.pgn_tags()
-        _run_view(env, _view(env), env.classified(indexes=(0,)), partial="x", answer=False)
+        self.assertIsNone(_record(env, frozenset()))
         self.assertEqual(env.pgn_tags(), before)
         env.dc.mark_database_unsaved.assert_not_called()
-
-
-@requires_qt
-class TestZeroAnswerRunHasNoSave(unittest.TestCase):
-    def test_zero_checked_answers_shows_plain_message(self):
-        env = _Env()
-        ask, info = _run_view(env, _view(env), frozenset())
-        self.assertIsNone(ask)
-        self.assertIsNotNone(info)
-        self.assertNotIn("Save records", info)
-        env.dc.mark_database_unsaved.assert_not_called()
-
-    def test_save_clean_check_run_with_nothing_is_a_no_op(self):
-        env = _Env()
-        self.assertFalse(env.charts.save_clean_check_run(frozenset()))
-        env.dc.mark_database_unsaved.assert_not_called()
-
-
-@requires_qt
-class TestSaveCancelButtons(unittest.TestCase):
-    def test_buttons_are_exactly_save_and_cancel(self):
-        from PyQt6.QtWidgets import QDialog, QPushButton
-        from app.views.dialogs.chess_log_save_message_dialog import SaveCancelMessageDialog
-        dlg = SaveCancelMessageDialog({}, "Nothing Flagged", "msg")
-        self.assertEqual(sorted(b.text() for b in dlg.findChildren(QPushButton)), ["Cancel", "Save"])
-        dlg.save_button.click()
-        self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
-        dlg2 = SaveCancelMessageDialog({}, "Nothing Flagged", "msg")
-        dlg2.cancel_button.click()
-        self.assertEqual(dlg2.result(), QDialog.DialogCode.Rejected)
-        dlg3 = SaveCancelMessageDialog({}, "Nothing Flagged", "msg")
-        dlg3.close()  # closing the window is Cancel
-        self.assertNotEqual(dlg3.result(), QDialog.DialogCode.Accepted)
 
 
 @requires_qt
@@ -303,64 +227,17 @@ class TestThreadEnding(unittest.TestCase):
 
 
 @requires_qt
-class TestDialogSaveAndCleanSaveShareOneWriter(unittest.TestCase):
-    def test_dialog_save_calls_commit_check_record(self):
-        from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
-        env = _Env()
-        sk = frozenset({(env.games[0], "0", "CLAMP", "")})
-        dlg = ShowShallowTagsDialog(
-            config={}, games=env.games, controller=env.clc, shallow_keys=sk,
-            classified_keys=env.classified(), check_run_info={"model": "m", "date": "d"},
-        )
-        with patch("app.views.dialogs.show_shallow_tags_dialog.commit_check_record") as commit:
-            dlg._on_save()
-        commit.assert_called_once()
-        args = commit.call_args[0]
-        self.assertIs(args[0], env.clc)
-        self.assertEqual(len(args[2]), 1)               # one shown row decision
-        self.assertEqual(args[5], env.classified())     # classified_keys
-
-    def test_clean_save_calls_commit_check_record_with_no_rows(self):
-        env = _Env()
-        with patch("app.services.chess_log_check_record_service.commit_check_record") as commit:
-            self.assertTrue(env.charts.save_clean_check_run(env.classified()))
-        commit.assert_called_once()
-        args = commit.call_args[0]
-        self.assertIs(args[0], env.clc)
-        self.assertEqual(list(args[2]), [])
-        self.assertEqual(args[5], env.classified())
-        self.assertEqual(args[6], {"model": "Anthropic claude-test", "date": "2026-11-07T10:00:00Z"})
-
-    def test_clean_save_equals_dialog_save_with_no_flagged_rows(self):
-        """Same data, same writer: the Nothing Flagged Save and a dialog Save of a no-flag run agree."""
-        from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
-        a, b = _Env(), _Env()
-        a.charts.save_clean_check_run(a.classified())
-        dlg = ShowShallowTagsDialog(
-            config={}, games=b.games, controller=b.clc, shallow_keys=frozenset(),
-            classified_keys=b.classified(), check_run_info={"model": "Anthropic claude-test", "date": "2026-11-07T10:00:00Z"},
-        )
-        dlg._on_save()
-        self.assertEqual(a.pgn_tags(), b.pgn_tags())
-
-
-@requires_qt
-class TestDialogSaveUnchangedByExtraction(unittest.TestCase):
-    """Fixed fixture → exact entries the dialog's Save writes (pinned from the pre-extraction code)."""
+class TestRunRecordingFixture(unittest.TestCase):
+    """Fixed fixture → exact entries a run records (pinned from the pre-#104 dialog Save)."""
 
     def test_mixed_run_writes_flags_hashes_and_clears_stale(self):
         from app.services.chess_log_storage_service import ChessLogStorageService as S
-        from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         env = _Env(notes=(("0", "shallow note"), ("0", "good note"), ("0", "unread note")))
         # Stale flag on the 'good' note, which this run now judges clean.
         env.clc._multi_cache[id(env.games[1])] = {"0": [S.make_entry("CLAMP", "C", "good note", is_shallow=True)]}
         sk = frozenset({(env.games[0], "0", "CLAMP", "")})
         ck = env.classified(indexes=(0, 1))     # game 3's note is unread
-        dlg = ShowShallowTagsDialog(
-            config={}, games=env.games, controller=env.clc, shallow_keys=sk,
-            classified_keys=ck, check_run_info={"model": "m", "date": "d"},
-        )
-        dlg._on_save()
+        _record(env, ck, shallow=sk)
         e0 = env.clc.get_tags_for_game(env.games[0])["0"][0]
         e1 = env.clc.get_tags_for_game(env.games[1])["0"][0]
         e2 = env.clc.get_tags_for_game(env.games[2])["0"][0]
@@ -375,7 +252,7 @@ class TestDialogSaveUnchangedByExtraction(unittest.TestCase):
 
 
 class TestOwnerGuards98(unittest.TestCase):
-    """Only commit_check_record writes a run's check record; only two callers reach it."""
+    """Only commit_check_record writes a run's check record; only two callers reach it (#104)."""
 
     @staticmethod
     def _trees():
@@ -397,11 +274,9 @@ class TestOwnerGuards98(unittest.TestCase):
             "app/controllers/chess_log_charts_controller.py",
         })
 
-    def test_check_run_is_queued_only_by_the_service(self):
-        # Calls only (the method definition is not an attribute use).
-        self.assertEqual(self._uses("set_check_run_for_game"), {
-            "app/services/chess_log_check_record_service.py",
-        })
+    def test_there_is_no_queue_of_pending_check_runs(self):
+        self.assertEqual(self._uses("set_check_run_for_game"), set())
+        self.assertEqual(self._uses("_pending_check_runs"), set())
 
     def test_check_hash_is_stamped_only_by_the_service_and_edit_paths(self):
         stampers = set()
@@ -420,7 +295,7 @@ class TestOwnerGuards98(unittest.TestCase):
 
     def test_dialog_save_does_not_write_the_store_itself(self):
         src = (_REPO / "app/views/dialogs/show_shallow_tags_dialog.py").read_text(encoding="utf-8")
-        for name in ("replace_entries_at_path_for_game", "set_check_run_for_game", "save_games"):
+        for name in ("replace_entries_at_path_for_game", "save_games"):
             self.assertNotIn(name, src)
 
 

@@ -78,6 +78,7 @@ if _QT_AVAILABLE:
         shallow_ready = pyqtSignal(object, object, object, object, str)
         shallow_failed = pyqtSignal(str)
         shallow_partial = pyqtSignal(str)
+        shallow_salvaged = pyqtSignal(object, object, object, object, str)
         finished = pyqtSignal()
 
         def start(self):
@@ -648,6 +649,7 @@ class TestChessLogChartsControllerFlagShallowNotes(unittest.TestCase):
                 self.shallow_failed.connect = MagicMock()
                 self.shallow_partial = MagicMock()
                 self.shallow_partial.connect = MagicMock()
+                self.shallow_salvaged = MagicMock(); self.shallow_salvaged.connect = MagicMock()
                 self.finished = MagicMock()
                 self.finished.connect = MagicMock()
 
@@ -697,6 +699,7 @@ class TestChessLogChartsControllerFlagShallowNotes(unittest.TestCase):
                 self.shallow_failed.connect = MagicMock()
                 self.shallow_partial = MagicMock()
                 self.shallow_partial.connect = MagicMock()
+                self.shallow_salvaged = MagicMock(); self.shallow_salvaged.connect = MagicMock()
                 self.finished = MagicMock()
                 self.finished.connect = MagicMock()
 
@@ -1352,6 +1355,7 @@ class TestShallowIterationOrphanExclusion(unittest.TestCase):
                 self.shallow_failed.connect = MagicMock()
                 self.shallow_partial = MagicMock()
                 self.shallow_partial.connect = MagicMock()
+                self.shallow_salvaged = MagicMock(); self.shallow_salvaged.connect = MagicMock()
                 self.finished = MagicMock()
                 self.finished.connect = MagicMock()
 
@@ -1677,6 +1681,7 @@ class TestShallowThread3x3IgnoreClearedOnEdit(unittest.TestCase):
                 self.shallow_ready = MagicMock(); self.shallow_ready.connect = MagicMock()
                 self.shallow_failed = MagicMock(); self.shallow_failed.connect = MagicMock()
                 self.shallow_partial = MagicMock(); self.shallow_partial.connect = MagicMock()
+                self.shallow_salvaged = MagicMock(); self.shallow_salvaged.connect = MagicMock()
                 self.finished = MagicMock(); self.finished.connect = MagicMock()
 
             def start(self): pass

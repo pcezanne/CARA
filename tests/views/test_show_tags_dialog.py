@@ -66,6 +66,7 @@ def _make_controller(paths_data: dict):
     ctrl.get_tags_for_game.return_value = paths_data
     ctrl.game_has_any_tags.return_value = bool(paths_data)
     ctrl.replace_entries_at_path_for_game = MagicMock()
+    ctrl.save_games = MagicMock(return_value=(1, 0))
     return ctrl
 
 
@@ -399,6 +400,7 @@ class TestMultiGameDialog(unittest.TestCase):
         ctrl = MagicMock()
         ctrl.get_tags_for_game.side_effect = lambda g: paths1 if g is game1 else paths2
         ctrl.replace_entries_at_path_for_game = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
 
         dlg = ShowTagsDialog({}, [game1, game2], ctrl)
         return dlg, ctrl, game1, game2
@@ -463,6 +465,7 @@ class TestMultiGameDialog(unittest.TestCase):
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = {"0": [_make_entry("CLAMP", "C", "note")]}
         ctrl.replace_entries_at_path_for_game = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         dlg = ShowTagsDialog({}, [game], ctrl)
 
         captured = {}
@@ -1023,7 +1026,7 @@ class TestSaveModelShowTags(unittest.TestCase):
         ctrl = MagicMock()
         ctrl.get_tags_for_game.side_effect = lambda g: paths1 if g is game1 else paths2
         ctrl.replace_entries_at_path_for_game = MagicMock()
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         dlg = ShowTagsDialog({}, [game1, game2], ctrl)
         return dlg, ctrl, game1, game2
 
@@ -1075,7 +1078,7 @@ class TestSaveModelShowTags(unittest.TestCase):
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = paths
         ctrl.replace_entries_at_path_for_game = MagicMock()
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         dlg = ShowTagsDialog({}, [game], ctrl)
 
         # Edit only the second row
@@ -1127,7 +1130,7 @@ class TestShowTagsDialogB10a(unittest.TestCase):
         """B10a / Bug B: unticking Ignore clears ignore_shallow and ignore_text_hash
         but PRESERVES is_shallow — chip must remain visible after re-opening."""
         dlg, ctrl = self._make_3x3_dialog_with_ignored()
-        ctrl.save_games = MagicMock()
+        ctrl.save_games = MagicMock(return_value=(1, 0))
         row = dlg._row_widgets[0]
         # Untick Ignore
         row._ignore_checks["Why1"].setChecked(False)

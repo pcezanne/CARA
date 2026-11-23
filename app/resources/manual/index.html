@@ -1269,7 +1269,6 @@
                 <h5>4.6.15 Chess Log</h5>
                 <ul>
                     <li><code>Ctrl+Shift+L</code> / <code>⌘+Shift+L</code>: Clear Chess Log for current game</li>
-                    <li><code>Ctrl+Alt+L</code> / <code>⌘+⌥+L</code>: Save Chess Log to current game</li>
                 </ul>
             </div>
             <div class="outline-item">
@@ -2180,7 +2179,7 @@
                     <li><strong>Optional — set up AI:</strong><br>
                     Check Logs and the Narrative Summary use the provider configured in <span class="menu-item">AI Summary → AI Model Settings...</span> (see <a href="#ai-model-settings">section 6.12.1</a>). Any supported cloud provider works, and so does a local LLM through a custom endpoint (see <a href="#custom-ai-endpoint">section 7.9</a>). Logging moments does not need AI. The real power of Chess Log, though, comes from using AI for the Narrative Summary.</li>
                 </ol>
-                <p><strong>How saving works.</strong> Logging or clearing moments changes the game in memory only. <span class="menu-item">Chess Log → Save Chess Log to current game</span> (<code>Ctrl+Alt+L</code> / <code>⌘+⌥+L</code>) puts them into the game and marks the database as having unsaved changes; saving the database then writes the file. The <strong>Save</strong> buttons in the Chess Log dialogs do the first step for you. See <a href="#chess-log-saving">section 5.9.5</a> for details.</p>
+                <p><strong>How saving works.</strong> Logging or clearing moments changes the game at once and marks the database as having unsaved changes, the same as saving a game's notes; saving the database then writes the file. There is no separate Chess Log save step. See <a href="#chess-log-saving">section 5.9.5</a> for details.</p>
 
                 <h5 id="chess-log-methods">5.9.2 Logging methods</h5>
                 <p>Chess Log offers three methods. GM Noël Studer's 3x3 Method is a post-game analysis method; CLAMP and CCT are checklists you use during the game. For the most useful Narrative Summary, use the 3x3 Method: its questions ask for your intent and the lesson, which is what the summary needs to find patterns in your thinking. If you already use CLAMP or CCT at the board, logging with them keeps your review in the same terms and gives you charts of which checks you miss most.</p>
@@ -2236,7 +2235,7 @@
                 <p><strong>Logging the same move again.</strong> Logging a move again replaces that method's entries at the move, so this is also how you change a logged moment from the Moves List.</p>
                 <p><strong>No category.</strong> For CLAMP and CCT you may click <strong>OK</strong> with only a note; the moment is saved without a category. With neither a category nor a note, the dialog shows "Select a category, or add a note to save uncategorized."</p>
                 <p id="chess-log-how-many"><strong>How many moments.</strong> Aim for about three moments per game: enough to see a pattern, few enough that each one still stands out when you review the game later. That is why CARA asks for confirmation when a game already has three moments and you log a new move, with any method. The <strong>Chess Log — More than three moments?</strong> dialog appears before the Log this moment dialog opens and ends with "Add this moment anyway?"; choose <strong>Yes</strong> or <strong>No</strong>. Whichever you answer, CARA doesn't ask again for the rest of the session, nor again for that game once the game is saved.</p>
-                <p><strong>What OK does.</strong> The moment is kept in memory with the game. The database is not marked as having unsaved changes yet (see <a href="#chess-log-saving">section 5.9.5</a>). The <strong>Log</strong> column of the game table (see <a href="#game-table">section 4.4.2</a>) and the Moves List icon update immediately.</p>
+                <p><strong>What OK does.</strong> The moment is written into the game at once and the database is marked as having unsaved changes (see <a href="#chess-log-saving">section 5.9.5</a>). If writing into the game fails, CARA says that the moment was <strong>not</strong> saved and you need to log it again. The <strong>Log</strong> column of the game table (see <a href="#game-table">section 4.4.2</a>) and the Moves List icon update immediately.</p>
                 <p><strong>Highlight in Moves List.</strong> <span class="menu-item">Chess Log → Highlight Logged Moments in Moves List</span> shows a small icon to the left of each logged move, in the Moves List's own colors. The setting is saved in your user settings.</p>
 
                 <h5 id="chess-log-reviewing">5.9.4 Reviewing and editing logged moments</h5>
@@ -2256,63 +2255,44 @@
                 <p><strong>Buttons.</strong> <strong>Copy to clipboard</strong> and <strong>Export to PDF</strong> use what is on screen, including edits you haven't saved (see <a href="#chess-log-exporting">section 5.9.10</a>). <strong>Save</strong> writes your changes into the affected games and marks their databases as having unsaved changes; <strong>Cancel</strong> (or closing the window) discards them.</p>
 
                 <h5 id="chess-log-saving">5.9.5 Saving your Chess Log</h5>
-                <p>Your logged moments are stored with each game in the PGN file, so they travel with your database. Chess Log changes go through two steps, the same as Notes and Annotations: first into the game, then, when you save the database, into the file.</p>
+                <p>Your logged moments are stored with each game in the PGN file, so they travel with your database. Chess Log works the same way as Notes and Annotations: a change goes into the game at once and marks its database as having unsaved changes; saving the database (<code>Ctrl+S</code> / <code>⌘+S</code>) then writes the file. There is no separate Chess Log save step.</p>
                 <div class="column-table-wrapper">
                 <table class="column-table">
                     <thead>
                         <tr>
                             <th>Action</th>
-                            <th>What it writes</th>
-                            <th>Database marked as having unsaved changes?</th>
+                            <th>What it writes into the game</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
                             <td><span class="menu-item">Log this moment…</span> → <strong>OK</strong></td>
-                            <td>Nothing yet; the moment is held in memory.</td>
-                            <td>No</td>
+                            <td>The moment, at once.</td>
                         </tr>
                         <tr>
                             <td><span class="menu-item">Clear Chess Log for current game</span> (<code>Ctrl+Shift+L</code> / <code>⌘+Shift+L</code>)</td>
-                            <td>Nothing yet; the current game's moments are removed in memory. Status bar: "Chess Log cleared for current game".</td>
-                            <td>No</td>
-                        </tr>
-                        <tr>
-                            <td><span class="menu-item">Save Chess Log to current game</span> (<code>Ctrl+Alt+L</code> / <code>⌘+⌥+L</code>)</td>
-                            <td>All Chess Log changes for the current game, logged and cleared, into its PGN tags. Status bar: "Chess Log saved to current game".</td>
-                            <td>Yes</td>
-                        </tr>
-                        <tr>
-                            <td><span class="menu-item">Save Chess Logs for all games</span></td>
-                            <td>Every game in any open database with Chess Log changes not yet saved, including the current game. The status bar reports how many games were saved, or "No unsaved Chess Log changes".</td>
-                            <td>Yes, each affected database</td>
+                            <td>After you confirm, removes the current game's moments at once. <strong>Cancel</strong> in the confirmation changes nothing. Status bar: "Chess Log cleared for current game".</td>
                         </tr>
                         <tr>
                             <td><strong>Save</strong> in Logged Moments</td>
-                            <td>The games whose rows you changed.</td>
-                            <td>Yes, for those games' databases</td>
+                            <td>The rows you changed. <strong>Cancel</strong> discards your edits.</td>
+                        </tr>
+                        <tr>
+                            <td>A <span class="menu-item">Check Logs</span> run, when it finishes</td>
+                            <td>The flags and check records of the run: the Shallow and Vague chips, which answers were checked, flags removed from answers that came back clean, and when and with which model the run was made.</td>
                         </tr>
                         <tr>
                             <td><strong>Save</strong> in Check Logs or Shallow/Vague Logs</td>
-                            <td>The games whose answers, flags or Ignore choices changed, and, after a live Check Logs run, the record of which answers were checked.</td>
-                            <td>Yes, for those games' databases</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Save</strong> on Nothing Flagged (after a live Check Logs run)</td>
-                            <td>The record that the answers this run read were checked. Shallow or Vague flags left from an earlier run are removed from answers that came back clean.</td>
-                            <td>Yes, for the affected games' databases</td>
+                            <td>Only your own edits there: changed answers and Ignore choices. <strong>Cancel</strong> discards those edits; the run's results stay recorded.</td>
                         </tr>
                     </tbody>
                 </table>
                 </div>
                 <ul>
-                    <li>Saving the database (<code>Ctrl+S</code> / <code>⌘+S</code>) does not include Chess Log changes that haven't been saved to the game yet.</li>
-                    <li>A dialog's <strong>Save</strong> writes all pending Chess Log changes of each game it touches, including moments you logged in that game but hadn't saved yet. Games it doesn't touch keep their pending changes.</li>
-                    <li>After any save, the Moves List icons, the <strong>Log</strong> column and the Chess Log tab refresh.</li>
+                    <li>Every one of these marks the affected databases as having unsaved changes. Save the database to keep them in the file.</li>
+                    <li>CARA's usual prompt about unsaved changes applies when you close a database or quit.</li>
+                    <li>After any change, the Moves List icons, the <strong>Log</strong> column and the Chess Log tab refresh.</li>
                 </ul>
-                <div class="tip-box">
-                    <strong>Important:</strong> CARA does not warn about unsaved Chess Log changes when you close a database or quit. Use <span class="menu-item">Chess Log → Save Chess Logs for all games</span>, then save the database.
-                </div>
 
                 <h5 id="chess-log-tab-guide">5.9.6 The Chess Log tab</h5>
                 <p>The Chess Log tab is where your logging adds up: charts of which mistakes keep coming back, and the AI tools that sharpen your notes and summarize them. Open it with <span class="menu-item">View → Chess Log</span> or <code>F10</code>.</p>
@@ -2325,7 +2305,7 @@
                     <li><strong>Selected games (All Open Databases)</strong> — selected rows across all tabs.</li>
                 </ul>
                 <p><strong>Player.</strong> Entries read "<em>name</em> (<em>N</em> logged)", where <em>N</em> is the number of games in which that player logged moments on their own moves. No player is preselected: the charts appear only after you pick one. Switching to another database tab while the source is <strong>Active Database</strong> or <strong>All Open Databases</strong> clears the selected player.</p>
-                <p><strong>Who appears in the Player list.</strong> A player is listed once they have logged moments in at least two games with the same method. Only moments on that player's own moves count; a moment you logged on your opponent's move does not put your opponent in the list. Moments not yet saved to the game count too. Until then the tab shows "No players found in this data."</p>
+                <p><strong>Who appears in the Player list.</strong> A player is listed once they have logged moments in at least two games with the same method. Only moments on that player's own moves count; a moment you logged on your opponent's move does not put your opponent in the list. Until then the tab shows "No players found in this data."</p>
                 <p><strong>Charts.</strong> The tab shows one chart per method, CLAMP and CCT, plotted over time. The charts count only the moments logged on the selected player's own moves. Moments logged on the opponent's moves are left out, as in the Narrative Summary and the reports. GM Noël Studer's 3x3 Method moments are not charted; they are covered by the Narrative Summary. The legend always lists every category; categories with no moments are dimmed. Binning and the x axis follow <span class="menu-item">Chess Log → Time series settings</span>, which work like the Player Stats Time series settings (see <a href="#ps-accuracy-progression">section 5.7.9</a>). The charts update by themselves when you log, edit, clear or save moments.</p>
                 <p><strong>Undated games.</strong> A game whose PGN date can't be read can't go on a time axis. Below the charts, a note such as "2 games not charted: no date." says how many were left out. Such games still count for Check Logs and the Narrative Summary.</p>
                 <p><strong>Messages in the chart area.</strong></p>
@@ -2342,14 +2322,14 @@
                 <h5 id="chess-log-check-logs">5.9.7 Check Logs</h5>
                 <p>Check Logs asks your AI provider to read your notes and flag the ones that won't help you next time. It is optional but highly recommended. Sharper notes make a better Narrative Summary, and the Narrative Summary is where Chess Log's real value lies.</p>
                 <p><strong>Requirements.</strong> Check Logs needs an AI provider, and a <strong>Data Source</strong> and a <strong>Player</strong> selected on the Chess Log tab. Until all three are set, the <strong>Check Logs</strong> button is disabled and a line below it says what is missing: "Configure an AI provider in AI Summary → AI Model Settings to enable Check Logs.", "Select a Data Source to enable Check Logs." or "Select a player to enable Check Logs."</p>
-                <p><strong>Scope.</strong> Check Logs reads every logged note in every game of the Data Source, for both players, whichever player is selected, including moments not yet saved to the game. Answers with an Ignore still in force are not sent.</p>
-                <p><strong>Running it.</strong> Click <strong>Check Logs</strong>; a spinner and "Checking logs…" appear. The run uses the <strong>Model</strong> and <strong>Timeout (s)</strong> shown on the tab (see <a href="#chess-log-narrative">section 5.9.9</a>). When it finishes, the token usage appears below the button, for example "Tokens: 1,234 in / 312 out". AI requests are billed by your AI provider; check your provider's usage or billing page to see what Check Logs and the Narrative Summary cost you.</p>
+                <p><strong>Scope.</strong> Check Logs reads every logged note in every game of the Data Source, for both players, whichever player is selected. Answers with an Ignore still in force are not sent.</p>
+                <p><strong>Running it.</strong> Click <strong>Check Logs</strong>; a spinner and "Checking logs…" appear. The run uses the <strong>Model</strong> and <strong>Timeout (s)</strong> shown on the tab (see <a href="#chess-log-narrative">section 5.9.9</a>). As soon as the run finishes, its results are recorded in your games (and the databases are marked as having unsaved changes), before any window opens, so nothing you paid for is lost. If the run is cut short after some answers were read, those answers are recorded too. If recording fails, CARA says so and the Check Logs dialog opens with a notice; its <strong>Save</strong> then tries again. When it finishes, the token usage appears below the button, for example "Tokens: 1,234 in / 312 out". AI requests are billed by your AI provider; check your provider's usage or billing page to see what Check Logs and the Narrative Summary cost you.</p>
                 <p><strong>Results.</strong> What you see depends on the outcome:</p>
                 <ul>
                     <li><strong>Some answers flagged:</strong> The <strong>Check Logs</strong> dialog opens with the flagged moments.</li>
-                    <li><strong>Nothing flagged:</strong> A <strong>Nothing Flagged</strong> message says "No shallow notes or vague lessons found — great job." followed by "Save records these notes as checked, so Show Shallow/Vague Logs won't count them as new." Click <strong>Save</strong> to record the answers as checked; Shallow or Vague flags left from an earlier run are removed from answers that came back clean, and the affected databases are marked as having unsaved changes. Click <strong>Cancel</strong>, or close the window, to discard the run.</li>
-                    <li><strong>Nothing to check:</strong> If the run checked no answers (for example, every answer is ignored), <strong>Nothing Flagged</strong> shows only its first sentence, with <strong>OK</strong> and no <strong>Save</strong>.</li>
-                    <li><strong>Some notes could not be read:</strong> If the AI's reply could not be read for some notes, a notice such as "2 of 40 notes couldn't be classified — left unchanged. Flagged 3." appears at the top of the Check Logs dialog, or first in the Nothing Flagged message. Those answers are left as they were and still count as not checked; <strong>Save</strong> records only the answers that could be read.</li>
+                    <li><strong>Nothing flagged:</strong> A <strong>Nothing Flagged</strong> message says "No shallow notes or vague lessons found — great job." Click <strong>OK</strong>. The run is already recorded: the answers are marked as checked, and Shallow or Vague flags left from an earlier run are removed from answers that came back clean.</li>
+                    <li><strong>Nothing to check:</strong> If the run checked no answers (for example, every answer is ignored), the same <strong>Nothing Flagged</strong> message appears and nothing is recorded.</li>
+                    <li><strong>Some notes could not be read:</strong> If the AI's reply could not be read for some notes, a notice such as "2 of 40 notes couldn't be classified — left unchanged. Flagged 3." appears at the top of the Check Logs dialog, or first in the Nothing Flagged message. Those answers are left as they were and still count as not checked; only the answers that could be read are recorded.</li>
                     <li><strong>No note could be read:</strong> <strong>Check Logs Error</strong> appears with "Could not classify notes:" and "None of the <em>N</em> notes could be classified. Try again; the model's reply couldn't be read.", where <em>N</em> is the number of notes sent. Nothing is flagged or recorded.</li>
                 </ul>
                 <p><strong>What the chips mean.</strong></p>
@@ -2359,7 +2339,7 @@
                     <li><strong>Vague</strong> on the lesson (the fourth question): "This lesson gives you nothing to do next game. Name a concrete habit or check, such as "count attackers and defenders"." A short concrete habit counts.</li>
                 </ul>
                 <p>Each answer is judged on its own, and blank answers are never flagged. Each chip's tooltip ends with "Tick Ignore if you disagree."</p>
-                <p><strong>In the dialog.</strong> The ⓘ icon next to the title (tooltip "What do the chips mean?") opens <strong>Check Logs — Help</strong>, which explains the chips and Ignore. Edit an answer to improve it (its chip fades), or tick <strong>Ignore</strong> to keep the chip from coming back while the text stays the same. <strong>Save</strong> stores the flags, your edits and Ignore choices in the games and records which answers were checked, so Show Shallow/Vague Logs can tell new notes from checked ones; it marks the databases as having unsaved changes. <strong>Cancel</strong>, or closing the window, discards the whole run: nothing is stored.</p>
+                <p><strong>In the dialog.</strong> The ⓘ icon next to the title (tooltip "What do the chips mean?") opens <strong>Check Logs — Help</strong>, which explains the chips and Ignore. Edit an answer to improve it (its chip fades), or tick <strong>Ignore</strong> to keep the chip from coming back while the text stays the same. The run's flags and its record of which answers were checked were stored in the games when the run finished, so Show Shallow/Vague Logs can tell new notes from checked ones. <strong>Save</strong> stores your own edits and Ignore choices in the games and marks the databases as having unsaved changes. <strong>Cancel</strong>, or closing the window, discards only those edits; the run's results stay.</p>
                 <p><strong>When Ignore lapses.</strong> If you edit an answer, its Ignore is cleared and the answer is checked again on the next run. Every run checks every answer again from its current text.</p>
 
                 <h5 id="chess-log-shallow-vague">5.9.8 Show Shallow/Vague Logs</h5>
@@ -2367,7 +2347,7 @@
                 <ul>
                     <li>A banner at the top counts answers that haven't been checked yet, for example "3 notes haven't been checked yet (new or edited since the last Check Logs). Run Check Logs to check them."</li>
                     <li><strong>Save</strong> applies your edits and Ignore choices; it does not record new checks.</li>
-                    <li>When there is nothing to show, a message appears instead of the dialog: "No logged games in the active database.", "No saved Check Logs results for this database. Run Check Logs from the Chess Log tab first.", or <strong>Nothing Flagged</strong> with the count of unchecked answers added when there are any. This Nothing Flagged message has only <strong>OK</strong>, no <strong>Save</strong>, because there is no new run to record.</li>
+                    <li>When there is nothing to show, a message appears instead of the dialog: "No logged games in the active database.", "No saved Check Logs results for this database. Run Check Logs from the Chess Log tab first.", or <strong>Nothing Flagged</strong> with the count of unchecked answers added when there are any. Like the one after a run, this Nothing Flagged message has only <strong>OK</strong>.</li>
                 </ul>
 
                 <h5 id="chess-log-narrative">5.9.9 Narrative Summary</h5>
@@ -2417,7 +2397,7 @@
                     <p><strong>Ask what your opponent's move wants.</strong> Even a quiet move can set up a threat. Taking ten seconds to answer that question would have caught the attack you describe in "I assumed Qe2 was just developing."</p>
                 </div>
                 <p>For a walkthrough, see the CARA Chess YouTube channel (<span class="menu-item">Help → Watch Video Tutorials</span>).</p>
-                <p><strong>What is sent.</strong> The summary covers the selected player's games in the Data Source, undated ones included. For each game, CARA sends the moments logged on that player's own moves, including moments not yet saved to the game, along with the game's notes from the Notes tab and how often each category came up over time. Moments logged on the opponent's moves are left out.</p>
+                <p><strong>What is sent.</strong> The summary covers the selected player's games in the Data Source, undated ones included. For each game, CARA sends the moments logged on that player's own moves, along with the game's notes from the Notes tab and how often each category came up over time. Moments logged on the opponent's moves are left out.</p>
                 <p><strong>Controls.</strong></p>
                 <ul>
                     <li><strong>Model:</strong> The models of the active provider; starts at the provider's default model. Your choice lasts for this session and resets if you switch provider.</li>
@@ -2442,7 +2422,7 @@
                 <p><strong>From the dialogs.</strong></p>
                 <ul>
                     <li><strong>Logged Moments:</strong> <strong>Copy to clipboard</strong> copies the moments as formatted text with a plain-text version, ready to paste into a chess.com forum post (tested in chess.com's normal forum editor, not its HTML view); the boards are not copied. <strong>Export to PDF</strong> saves the rows as shown, boards included. Both use what is on screen, including unsaved edits.</li>
-                    <li><strong>Check Logs and Shallow/Vague Logs:</strong> <strong>Copy to clipboard</strong> and <strong>Export to PDF</strong> also use what is on screen until you click <strong>Save</strong>, including flags from the current run, your edits and Ignore choices. An answer you have edited loses its marker, as Save would remove its flag.</li>
+                    <li><strong>Check Logs and Shallow/Vague Logs:</strong> <strong>Copy to clipboard</strong> and <strong>Export to PDF</strong> also use what is on screen until you click <strong>Save</strong>, including your edits and Ignore choices. An answer you have edited loses its marker, as Save would remove its flag.</li>
                 </ul>
                 <p><strong>Copy format.</strong> <span class="menu-item">Copy log to clipboard</span> on the tab and <strong>Copy to clipboard</strong> in the Check Logs dialog use the same format. Each moment is listed whole, game by game in move order. A flagged answer has <code>[Shallow]</code> or <code>[Vague]</code> after the answer text; ignored answers are unmarked. Answers for GM Noël Studer's 3x3 Method are labeled with their question, for example "Why did I choose that move? I wanted to double rooks. [Shallow]". A moment whose move can't be found reads "Unknown move".</p>
                 <div class="tip-box">
@@ -3127,25 +3107,18 @@
 
                 <h5>6.14.2 Clear Chess Log for current game</h5>
                 <p><strong>Shortcut:</strong> <code>Ctrl+Shift+L</code> / <code>⌘+Shift+L</code></p>
-                <p>Removes all logged moments from the current game in memory. The change is not saved until you use Save Chess Log to current game (or Save Chess Logs for all games); until then the database is not marked as having unsaved changes.<br>See <a href="#chess-log-saving">section 5.9.5</a> for more information.</p>
+                <p>Asks for confirmation, then removes all logged moments from the current game and marks the database as having unsaved changes. <strong>Cancel</strong> in the confirmation changes nothing.<br>See <a href="#chess-log-saving">section 5.9.5</a> for more information.</p>
 
-                <h5>6.14.3 Save Chess Log to current game</h5>
-                <p><strong>Shortcut:</strong> <code>Ctrl+Alt+L</code> / <code>⌘+⌥+L</code></p>
-                <p>Saves the current game's Chess Log changes into its PGN tags and marks the database as having unsaved changes. The moments are written to disk when you save the database.<br>See <a href="#chess-log-saving">section 5.9.5</a> for more information.</p>
-
-                <h5>6.14.4 Save Chess Logs for all games</h5>
-                <p>Saves the Chess Log changes of every game in any open database that has unsaved ones, and reports in the status bar how many games were saved (and any that failed).<br>See <a href="#chess-log-saving">section 5.9.5</a> for more information.</p>
-
-                <h5>6.14.5 Show Logged Moments for All Games</h5>
+                <h5>6.14.3 Show Logged Moments for All Games</h5>
                 <p>Opens the Logged Moments dialog for every game in the active database with logged moments, grouped by game.<br>See <a href="#chess-log-reviewing">section 5.9.4</a> for more information.</p>
 
-                <h5>6.14.6 Show Shallow/Vague Logs</h5>
+                <h5>6.14.4 Show Shallow/Vague Logs</h5>
                 <p>Opens the saved Check Logs results for the active database without a new AI request.<br>See <a href="#chess-log-shallow-vague">section 5.9.8</a> for more information.</p>
 
-                <h5>6.14.7 Highlight Logged Moments in Moves List</h5>
+                <h5>6.14.5 Highlight Logged Moments in Moves List</h5>
                 <p>Toggles whether logged moves show a small icon to the left of the move in the Moves List. The setting is saved in your user settings.<br>See <a href="#chess-log-logging">section 5.9.3</a> for more information.</p>
 
-                <h5>6.14.8 Time series settings</h5>
+                <h5>6.14.6 Time series settings</h5>
                 <p>This submenu holds the six chart options of the Chess Log tab: <span class="menu-item">Progression bins</span>, <span class="menu-item">Binning mode</span>, <span class="menu-item">X axis layout</span>, <span class="menu-item">Max gap segment (calendar days)</span>, <span class="menu-item">Progression line style</span>, and <span class="menu-item">Smoothing strength</span>. They work as in Player Stats but are stored separately. The submenu is hidden while the Chess Log tab is hidden (see <a href="#view-show-hide">section 6.15.13</a>).<br>See <a href="#ps-accuracy-progression">section 5.7.9</a> and <a href="#chess-log-tab-guide">section 5.9.6</a> for more information.</p>
             </div>
 
@@ -3409,7 +3382,6 @@
                 <p>Shortcuts for Chess Log:</p>
                 <ul>
                     <li><code>Ctrl+Shift+L</code> / <code>⌘+Shift+L</code>: Clear Chess Log for current game</li>
-                    <li><code>Ctrl+Alt+L</code> / <code>⌘+⌥+L</code>: Save Chess Log to current game</li>
                 </ul>
             </div>
         </section>

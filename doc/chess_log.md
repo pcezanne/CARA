@@ -58,13 +58,13 @@ Once shown, the nag is suppressed for:
 - The rest of the session (`_nag_shown_this_session: bool`, global across all games).
 - All future sessions for that specific game (`_nag_shown_by_game: Dict[int, bool]`, persisted in the `CARAChessLog` payload as `"nag_shown": true`).
 
-Persistence follows the explicit-save convention: the flag rides with the next Ctrl+Alt+L save; if the user never saves the game, the flag is lost along with the moment itself. Re-logging an existing path (adding a second preset's entries to an already-logged move) never counts as a new moment and never triggers the nag.
+Persistence: the flag is written with the game's next store (the moment being logged); if the nag is shown and declined, nothing is stored and the session flag alone suppresses it. Re-logging an existing path (adding a second preset's entries to an already-logged move) never counts as a new moment and never triggers the nag.
 
 ## User interface
 
 ### Entry point
 
-First-time users: Chess Log → Chess Log Settings to pick their preset (CLAMP, CCT, or 3x3). Then right-click a move in the Moves List → "Log this moment…". Save via Chess Log menu → "Save Chess Log to current game" (`Ctrl+Alt+L`). Clear via `Ctrl+Shift+L`.
+First-time users: Chess Log → Chess Log Settings to pick their preset (CLAMP, CCT, or 3x3). Then right-click a move in the Moves List → "Log this moment…". OK writes the moment into the game and marks the database unsaved; there is no separate Chess Log save step. Clear via Chess Log → "Clear Chess Log for current game" (`Ctrl+Shift+L`), which asks for confirmation first.
 
 ### Moves-list context menu structure (right-click on any move)
 
@@ -106,7 +106,7 @@ Each row's board thumbnail uses `MiniChessBoardWidget.set_played_and_best(played
 
 ### "Show Logged Moments for All Games"
 
-Chess Log menu item (after "Save Chess Logs for all games"): opens `ShowTagsDialog` scoped to every game in the active database that has at least one logged entry (`has_chess_log_tags=True`). Buffered editing — OK writes, Cancel discards. Handler: `MainWindow._show_chess_logs_for_all_games`.
+Chess Log menu item: opens `ShowTagsDialog` scoped to every game in the active database that has at least one logged entry (`has_chess_log_tags=True`). Buffered editing — OK writes, Cancel discards. Handler: `MainWindow._show_chess_logs_for_all_games`.
 
 ### "Show Shallow/Vague Logs"
 
@@ -152,9 +152,11 @@ Both dialogs render rows through the shared `_TagRowWidget`, which reads its fon
 ### ChessLogController helpers
 
 - `game_has_any_tags() -> bool` — True iff `_cached_paths_data` has any non-empty entry list.
-- `replace_entries_at_path(path_key, preset, entries, view=None)` — replaces entries for the given preset at that path; preserves other presets. In-memory only.
-- `replace_entries_at_path_for_game(game, path_key, preset, entries)` — same but takes a `GameData` object; correctly routes to either the active single-game cache or the multi-game cache depending on which game is active. Used by `ShowTagsDialog._on_save` and `ShowShallowTagsDialog._on_save`. In-memory only; does not mark the DB unsaved. **This is the only method that explicitly marks a game dirty** (populates `_dirty_games`).
-- `save_games(games: Iterable) -> Tuple[int, int]` — writes `game.pgn` for each game via `_save_single_game`, marks the owning database unsaved, clears `_dirty_games` for each saved game. Returns `(n_saved, n_failed)`. Called by dialog Save handlers to commit all edits made in that dialog session. The commit granularity is the **game**: `save_games([game])` writes the full pending cache for that game — including any unsaved Log-this-Moment edits on the same game — in a single `store_tags` call. Chess Log edits on the same game cannot be committed selectively.
+- `add_moment_at_active_path(entries)` — appends a moment at the active path and **writes it into the game** through `_save_single_game`. Returns `False` when there was nothing to add or the write failed (the cache is then restored from the game; `DetailMovesListView._on_tag_moment` tells the user the moment was **not** saved).
+- `clear_tags_for_current_game()` — removes every moment of the active game and writes that into the game. The caller asks first: `MainWindow._clear_chess_log_for_current_game` shows CARA's `ConfirmationDialog` and calls this only when confirmed. Returns `False` when there is no active game or the write failed.
+- `replace_entries_at_path_for_game(game, path_key, preset, entries)` — stages entries for any `GameData` (routes to the active single-game cache or the multi-game cache). Only the dialog Saves and `commit_check_record` call it, and each follows it immediately with `save_games`, so nothing stays staged.
+- `save_games(games, check_runs=None) -> Tuple[int, int]` — writes each game through `_save_single_game` (one `store_tags` call per game) and marks its database unsaved. `check_runs` maps a game to the `_check_run` to write with it. Returns `(n_saved, n_failed)`; a game that fails to write is restored from its stored state.
+- `get_check_run_for_game(game)` — the `_check_run` stored with the game.
 
 ## Caching & Database-Switch
 
@@ -165,45 +167,52 @@ Both dialogs render rows through the shared `_TagRowWidget`, which reads its fon
 | Field | Purpose |
 |---|---|
 | `_cached_paths_data` / `_cached_game_id` | Single-slot cache for the currently active game |
-| `_multi_cache: Dict[int, Dict[str, List[Dict]]]` | Inactive games loaded for ShowTagsDialog / ShowShallowTagsDialog |
-| `_dirty_games: Dict[int, GameData]` | Games with in-memory edits pending `save_all_dirty_games()` |
+| `_multi_cache: Dict[int, Dict[str, List[Dict]]]` | Inactive games loaded for ShowTagsDialog / ShowShallowTagsDialog (a mirror of what is stored in the game) |
 | `_nag_shown_by_game: Dict[int, bool]` | Per-game session flag for the "more than three moments?" nag |
 | `_cached_original_paths: Dict[int, Dict[str, List[Dict]]]` | On-disk snapshot captured at load; passed as `original_paths=` to the save-side orphan guard |
 | `_resolved_cache: Dict[int, Tuple[int, str, Dict]]` | Memoized orphan-filtered view — `(write_version, pgn_blake2b_hex, resolved_dict)` |
-| `_cache_version_by_game: Dict[int, int]` | Write counter per game; bumped by every in-memory mutation; reset to 0 on `_load_into_cache` |
+| `_cache_version_by_game: Dict[int, int]` | Write counter per game; bumped by every cache write; reset to 0 on `_load_into_cache` |
 
 **Why `id(game)` and not `game.game_number`?** Each database assigns `game_number` as a sequential integer starting at 1. Two databases can (and do in practice) produce `GameData` objects with identical `game_number` values. Using `id(game)` (the Python object's memory address) is collision-impossible because different objects have different identities, and the cache dicts hold references so GC cannot reuse the address while the entry lives.
 
 ### Database-switch behaviour
 
-`ChessLogController` connects to `DatabasePanelModel.active_database_changed` via `_connect_to_database_panel_model()` (called at the end of `__init__`). On each switch, `_on_active_database_changed()`:
-
-1. **Flushes** the outgoing active game's real edits into `_multi_cache` + `_dirty_games` — but only if `_outgoing_has_real_edits()` returns True. This helper compares `_cached_paths_data` against `load_tags(_cached_game)` (the outgoing game's own disk snapshot), **not** against `has_unsaved_changes()` which reads the game model's current `active_game` — which may already be `None` or the newly-switched game by the time the handler runs.
-2. **Clears** the active-game pointers (`_cached_paths_data`, `_cached_game_id`, `_cached_game`).
-3. **Prunes** `_dirty_games` entries whose `GameData` is no longer in any open database (via `_prune_dirty_games_against_open_databases`). This handles reload (`reload_database_from_file`) and close events — stale object references cannot be written to by `save_all_dirty_games`.
-4. **Preserves** the rest of `_dirty_games` byte-for-byte; drops cache-only entries (`_multi_cache`, `_nag_shown_by_game`, `_cached_original_paths`, `_resolved_cache`, `_cache_version_by_game`) for gids no longer in `_dirty_games`.
-
-The same flush-and-prune logic runs in `_on_active_game_changed(game=None)` for clipboard-clear, database-close, and reload events.
+Every change is written into its game before the call returns, so the caches are mirrors of the games and hold nothing that is waiting to be saved. When the active game or the active database changes (`_on_active_game_changed`, `_on_active_database_changed`, connected through `_connect_to_database_panel_model()`), `_drop_all_caches()` forgets every game's copy (`_cached_paths_data`, `_cached_game_id`, `_cached_game`, `_multi_cache`, `_nag_shown_by_game`, `_cached_original_paths`, `_resolved_cache`, `_cache_version_by_game`); each is read from its game again when next needed. This also covers clipboard-clear, database-close and reload events. Chess Log changes mark their database unsaved, so closing or switching databases relies on CARA's normal unsaved-database handling; Chess Log keeps no separate state that could suppress or replace it.
 
 ### Save model
 
-Chess Log has two distinct commit layers:
+There is one save step: a change is written into the game and marks its database unsaved, the same as saving a game's notes. Writing the database file is CARA's normal save.
 
-- **Cache edits** (`add_moment_at_active_path`, `replace_entries_at_path`, `replace_entries_at_path_for_game`) — in-memory only. No tab pulse. The edit lands in `_cached_paths_data` or `_multi_cache` and the game is added to `_dirty_games`.
-- **Save operations** — write `game.pgn` and mark the owning database unsaved (tab pulse):
-  - **Log this Moment → Save Chess Log for Current Game** (`save_tags_for_current_game`) — commits the active game's cache.
-  - **Save Chess Logs for All Games** (`save_all_dirty_games`) — commits every game in `_dirty_games`.
-  - **Dialog Save** (`save_games(games)`) — commits each game passed in. Called by `ShowTagsDialog._on_save` and `ShowShallowTagsDialog._on_save`.
+**One write path.** `_save_single_game(game, check_run=None)` is the only code that writes a game. It is reached from:
+
+- `add_moment_at_active_path` (Log this moment → OK) and `clear_tags_for_current_game` (after the confirmation);
+- `save_games(games, check_runs=None)`, called by `ShowTagsDialog._on_save`, by `ShowShallowTagsDialog._on_save` (through `commit_check_record`) and by a finished Check Logs run (through `commit_check_record`).
+
+A failed write restores that game's cache from the game (`_restore_from_game`) and returns `False`; no unsaved change is left behind. Each caller tells the user what was not saved: Log this moment says the moment was **not** saved, Clear says the Chess Log was **not** cleared, the dialogs show a warning and stay open.
 
 **Dialog Save/Cancel semantics:**
 
-- `ShowTagsDialog` (Show Logged Moments): **Save** applies every changed row by calling `replace_entries_at_path_for_game` for each, then calls `save_games(affected_games)`. **Cancel** (and the window close button) discards all row edits — nothing was written to the controller cache, so reject is a true no-op.
-- `ShowShallowTagsDialog` (Check Logs): **Save** stamps `is_shallow=True` / `is_vague=True` per-entry (using the B4 chip-eligibility rule: Shallow only on Why1/Why2/Why3 entries; Vague only on Why4), clears both stale flags on entries in `classified_keys` that were classified neither shallow nor vague this run (per-entry for 3x3, per-`(gn,pk,preset)` for CLAMP/CCT), then calls `save_games(affected_games)`. **Cancel** discards all pending verdicts. The dialog's Save is the **only** place `is_shallow` and `is_vague` are committed; `_on_shallow_thread_ready` emits `shallow_ready(shallow_keys, vague_keys, classified_keys, usage)` without writing to the cache.
-- The "touchable set" (`classified_keys`) is the authoritative scope for the shallow dialog's clear-stale-flag loop. Entries with `ignore_shallow=True` and a matching `ignore_text_hash`, entries the classifier could not parse, and entries with no `why`-note were excluded from the classifier run and are **never** touched by the dialog's Save — clearing them would silently violate the user's intent.
+- `ShowTagsDialog` (Show Logged Moments, one game or all games): **Save** applies every changed row by calling `replace_entries_at_path_for_game` for each, then `save_games(affected_games)`. **Cancel** (and the window close button) discards all row edits; nothing was written, so reject is a true no-op.
+- `ShowShallowTagsDialog` (Check Logs / Show Shallow/Vague Logs): the dialog's **Save** writes only the user's own edits (Ignore toggles, changed answers; an edited answer loses its chip) through `commit_check_record` with no `classified_keys`. **Cancel** discards those edits; the run's recorded results stay. In saved mode Save also repairs a chip flag missing from storage (`make_row_decision` sets `force_write`), exactly as before #104. The one exception is `record_pending`: when recording a run failed, the dialog opens with a notice and its Save records the run again (it passes `classified_keys` and the run info).
 
-**Dirty-marking**: databases are marked unsaved only from `_save_single_game` (called by `save_tags_for_current_game`, `save_all_dirty_games`, and `save_games`) and from `clear_tags_for_current_game`. The three edit methods do **not** mark the DB unsaved. Between a Log-this-Moment OK and the user running one of the Save commands, there is no visible indicator that Chess Log work is pending — the design deliberately defers the pulse to the explicit save step.
+**A Check Logs run records its own results.** `ChessLogChartsController._finish_shallow_run`, where every finished run ends, calls `_record_check_run` **before** it emits `shallow_ready`. That builds the row decisions for the flagged rows (`build_row_decisions`, which uses `select_flagged_rows`, the same selection the dialog uses) and calls `commit_check_record` with the run's `shallow_keys`, `vague_keys`, `classified_keys` and run info. That writes what the dialog's Save with no edits wrote before #104: the verdict flags, `check_hash` stamps, stale-flag clears and `_check_run`. A run with no `classified_keys` records nothing. If recording fails the controller emits `check_record_failed(message, True)` first; the view shows the message in the results dialog (or in the Nothing Flagged message) and does not claim the results were recorded.
 
-**Commit granularity**: `save_games([game])` calls `store_tags(game, full_cache_for_game)` — the full pending cache for that game, not just the dialog's edits. If the user had a pending Log-this-Moment edit on game A and then edits game A's note in Show Logged Moments and clicks Save, both edits land in `game.pgn` in a single commit. This is intentional: Chess Log edits on the same game cannot be committed selectively.
+Every run end that has classified answers records them:
+
+| Run ends | Path | Recorded |
+|---|---|---|
+| Finished, flags found | `shallow_ready` → `_finish_shallow_run` | yes, before the dialog opens |
+| Finished, nothing flagged | same; the view shows a plain OK message | yes |
+| Some notes unparsed (partial) | `shallow_partial`, then `shallow_ready` | yes, only the parsed answers |
+| One of the two calls failed or timed out | merged as unparsed; ends in `shallow_ready` | yes, the other call's answers |
+| Run cancelled (new run, player or source changed) after a call returned | `ChessLogShallowThread` emits `shallow_salvaged` | yes, with no dialog (`_on_shallow_thread_salvaged`) |
+| Unexpected error after a call returned | `shallow_salvaged`, then `shallow_failed` | yes, with no dialog |
+| Finished after the tab moved on (stale generation) | `_on_shallow_thread_ready` → `_record_orphaned_run` | yes, with no dialog |
+| Nothing could be read | `shallow_failed` only | nothing classified, nothing recorded |
+
+If a salvaged or stale run cannot be recorded, `check_record_failed(message, False)` makes the view show a warning at once.
+
+**Commit granularity**: `save_games([game])` calls `store_tags(game, full_cache_for_game)`, the whole game's moments in one call. Since every change is already written, the cache and the game never differ.
 
 ### Orphan path_keys
 
@@ -223,18 +232,18 @@ Every piece of Chess Log data has exactly one owner. The rules (from #88):
 2. **One write path.** Every change goes through one method of the owner.
 3. **One read path.** Every reader goes through the owner's accessor.
 4. **Derived data stays derived.** Caches, flags, counts and memoized views are computed from the owner on read, or invalidated by the owner's write method — never by the caller.
-5. **What you see is what Save writes.** Pending state is part of the truth; no view shows older or newer data than Save would write, and no view saves as a side effect.
+5. **What you see is what is stored.** There is no pending state, apart from a dialog's own unsaved edits; no view shows older or newer data than the game holds, and no view saves as a side effect.
 
 Abbreviations: **CLC** = `ChessLogController`; **CCC** = `ChessLogChartsController`; **CLSS** = `ChessLogStorageService`; **USS** = `UserSettingsService` (settings owner). Guard tests are named `Class.test` in the file shown; the files are listed under "Guard files" below.
 
 | Data | Owner | Write path | Read path | Derived values → invalidated by | Views learn via | Guard tests |
 |---|---|---|---|---|---|---|
-| Logged moments | CLC: `_cached_paths_data` (active game) / `_multi_cache` (others); on disk, the `CARAChessLog` tag | `_write_store` (reached from `add_moment_at_active_path`, `replace_entries_at_path[_for_game]`, `clear_tags_for_current_game`); persisted only by `_save_single_game` | `get_tags_for_current_game`, `get_tags_for_game`, `get_entries_at_active_path`; background readers use `CLSS.load_resolved_paths` / `load_tags` | `_resolved_cache` (keyed by write version + PGN hash), `_cache_version_by_game`, `_cached_original_paths` → bumped by `_write_store`, refreshed by `_save_single_game` | `chess_log_changed(game)`; `metadata_updated` after a save of the active game | `TestWriteStoreIsOnlyMutationPath` (controller tests: store/clear callers, `_cached_paths_data`, `_multi_cache`, orphan removal); `TestSinglePayloadDecoder.test_decoder_is_called_from_exactly_one_place`; `TestNoDirectNotifications`; `TestChessLogControllerStoreIsPrivate` (owner guards) |
+| Logged moments | CLC: `_cached_paths_data` (active game) / `_multi_cache` (others); on disk, the `CARAChessLog` tag | `_write_store` (reached from `add_moment_at_active_path`, `replace_entries_at_path_for_game`, `clear_tags_for_current_game`); written into the game only by `_save_single_game`, which each of those paths reaches before it returns (`save_games` after `replace_entries_at_path_for_game`) | `get_tags_for_current_game`, `get_tags_for_game`, `get_entries_at_active_path`; background readers use `CLSS.load_resolved_paths` / `load_tags` | `_resolved_cache` (keyed by write version + PGN hash), `_cache_version_by_game`, `_cached_original_paths` → bumped by `_write_store`, refreshed by `_save_single_game` | `chess_log_changed(game)`; `metadata_updated` after a save of the active game | `TestWriteStoreIsOnlyMutationPath` (controller tests: store/clear callers, `_cached_paths_data`, `_multi_cache`, orphan removal); `TestSinglePayloadDecoder.test_decoder_is_called_from_exactly_one_place`; `TestNoDirectNotifications`; `TestChessLogControllerStoreIsPrivate` (owner guards) |
 | `has_chess_log_tags` (and the Moves List icon / Log column) | CLC `_write_store` in memory; `CLSS.store_tags` / `clear_tags` after a write; `game_data_updates_for_header_tag` on load, which asks `CLSS.has_moments` | the three above, nowhere else | `game.has_chess_log_tags` | Log-column `dataChanged` on transition → `_write_store` | `chess_log_changed`; Moves List icon refresh for the active game | `TestWriteStoreIsOnlyMutationPath.test_has_chess_log_tags_assignment_only_in_allowlist`, `…test_load_tags_does_not_set_has_chess_log_tags`; `TestHeaderSyncChessLogFlag` |
 | Entry flags: `is_shallow`, `is_vague`, `check_hash`, `ignore_shallow`, `ignore_text_hash` | The entry dicts inside the logged moments (same owner as the row above) | Built as copies in `ShowTagsDialog` / `ShowShallowTagsDialog`, committed through `replace_entries_at_path_for_game` + `save_games`; a Check Logs run's verdicts, `check_hash` stamps and stale-flag clears are committed only by `commit_check_record` (see the check-record row); `CLSS.make_entry` for new entries | `CLSS.entry_has_flag`, `is_entry_checked`, `is_entry_ignore_honoured`, `compute_check_hash` | Flags count as checked only while `check_hash` matches the text → recomputed on read | as for logged moments | `TestEntryFlagWritersAreTheEditPaths` (owner guards); `TestIsEntryChecked`, `TestComputeCheckHash`, `TestMakeEntryCheckHash` |
-| Check record of a live Check Logs run (`check_hash` stamps, stale-flag clears, `_check_run`; #98) | The entry dicts and payload above (no separate copy) | `commit_check_record` in `app/services/chess_log_check_record_service.py` — the only writer. Takes the dialog rows' decisions (empty for Nothing Flagged), `classified_keys` and the run info; writes through CLC `replace_entries_at_path_for_game`, `set_check_run_for_game`, `save_games`. Two callers: `ShowShallowTagsDialog._on_save` (rows from the dialog) and `CCC.save_clean_check_run` (Save on the Nothing Flagged message, no rows). Only an explicit Save calls it. It is a service taking the controller, not a CLC method, so the dialog's Save stays a plain call with the controller it already holds | `ChessLogStorageService.is_entry_checked`, `has_any_checked_answer`, `count_unchecked_answers` | Recorded only for answers in `classified_keys` (not Ignored, not unreadable, not edited in the dialog) | `chess_log_changed`; database marked unsaved by `_save_single_game` | `TestOwnerGuards98` (`tests/test_chess_log_clean_run_save_98.py`): `commit_check_record` is called from exactly the dialog and the charts controller; `set_check_run_for_game` is called only by the service; `check_hash` is assigned only by the service, `CLSS.make_entry` and `ShowTagsDialog`; the dialog never calls the write methods itself |
-| `nag_shown` (per game) | CLC `_nag_shown_by_game` / the payload | `should_confirm_extra_moment` (session), persisted by `_save_single_game` | `CLSS.load_nag_shown` at `_load_into_cache` | none | none | `TestChessLogControllerStoreIsPrivate.test_nag_flag_written_only_by_load_and_confirm` |
-| `_check_run` (model, date of the last Check Logs run) | The payload; CLC `_pending_check_runs` until saved | `set_check_run_for_game` (queue), called only by `commit_check_record`; consumed by `_save_single_game` | `get_check_run_for_game` (pending first, then `CLSS.load_check_run`) | none | none | `TestCheckRunReadThroughController.test_no_view_calls_storage_load_check_run`; `TestChessLogControllerStoreIsPrivate.test_pending_check_runs_written_only_by_set_and_save` |
+| Check record of a live Check Logs run (`check_hash` stamps, stale-flag clears, `_check_run`; #98, #104) | The entry dicts and payload above (no separate copy) | `commit_check_record` in `app/services/chess_log_check_record_service.py` — the only writer. Takes the rows' decisions, `classified_keys` and the run info; writes through CLC `replace_entries_at_path_for_game` and `save_games(games, check_runs)`, and returns a `CheckRecordResult` (`failed` counts games that could not be written). Two callers: `CCC._record_check_run` when a run finishes (rows from `build_row_decisions`, the same selection the dialog uses) and `ShowShallowTagsDialog._on_save` (the user's edited rows; it passes `classified_keys` only when `record_pending`). It is a service taking the controller, not a CLC method | `ChessLogStorageService.is_entry_checked`, `has_any_checked_answer`, `count_unchecked_answers` | Recorded only for answers in `classified_keys` (not Ignored, not unreadable, not edited in the dialog) | `chess_log_changed`; database marked unsaved by `_save_single_game` | `tests/test_chess_log_save_model_104.py`: a run's recording equals the golden output of the pre-#104 Save; `TestOwnerGuards98` (`tests/test_chess_log_clean_run_save_98.py`): `commit_check_record` is called from exactly the charts controller and the dialog; `check_hash` is assigned only by the service, `CLSS.make_entry` and `ShowTagsDialog` |
+| `nag_shown` (per game) | CLC `_nag_shown_by_game` / the payload | `should_confirm_extra_moment` (session), written into the game by `_save_single_game` | `CLSS.load_nag_shown` at `_load_into_cache` | none | none | `TestChessLogControllerStoreIsPrivate.test_nag_flag_written_only_by_load_and_confirm` |
+| `_check_run` (model, date of the last Check Logs run) | The payload | `save_games(games, check_runs)` → `_save_single_game(game, check_run)`, called only with a run's info by `commit_check_record`; with no `check_run`, `store_tags` keeps the one already stored | `get_check_run_for_game` (reads `CLSS.load_check_run`) | none | none | `TestCheckRunReadThroughController.test_no_view_calls_storage_load_check_run` |
 | Narrative Summary text, flags, usage, counts, model label, timestamp | CCC `_cached_narrative*` | `_on_narrative_thread_ready` / `_on_narrative_thread_failed`; cleared only by `_clear_result_cache` | `get_last_narrative_result`, `get_last_narrative_metadata` | Counts are computed from the request-time snapshot (`_narrative_request_games/_snapshot`), so they describe the same data as the text → cleared on source, player, colour or game-set change | `narrative_ready` / `narrative_failed`; `results_invalidated` | `TestChartsTabStateIsWrittenByItsController`; `TestViewKeepsNoCopiesGuard`; `TestNarrativeCountsFromRequestSnapshot`; `TestThemeRebuildReadsFromController` |
 | Check Logs session result (shallow keys, vague keys, usage, model label, timestamp) | CCC `_cached_shallow_*` / `_cached_vague_keys` | `_finish_shallow_run` (every finished run, including the no-notes run); cleared only by `_clear_result_cache`; saved flags are written by the dialog's Save through CLC | `get_last_shallow_result`, `get_cached_shallow_model_label`, `get_cached_shallow_timestamp` | none (a pair of frozensets, never `None`) | `shallow_ready` / `shallow_failed` / `shallow_partial`; `results_invalidated` | `TestChartsTabStateIsWrittenByItsController`; `TestViewKeepsNoCopiesGuard.test_only_the_controller_clear_method_resets_results`; `TestNoNotesRunLeavesNothingStale`; `TestB4EmptyNotesPathLeavesControllerCacheStale` |
 | Narrative model override | CCC `_narrative_model_override` | `set_narrative_model_override`; reset by `on_ai_settings_changed` when the provider changes | `get_narrative_model_override` | model list and default model are read live from USS | `ai_model_changed`, `ai_configured_changed` | `TestChartsTabStateIsWrittenByItsController`; `test_chess_log_model_settings.py` |
@@ -255,7 +264,7 @@ Abbreviations: **CLC** = `ChessLogController`; **CCC** = `ChessLogChartsControll
 `app/services/chess_log_moment_renderer.py` is the one place a logged moment's copyable text is built, in both clipboard flavors (plain text and HTML). Callers: the Chess Log tab's "Copy log to clipboard" and Show Shallow/Vague Logs' "Copy to clipboard".
 
 - Callers pass `MomentRef(game, path_key, preset)`; the renderer reads entries and flags through the controller's `get_tags_for_game` at render time and keeps no copy. Games appear in first-appearance order; moments within a game in ply order.
-- Show Shallow/Vague Logs' copy always passes `entries_for=`, built from the dialog's own `_pending_entries(i)` — the same method Save uses — in both live and saved mode, so before Save the copy shows unsaved verdicts, text edits and Ignore state exactly as Save would write them (an edited answer loses its marker, as Save drops its verdict). Its Export to PDF takes the same pending entries (`_build_tag_groups`: board from the row widget; entries, flags and Ignore state from `_pending_entries` through `moment_flags`), so a flag always belongs to the text beside it. The Chess Log tab copy and PDF use saved entries only.
+- Show Shallow/Vague Logs' copy always passes `entries_for=`, built from the dialog's own `_pending_entries(i)` — the same method Save uses — in both live and saved mode, so before Save the copy shows unsaved text edits and Ignore state exactly as Save would write them (an edited answer loses its marker, as Save drops its verdict). Its Export to PDF takes the same pending entries (`_build_tag_groups`: board from the row widget; entries, flags and Ignore state from `_pending_entries` through `moment_flags`), so a flag always belongs to the text beside it. The Chess Log tab copy and PDF use saved entries only.
 - Whole moment is listed; flagged answers are marked after the answer text. 3x3 answers are labeled with their question text (`THREE_BY_THREE_PROMPTS`), e.g. `Why did I choose that move? ... [Shallow]`; a blank answer shows only the question. Markers: `[Shallow]`, `[Vague]`, both as `[Shallow] [Vague]`. The HTML flavor draws the same markers as chips.
 - Saved flags only. An answer whose Ignore is honoured (`is_entry_ignore_honoured`, which also drops Ignore when the text changed since) is unmarked.
 - The move comes from `_tag_row_helpers.node_info` (`32. g5` / `32… g5`). A moment whose move cannot be located reads "Unknown move" (`display_move_label`, also used for the tab's PDF rows); a path key is never printed.
@@ -264,8 +273,7 @@ Abbreviations: **CLC** = `ChessLogController`; **CCC** = `ChessLogChartsControll
 ## Change notification (`chess_log_changed`)
 
 `ChessLogController` is a `QObject` and the only thing that announces Chess Log changes.
-It emits `chess_log_changed(game)` from `_write_store` (Log, Clear, dialog edits; pending
-edits count) and from `_save_single_game` (after a successful persist). A save of many
+It emits `chess_log_changed(game)` from `_write_store` (Log, Clear, dialog edits) and from `_save_single_game` (after a successful write). A save of many
 games emits once per game. Subscribers:
 
 - **Moves List view** — refreshes tag icons when the changed game is the active game.

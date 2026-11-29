@@ -569,7 +569,7 @@ class DetailMovesListView(QWidget):
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         dlg = ShowTagsDialog(
             self.config,
-            [game_data],
+            game_data,
             self._chess_log_controller,
             self,
         )

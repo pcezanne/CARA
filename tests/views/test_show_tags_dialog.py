@@ -79,7 +79,7 @@ def _make_dialog(paths_data: dict, pgn: str = MAINLINE_PGN):
     from app.views.dialogs.show_tags_dialog import ShowTagsDialog
     game_data = _make_game_data(pgn)
     ctrl = _make_controller(paths_data)
-    return ShowTagsDialog({}, [game_data], ctrl), ctrl
+    return ShowTagsDialog({}, game_data, ctrl), ctrl
 
 
 # ---------------------------------------------------------------------------
@@ -383,45 +383,30 @@ class TestZeroCategoryRoundtrip(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Multi-game dialog shows game headers
+# Single-game dialog: title, header band, row order and save target
 # ---------------------------------------------------------------------------
 
 @requires_qt
-class TestMultiGameDialog(unittest.TestCase):
-    def _make_multi_game_dialog(self, paths1=None, paths2=None):
+class TestSingleGameDialog(unittest.TestCase):
+    def _make_two_row_dialog(self):
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         from app.models.database_model import GameData
 
-        game1 = GameData(game_number=1, pgn=MAINLINE_PGN, white="Alice", black="Bob")
-        game2 = GameData(game_number=2, pgn=SECOND_PGN, white="Carol", black="Dave")
-        paths1 = paths1 or {"0": [_make_entry("CLAMP", "C")]}
-        paths2 = paths2 or {"0": [_make_entry("CLAMP", "L")]}
-
+        game = GameData(game_number=1, pgn=MAINLINE_PGN, white="Alice", black="Bob")
+        paths = {
+            "0": [_make_entry("CLAMP", "C")],
+            "0.0": [_make_entry("CLAMP", "L")],
+        }
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.side_effect = lambda g: paths1 if g is game1 else paths2
+        ctrl.get_tags_for_game.return_value = paths
         ctrl.replace_entries_at_path_for_game = MagicMock()
         ctrl.save_games = MagicMock(return_value=(1, 0))
+        dlg = ShowTagsDialog({}, game, ctrl)
+        return dlg, ctrl, game
 
-        dlg = ShowTagsDialog({}, [game1, game2], ctrl)
-        return dlg, ctrl, game1, game2
-
-    def test_multi_game_title(self):
-        dlg, _, _, _ = self._make_multi_game_dialog()
-        self.assertIn("all games", dlg.windowTitle().lower())
-
-    def test_single_game_title_is_not_multi(self):
+    def test_title_is_logged_moments(self):
         dlg, _ = _make_dialog({"0": [_make_entry("CLAMP", "C")]})
-        self.assertNotIn("all games", dlg.windowTitle().lower())
-
-    def test_multi_game_has_game_header_labels(self):
-        dlg, _, game1, game2 = self._make_multi_game_dialog()
-        # Game headers are QLabel children containing player names
-        labels = dlg.findChildren(QLabel)
-        label_texts = [lbl.text() for lbl in labels]
-        # At least one label should contain Alice (game1 header)
-        self.assertTrue(any("Alice" in t for t in label_texts))
-        # At least one label should contain Carol (game2 header)
-        self.assertTrue(any("Carol" in t for t in label_texts))
+        self.assertEqual(dlg.windowTitle(), "Logged Moments")
 
     def test_single_game_shows_game_header(self):
         from app.models.database_model import GameData
@@ -430,7 +415,7 @@ class TestMultiGameDialog(unittest.TestCase):
         game = GameData(game_number=1, pgn=MAINLINE_PGN, white="UniqueNameXYZ", black="Bob")
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = {"0": [_make_entry("CLAMP", "C")]}
-        dlg = ShowTagsDialog({}, [game], ctrl)
+        dlg = ShowTagsDialog({}, game, ctrl)
         labels = dlg.findChildren(QLabel)
         label_texts = [lbl.text() for lbl in labels]
         self.assertTrue(
@@ -438,22 +423,23 @@ class TestMultiGameDialog(unittest.TestCase):
             "Single-game Show Logged Moments must show the game header",
         )
 
-    def test_multi_game_row_count_spans_all_games(self):
-        dlg, _, _, _ = self._make_multi_game_dialog(
-            paths1={"0": [_make_entry("CLAMP", "C")]},
-            paths2={"0": [_make_entry("CLAMP", "L")], "0.0": [_make_entry("CLAMP", "M")]},
-        )
-        self.assertEqual(len(dlg._row_widgets), 3)
+    def test_row_count_covers_every_logged_row(self):
+        dlg, _, _ = self._make_two_row_dialog()
+        self.assertEqual(len(dlg._row_widgets), 2)
 
-    def test_multi_game_ok_writes_to_correct_game(self):
-        dlg, ctrl, game1, game2 = self._make_multi_game_dialog()
-        # Edit the second row (game2's row)
-        dlg._row_widgets[1]._why_texts["why"].setPlainText("edited g2")
+    def test_game_header_names_the_game(self):
+        dlg, _, _ = self._make_two_row_dialog()
+        texts = [lbl.text() for lbl in dlg.findChildren(QLabel)]
+        self.assertTrue(any("Alice" in t and "Bob" in t for t in texts))
+
+    def test_save_writes_edited_row_to_the_game(self):
+        dlg, ctrl, game = self._make_two_row_dialog()
+        dlg._row_widgets[1]._why_texts["why"].setPlainText("edited second row")
         dlg._save_btn.click()
         ctrl.replace_entries_at_path_for_game.assert_called_once()
         call_args = ctrl.replace_entries_at_path_for_game.call_args[0]
-        # First arg should be game2
-        self.assertIs(call_args[0], game2)
+        self.assertIs(call_args[0], game)
+        self.assertEqual(call_args[1], "0.0")
 
     def test_single_game_pdf_export_sets_header(self):
         """Issue #55: single-game PDF export must pass a non-None header to the PDF service."""
@@ -466,7 +452,7 @@ class TestMultiGameDialog(unittest.TestCase):
         ctrl.get_tags_for_game.return_value = {"0": [_make_entry("CLAMP", "C", "note")]}
         ctrl.replace_entries_at_path_for_game = MagicMock()
         ctrl.save_games = MagicMock(return_value=(1, 0))
-        dlg = ShowTagsDialog({}, [game], ctrl)
+        dlg = ShowTagsDialog({}, game, ctrl)
 
         captured = {}
 
@@ -641,7 +627,7 @@ class TestBestMoveArrow(unittest.TestCase):
         paths_data = {"0": [_make_entry("CLAMP", "C", "note")]}
         fake_best = chess.Move.from_uci("d2d4")
         with patch(
-            "app.views.dialogs.show_tags_dialog.resolve_best_move_for_path",
+            "app.views.dialogs.logged_moments.resolve_best_move_for_path",
             return_value=fake_best,
         ) as mock_resolve:
             dlg, _ = _make_dialog(paths_data)
@@ -653,7 +639,7 @@ class TestBestMoveArrow(unittest.TestCase):
         from unittest.mock import patch
         paths_data = {"0": [_make_entry("CLAMP", "C", "note")]}
         with patch(
-            "app.views.dialogs.show_tags_dialog.resolve_best_move_for_path",
+            "app.views.dialogs.logged_moments.resolve_best_move_for_path",
             return_value=None,
         ):
             dlg, _ = _make_dialog(paths_data)
@@ -674,10 +660,10 @@ class TestShowTagsDialogThemeColors(unittest.TestCase):
         game_data = _make_game_data(MAINLINE_PGN)
         ctrl = _make_controller(paths_data)
         with __import__("unittest.mock", fromlist=["patch"]).patch(
-            "app.views.dialogs.show_tags_dialog.resolve_best_move_for_path",
+            "app.views.dialogs.logged_moments.resolve_best_move_for_path",
             return_value=None,
         ):
-            dlg = ShowTagsDialog(config, [game_data], ctrl)
+            dlg = ShowTagsDialog(config, game_data, ctrl)
         return dlg
 
     def test_separator_uses_config_color(self):
@@ -1017,22 +1003,24 @@ class TestSaveModelShowTags(unittest.TestCase):
     """Plan tests 9-12: ShowTagsDialog Save/Cancel model."""
 
     def _make_two_game_dialog(self):
+        """One game, two logged rows (name kept for the tests below)."""
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         from app.models.database_model import GameData
         game1 = GameData(game_number=1, pgn=MAINLINE_PGN)
-        game2 = GameData(game_number=2, pgn=SECOND_PGN)
-        paths1 = {"0": [_make_entry("CLAMP", "C", "note1")]}
-        paths2 = {"0": [_make_entry("CLAMP", "L", "note2")]}
+        paths1 = {
+            "0": [_make_entry("CLAMP", "C", "note1")],
+            "0.0": [_make_entry("CLAMP", "L", "note2")],
+        }
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.side_effect = lambda g: paths1 if g is game1 else paths2
+        ctrl.get_tags_for_game.return_value = paths1
         ctrl.replace_entries_at_path_for_game = MagicMock()
         ctrl.save_games = MagicMock(return_value=(1, 0))
-        dlg = ShowTagsDialog({}, [game1, game2], ctrl)
-        return dlg, ctrl, game1, game2
+        dlg = ShowTagsDialog({}, game1, ctrl)
+        return dlg, ctrl, game1, None
 
     def test_save_persists_edits_to_each_games_pgn(self):
-        """Plan test 9: Save writes both games and calls save_games with both."""
-        dlg, ctrl, game1, game2 = self._make_two_game_dialog()
+        """Save writes each changed row and calls save_games with the one game."""
+        dlg, ctrl, game1, _ = self._make_two_game_dialog()
         dlg._row_widgets[0]._why_texts["why"].setPlainText("edited note1")
         dlg._row_widgets[1]._why_texts["why"].setPlainText("edited note2")
 
@@ -1040,9 +1028,7 @@ class TestSaveModelShowTags(unittest.TestCase):
 
         self.assertEqual(ctrl.replace_entries_at_path_for_game.call_count, 2)
         ctrl.save_games.assert_called_once()
-        saved_games = set(ctrl.save_games.call_args[0][0])
-        self.assertIn(game1, saved_games)
-        self.assertIn(game2, saved_games)
+        self.assertEqual(set(ctrl.save_games.call_args[0][0]), {game1})
 
     def test_cancel_discards_all_edits(self):
         """Plan test 10: reject() makes no writes."""
@@ -1079,7 +1065,7 @@ class TestSaveModelShowTags(unittest.TestCase):
         ctrl.get_tags_for_game.return_value = paths
         ctrl.replace_entries_at_path_for_game = MagicMock()
         ctrl.save_games = MagicMock(return_value=(1, 0))
-        dlg = ShowTagsDialog({}, [game], ctrl)
+        dlg = ShowTagsDialog({}, game, ctrl)
 
         # Edit only the second row
         dlg._row_widgets[1]._why_texts["why"].setPlainText("changed row2")
@@ -1089,6 +1075,35 @@ class TestSaveModelShowTags(unittest.TestCase):
         ctrl.save_games.assert_called_once()
         saved_games = set(ctrl.save_games.call_args[0][0])
         self.assertIn(game, saved_games)
+
+
+@requires_qt
+class TestSaveWithLeadingOrphan(unittest.TestCase):
+    """An orphan moment that sorts first must not shift which row an edit is saved to (#106)."""
+
+    def test_edit_after_leading_orphan_saves_to_that_row_only(self):
+        from app.models.database_model import GameData
+        from app.views.dialogs.show_tags_dialog import ShowTagsDialog
+
+        game = GameData(game_number=1, pgn=MAINLINE_PGN)
+        paths = {
+            "99": [_make_entry("CCT", "Checks", "orphan")],   # ply 1, no such move: sorts first
+            "0.0": [_make_entry("CLAMP", "C", "first shown")],
+            "0.0.0": [_make_entry("CLAMP", "L", "second shown")],
+        }
+        ctrl = _make_controller(paths)
+        dlg = ShowTagsDialog({}, game, ctrl)
+        self.assertEqual(len(dlg._row_widgets), 2)
+
+        dlg._row_widgets[1]._why_texts["why"].setPlainText("edited second")
+        dlg._on_save()
+
+        ctrl.replace_entries_at_path_for_game.assert_called_once()
+        g, path_key, preset, entries = ctrl.replace_entries_at_path_for_game.call_args[0]
+        self.assertIs(g, game)
+        self.assertEqual((path_key, preset), ("0.0.0", "CLAMP"))
+        self.assertEqual([e["why"] for e in entries], ["edited second"])
+        ctrl.save_games.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
@@ -1626,7 +1641,7 @@ class TestChessLogMiniatureBoardSettings(unittest.TestCase):
             "app.services.user_settings_service.UserSettingsService.get_instance",
             return_value=mock_uss,
         ):
-            dlg = ShowTagsDialog({}, [game_data], ctrl)
+            dlg = ShowTagsDialog({}, game_data, ctrl)
 
         self.assertTrue(len(dlg._row_widgets) > 0)
         for row in dlg._row_widgets:
@@ -1651,7 +1666,7 @@ class TestChessLogMiniatureBoardSettings(unittest.TestCase):
             "app.services.user_settings_service.UserSettingsService.get_instance",
             return_value=mock_uss,
         ):
-            dlg = ShowTagsDialog({}, [game_data], ctrl)
+            dlg = ShowTagsDialog({}, game_data, ctrl)
 
         for row in dlg._row_widgets:
             self.assertFalse(row._show_played)
@@ -2007,7 +2022,7 @@ class TestChipColumnLayout(unittest.TestCase):
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         game = _make_game_data(MAINLINE_PGN)
         ctrl = _make_controller({"0": [_make_entry("CLAMP", "C", "note")]})
-        dlg = ShowTagsDialog({}, [game], ctrl)
+        dlg = ShowTagsDialog({}, game, ctrl)
         self.assertGreaterEqual(dlg.minimumWidth(), 800)
 
 

@@ -234,7 +234,7 @@ class TestShowTagsDialogCopyButton(unittest.TestCase):
             }
         else:
             ctrl.get_tags_for_game.return_value = {}
-        return ShowTagsDialog({}, [game], ctrl)
+        return ShowTagsDialog({}, game, ctrl)
 
     def test_copy_button_exists(self):
         dlg = self._make_dialog()

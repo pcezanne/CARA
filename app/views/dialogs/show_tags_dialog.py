@@ -1,9 +1,8 @@
-"""Dialog for reviewing and editing Chess Log tags — single-game or multi-game."""
+"""Dialog for reviewing and editing one game's logged Chess Log moments."""
 
 from __future__ import annotations
 
 import hashlib
-from io import StringIO
 from typing import Any, Dict, List, Optional, Tuple
 
 import chess
@@ -74,22 +73,24 @@ class _FitTextEdit(QPlainTextEdit):
 
 from app.models.chess_log_snapshot import TagRowSnapshot
 from app.services.chess_log_storage_service import ChessLogStorageService
-from app.utils.chess_log_best_move import resolve_best_move_for_path
 from app.utils.chess_log_preset_order import CLAMP_ORDER, CCT_ORDER
 from app.utils.chess_log_prompts import THREE_BY_THREE_PROMPTS as _3X3_PROMPTS
-from app.utils.pgn_variation_path import decode_path
 from app.views.dialogs._tag_row_helpers import (
     chess_log_miniboard_settings,
     game_header_text as _game_header_text,
     make_game_header as _make_game_header_band,
-    node_info as _node_info_fn,
-    ply_for_path as _ply_for_path_fn,
+)
+from app.views.dialogs.logged_moments import (
+    PRESET_ORDER as _PRESET_ORDER,
+    RowBaseline,
+    build_logged_moment_rows,
+    compose_entries,
+    flagged_cats,
+    row_baseline,
 )
 from app.views.dialogs.message_dialog import MessageDialog
 from app.views.style.style_manager import StyleManager
 from app.views.widgets.mini_chessboard_widget import MiniChessBoardWidget
-
-_PRESET_ORDER = ["CLAMP", "CCT", "3x3"]
 
 _3X3_KEYS = list(_3X3_PROMPTS.keys())
 
@@ -159,46 +160,16 @@ class _TagRowWidget(QFrame):
         self._show_played: bool = bool(show_played)
         self._show_best: bool = bool(show_best)
 
-        # Per-entry preserved flags, keyed by cat. For each entry, validate
-        # ignore_text_hash against the stored why text; drop Ignore on mismatch.
-        self._preserved_per_cat: Dict[str, Dict[str, Any]] = {}
-        for e in entries:
-            cat = e.get("cat", "")
-            why = (e.get("why") or "").strip()
-            ignore_shallow = ChessLogStorageService.is_entry_ignore_honoured(e)
-            ignore_text_hash = e.get("ignore_text_hash") if ignore_shallow else None
-            is_shallow = bool(e.get("is_shallow", False))
-            is_vague = bool(e.get("is_vague", False))
-            self._preserved_per_cat[cat] = {
-                "ignore_shallow": ignore_shallow,
-                "ignore_text_hash": ignore_text_hash,
-                "is_shallow": is_shallow,
-                "is_vague": is_vague,
-                "original_why": why,
-                "check_hash": e.get("check_hash"),
-            }
-
+        # Per-entry preserved flags, keyed by cat (see logged_moments.row_baseline).
+        baseline = row_baseline(preset, entries)
+        self._preserved_per_cat: Dict[str, Dict[str, Any]] = baseline.per_cat
         # Original why text for CLAMP/CCT text-change detection (all entries share one why).
-        self._original_why_clamp_cct: str = (
-            (entries[0].get("why") or "").strip()
-            if entries and preset != "3x3"
-            else ""
-        )
+        self._original_why_clamp_cct: str = baseline.original_why_clamp_cct
         # check_hash for CLAMP/CCT (first non-None among entries).
-        self._original_check_hash_clamp_cct: Optional[str] = next(
-            (e.get("check_hash") for e in entries if e.get("check_hash")),
-            None,
-        ) if entries and preset != "3x3" else None
-
-        self._preserved_ignore_shallow: bool = any(
-            d.get("ignore_shallow", False) for d in self._preserved_per_cat.values()
-        )
-        self._preserved_is_shallow: bool = any(
-            bool(e.get("is_shallow")) for e in entries
-        )
-        self._preserved_is_vague: bool = any(
-            bool(e.get("is_vague")) for e in entries
-        )
+        self._original_check_hash_clamp_cct: Optional[str] = baseline.check_hash_clamp_cct
+        self._preserved_ignore_shallow: bool = baseline.ignore_shallow
+        self._preserved_is_shallow: bool = baseline.is_shallow
+        self._preserved_is_vague: bool = baseline.is_vague
 
         self._fen: Optional[str] = fen
         self._played_move: Optional[chess.Move] = played_move
@@ -565,106 +536,35 @@ class _TagRowWidget(QFrame):
             return list(CCT_ORDER)
         return []
 
+    def _baseline(self) -> RowBaseline:
+        return RowBaseline(
+            per_cat=self._preserved_per_cat,
+            ignore_shallow=self._preserved_ignore_shallow,
+            is_shallow=self._preserved_is_shallow,
+            is_vague=self._preserved_is_vague,
+            original_why_clamp_cct=self._original_why_clamp_cct,
+            check_hash_clamp_cct=self._original_check_hash_clamp_cct,
+        )
+
     def get_current_entries(self) -> List[Dict[str, Any]]:
         """Return the current widget state as a list of entry dicts."""
-        if self._show_ignore_checkbox:
-            ignore = self._ignore_check is not None and self._ignore_check.isChecked()
-        else:
-            ignore = self._preserved_ignore_shallow
-
-        def _annotate(d: Dict[str, Any]) -> Dict[str, Any]:
-            why_text = (d.get("why") or "").strip()
-            if ignore:
-                d["ignore_shallow"] = True
-                if why_text:
-                    d["ignore_text_hash"] = hashlib.sha256(why_text.encode("utf-8")).hexdigest()
-            if self._preserved_is_shallow:
-                d["is_shallow"] = True
-            if self._preserved_is_vague:
-                d["is_vague"] = True
-            # check_hash is never modified by this dialog — pass it through unchanged.
-            if self._original_check_hash_clamp_cct:
-                d["check_hash"] = self._original_check_hash_clamp_cct
-            return d
-
-        if self._preset == "3x3":
-            result = []
-            for key in _3X3_KEYS:
-                text = self._why_texts.get(key, QPlainTextEdit()).toPlainText().strip()
-                if not text:
-                    continue
-                per_cat = self._preserved_per_cat.get(key, {})
-                per_cat_ignore_cb = self._ignore_checks.get(key)
-                entry: Dict[str, Any] = {"preset": "3x3", "cat": key, "why": text}
-                if per_cat_ignore_cb is not None:
-                    # User-controlled Ignore checkbox for this answer
-                    current_ignore = per_cat_ignore_cb.isChecked()
-                    was_ignored = per_cat.get("ignore_shallow", False)
-                    if current_ignore:
-                        entry["ignore_shallow"] = True
-                        entry["ignore_text_hash"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
-                        if per_cat.get("is_shallow") and key in ("Why1", "Why2", "Why3"):
-                            entry["is_shallow"] = True
-                        if per_cat.get("is_vague") and key == "Why4":
-                            entry["is_vague"] = True
-                    elif was_ignored:
-                        # unticked → clear only ignore flags; preserve is_shallow and is_vague
-                        if per_cat.get("is_shallow") and key in ("Why1", "Why2", "Why3"):
-                            entry["is_shallow"] = True
-                        if per_cat.get("is_vague") and key == "Why4":
-                            entry["is_vague"] = True
-                    else:
-                        if per_cat.get("is_shallow") and key in ("Why1", "Why2", "Why3"):
-                            entry["is_shallow"] = True
-                        if per_cat.get("is_vague") and key == "Why4":
-                            entry["is_vague"] = True
-                else:
-                    # No checkbox for this answer → preserve original flags
-                    if per_cat.get("ignore_shallow"):
-                        entry["ignore_shallow"] = True
-                        if per_cat.get("ignore_text_hash"):
-                            entry["ignore_text_hash"] = per_cat["ignore_text_hash"]
-                    if per_cat.get("is_shallow") and key in ("Why1", "Why2", "Why3"):
-                        entry["is_shallow"] = True
-                    if per_cat.get("is_vague") and key == "Why4":
-                        entry["is_vague"] = True
-                # check_hash is never modified by this dialog — pass it through unchanged.
-                if per_cat.get("check_hash"):
-                    entry["check_hash"] = per_cat["check_hash"]
-                entry = ChessLogStorageService.clear_verdict_if_text_changed(
-                    entry, per_cat.get("original_why", "")
-                )
-                result.append(entry)
-            return result
-
-        why = self._why_texts.get("why", QPlainTextEdit()).toPlainText().strip()
-        selected = [cat for cat, cb in self._checkboxes.items() if cb.isChecked()]
-
-        def _build(cat: str) -> Dict[str, Any]:
-            return ChessLogStorageService.clear_verdict_if_text_changed(
-                _annotate({"preset": self._preset, "cat": cat, "why": why}),
-                self._original_why_clamp_cct,
-            )
-
-        if not selected:
-            # Mirror MomentDialog.get_entries(): zero boxes + why → cat="" entry;
-            # zero boxes + empty why → [] (intentional delete gesture).
-            return [_build("")] if why else []
-        return [_build(cat) for cat in selected]
+        return compose_entries(
+            self._preset,
+            self._baseline(),
+            show_ignore_checkbox=self._show_ignore_checkbox,
+            ignore_checked=self._ignore_check is not None and self._ignore_check.isChecked(),
+            selected_cats=[cat for cat, cb in self._checkboxes.items() if cb.isChecked()],
+            why=self._why_texts.get("why", QPlainTextEdit()).toPlainText(),
+            why_by_key={
+                key: self._why_texts.get(key, QPlainTextEdit()).toPlainText()
+                for key in _3X3_KEYS
+            },
+            ignore_by_key={k: cb.isChecked() for k, cb in self._ignore_checks.items()},
+        )
 
     def snapshot(self):
         """Return current widget state as a TagRowSnapshot for PDF export."""
-        shallow_cats: frozenset = frozenset()
-        vague_cats: frozenset = frozenset()
-        if self._preset == "3x3":
-            shallow_cats = frozenset(
-                cat for cat, data in self._preserved_per_cat.items()
-                if data.get("is_shallow") and cat in ("Why1", "Why2", "Why3")
-            )
-            vague_cats = frozenset(
-                cat for cat, data in self._preserved_per_cat.items()
-                if data.get("is_vague") and cat == "Why4"
-            )
+        shallow_cats, vague_cats = flagged_cats(self._preset, self._baseline())
         return TagRowSnapshot(
             move_label=self._header_label.text() if self._header_label else "",
             preset=self._preset,
@@ -682,57 +582,46 @@ class _TagRowWidget(QFrame):
 
 
 class ShowTagsDialog(QDialog):
-    """Scrollable, editable list of Chess Log tags.
+    """Scrollable, editable list of one game's Chess Log moments.
 
-    Accepts a list of GameData objects — pass a single-element list for the
-    single-game (Show Tags) use case.  Multi-game usage inserts a game-header
-    label between each game's rows.
+    Rows (order, labels, boards, best moves, orphan filtering) come from
+    ``logged_moments.build_logged_moment_rows`` — the same builder behind
+    Chess Log → Export Logged Moments to PDF….
 
     Save persists all changes: calls ``controller.replace_entries_at_path_for_game``
-    for each changed row then ``controller.save_games(affected_games)`` to write
-    game.pgn and mark each affected database unsaved.  Cancel and the window
-    close button discard all edits.
+    for each changed row then ``controller.save_games({game})`` to write
+    game.pgn and mark the database unsaved.  Cancel and the window close button
+    discard all edits.
     """
 
     def __init__(
         self,
         config: Dict[str, Any],
-        games: List,
+        game,
         controller,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self.config = config
         self._controller = controller
-        self._games = list(games)
+        self._game = game
 
         self._load_config()
 
-        # Build (path_key, preset, entries) rows for all games in order.
-        # _row_games and _row_pgn_games are parallel to _rows_data.
-        self._rows_data: List[Tuple[str, str, List[Dict[str, Any]]]] = []
-        self._row_games: List = []
-        self._row_pgn_games: List[Optional[chess.pgn.Game]] = []
+        # Displayed rows only (orphans are left out and counted).
+        self._rows, self._orphan_count = build_logged_moment_rows(game, controller)
+        self._rows_data: List[Tuple[str, str, List[Dict[str, Any]]]] = [
+            (r.path_key, r.preset, r.entries) for r in self._rows
+        ]
 
-        for game in self._games:
-            pgn_game = self._parse_pgn(game)
-            tags = controller.get_tags_for_game(game)
-            for path_key, preset, entries in self._build_rows_for_game(pgn_game, tags):
-                self._rows_data.append((path_key, preset, entries))
-                self._row_games.append(game)
-                self._row_pgn_games.append(pgn_game)
-
-        # Snapshot keyed by (game_number, path_key, preset)
+        # Snapshot keyed by (path_key, preset)
         self._original_snapshot = {
-            (self._row_games[i].game_number, pk, pr): list(entries)
-            for i, (pk, pr, entries) in enumerate(self._rows_data)
+            (pk, pr): list(entries) for pk, pr, entries in self._rows_data
         }
         self._row_widgets: List[_TagRowWidget] = []
 
         self._setup_ui()
-        self.setWindowTitle(
-            "Show Logged Moments for All Games" if len(self._games) > 1 else "Logged Moments"
-        )
+        self.setWindowTitle("Logged Moments")
 
     # ------------------------------------------------------------------
     # Config
@@ -749,49 +638,6 @@ class ShowTagsDialog(QDialog):
         st = self.config.get("ui", {}).get("dialogs", {}).get("show_tags", {})
         self._btn_save_label = st.get("button_save", "Save")
         self._btn_cancel_label = st.get("button_cancel", "Cancel")
-
-    # ------------------------------------------------------------------
-    # Data building
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _parse_pgn(game_data) -> Optional[chess.pgn.Game]:
-        try:
-            pgn = getattr(game_data, "pgn", None)
-            if not pgn:
-                return None
-            return chess.pgn.read_game(StringIO(pgn))
-        except Exception:
-            return None
-
-    @staticmethod
-    def _build_rows_for_game(
-        pgn_game: Optional[chess.pgn.Game],
-        tags: Dict[str, List[Dict[str, Any]]],
-    ) -> List[Tuple[str, str, List[Dict[str, Any]]]]:
-        """Return sorted (path_key, preset, entries) tuples for one game."""
-        preset_rank = {p: i for i, p in enumerate(_PRESET_ORDER)}
-        rows: List[Tuple[int, int, str, str, List[Dict[str, Any]]]] = []
-
-        for path_key, all_entries in tags.items():
-            if not all_entries:
-                continue
-            path = decode_path(path_key)
-            if path is None:
-                continue
-            ply = _ply_for_path_fn(pgn_game, path)
-
-            by_preset: Dict[str, List[Dict[str, Any]]] = {}
-            for entry in all_entries:
-                p = entry.get("preset", "")
-                by_preset.setdefault(p, []).append(entry)
-
-            for preset, entries in by_preset.items():
-                rank = preset_rank.get(preset, len(_PRESET_ORDER))
-                rows.append((ply, rank, path_key, preset, entries))
-
-        rows.sort(key=lambda r: (r[0], r[1]))
-        return [(path_key, preset, entries) for _, _, path_key, preset, entries in rows]
 
     # ------------------------------------------------------------------
     # UI
@@ -822,7 +668,7 @@ class ShowTagsDialog(QDialog):
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(8)
 
-        if not self._rows_data:
+        if not self._rows and not self._orphan_count:
             lbl = QLabel("No logged moments found.")
             tr, tg, tb = self._text_color_rgb
             lbl.setStyleSheet(f"color: rgb({tr},{tg},{tb});")
@@ -840,50 +686,33 @@ class ShowTagsDialog(QDialog):
             self._rows_layout.setContentsMargins(0, 0, 0, 0)
             self._rows_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-            last_game = None
-            row_count = 0
-            orphan_count = 0
+            if self._rows:
+                self._rows_layout.addWidget(self._make_game_header(self._game, is_first=True))
 
-            for i, (path_key, preset, entries) in enumerate(self._rows_data):
-                game = self._row_games[i]
-                pgn_game = self._row_pgn_games[i]
-
-                fen, played_move, move_label, mover_is_black = _node_info_fn(pgn_game, path_key)
-                if move_label == path_key:
-                    # Orphan: path does not resolve in this game's move tree (e.g.
-                    # the game's moves were edited after the moment was tagged).
-                    # Never display the raw dotted-integer path_key as a label.
-                    orphan_count += 1
-                    continue
-
-                if game is not last_game:
-                    self._rows_layout.addWidget(self._make_game_header(game, is_first=last_game is None))
-                    last_game = game
-                elif row_count > 0:
+            for row in self._rows:
+                if self._row_widgets:
                     self._rows_layout.addWidget(self._make_separator())
 
-                best_move = resolve_best_move_for_path(game, path_key, played_move, pgn_game)
-                row_is_shallow = any(e.get("is_shallow") or e.get("is_vague") for e in entries)
                 row_widget = _TagRowWidget(
                     self.config,
-                    preset,
-                    entries,
-                    move_label,
-                    fen or None,
-                    played_move,
+                    row.preset,
+                    row.entries,
+                    row.move_label,
+                    row.fen,
+                    row.played_move,
                     self._bg_rgb,
                     self._text_color_rgb,
-                    show_ignore_checkbox=row_is_shallow,
-                    best_move=best_move,
-                    is_flipped=mover_is_black,
+                    show_ignore_checkbox=row.show_ignore,
+                    best_move=row.best_move,
+                    is_flipped=row.is_flipped,
                     scale_factor=_board_scale,
                     show_played=_show_played,
                     show_best=_show_best,
                 )
                 self._rows_layout.addWidget(row_widget)
                 self._row_widgets.append(row_widget)
-                row_count += 1
 
+            orphan_count = self._orphan_count
             if orphan_count > 0:
                 s = "s" if orphan_count != 1 else ""
                 notice = QLabel(
@@ -921,7 +750,7 @@ class ShowTagsDialog(QDialog):
         # Button bar: [Copy to clipboard] [Export to PDF]  stretch  Cancel | Save
         btn_row = QHBoxLayout()
 
-        has_rows = bool(self._rows_data)
+        has_rows = bool(self._rows)
 
         self._copy_clipboard_btn = QPushButton("Copy to clipboard")
         self._copy_clipboard_btn.setAutoDefault(False)
@@ -974,17 +803,14 @@ class ShowTagsDialog(QDialog):
 
     def _on_save(self) -> None:
         affected_games = set()
-        for i, ((path_key, preset, _), row_widget) in enumerate(
-            zip(self._rows_data, self._row_widgets)
-        ):
+        for row, row_widget in zip(self._rows, self._row_widgets):
             new_entries = row_widget.get_current_entries()
-            game = self._row_games[i]
-            original = self._original_snapshot.get((game.game_number, path_key, preset), [])
+            original = self._original_snapshot.get((row.path_key, row.preset), [])
             if _normalize_entries(new_entries) != _normalize_entries(original):
                 self._controller.replace_entries_at_path_for_game(
-                    game, path_key, preset, new_entries
+                    self._game, row.path_key, row.preset, new_entries
                 )
-                affected_games.add(game)
+                affected_games.add(self._game)
         if affected_games:
             _saved, failed = self._controller.save_games(affected_games)
             if failed:
@@ -1011,23 +837,13 @@ class ShowTagsDialog(QDialog):
         QApplication.clipboard().setMimeData(mime)
 
     def _build_tag_groups(self):
-        """Build game-grouped TagRowSnapshot lists from current widget state."""
-        tag_groups = []
-        current_game = None
-        current_rows = []
-        current_header = None
-        for i, row_widget in enumerate(self._row_widgets):
-            game = self._row_games[i]
-            if game is not current_game:
-                if current_rows:
-                    tag_groups.append({"header": current_header, "rows": current_rows})
-                current_game = game
-                current_rows = []
-                current_header = _game_header_text(game)
-            current_rows.append(row_widget.snapshot())
-        if current_rows:
-            tag_groups.append({"header": current_header, "rows": current_rows})
-        return tag_groups
+        """Build the game-grouped TagRowSnapshot list from current widget state."""
+        if not self._row_widgets:
+            return []
+        return [{
+            "header": _game_header_text(self._game),
+            "rows": [w.snapshot() for w in self._row_widgets],
+        }]
 
     def _on_export_pdf(self) -> None:
         from pathlib import Path

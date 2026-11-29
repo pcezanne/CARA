@@ -84,7 +84,7 @@ class TestChessLogMenuLabels(unittest.TestCase):
         from app.views.menus.chess_log_menu import setup_chess_log_menu
         mw = QMainWindow()
         for name in ("_show_chess_log_settings", "_clear_chess_log_for_current_game",
-                     "_show_chess_logs_for_all_games", "_show_saved_shallow_logs"):
+                     "_export_logged_moments_pdf", "_show_saved_shallow_logs"):
             setattr(mw, name, lambda *a, **k: None)
         mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
         mw._apply_menu_styling = lambda menu: None
@@ -100,7 +100,15 @@ class TestChessLogMenuLabels(unittest.TestCase):
         self.assertFalse([t for t in menu_texts if t.startswith("Save Chess Log")])
         shortcuts = [a.shortcut().toString() for a in chess_log_menu.actions()]
         self.assertNotIn("Ctrl+Alt+L", shortcuts)
-        self.assertEqual(mw.show_all_chess_logs_action.text(), "Show Logged Moments for All Games")
+        self.assertEqual(mw.export_logged_moments_pdf_action.text(), "Export Logged Moments to PDF…")
+        self.assertFalse(hasattr(mw, "show_all_chess_logs_action"))
+        self.assertNotIn("Show Logged Moments for All Games", menu_texts)
+        # #106: sits after Clear Chess Log, before Show Shallow/Vague Logs; no shortcut.
+        self.assertEqual(
+            menu_texts[menu_texts.index("Clear Chess Log for current game") + 1:][:2],
+            ["Export Logged Moments to PDF…", "Show Shallow/Vague Logs"],
+        )
+        self.assertTrue(mw.export_logged_moments_pdf_action.shortcut().isEmpty())
         self.assertEqual(mw.show_saved_shallow_logs_action.text(), "Show Shallow/Vague Logs")
         self.assertEqual(mw.highlight_chess_log_moves_action.text(), "Highlight Logged Moments in Moves List")
 
@@ -166,7 +174,7 @@ class TestLogWording(unittest.TestCase):
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = paths_data
         ctrl.game_has_any_tags.return_value = bool(paths_data)
-        return ShowTagsDialog({}, [GameData(game_number=1, pgn=MAINLINE_PGN)], ctrl)
+        return ShowTagsDialog({}, GameData(game_number=1, pgn=MAINLINE_PGN), ctrl)
 
     def test_no_logged_moments_found(self):
         self.assertIn("No logged moments found.", _labels(self._show_tags({})))
@@ -175,14 +183,6 @@ class TestLogWording(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService as S
         dlg = self._show_tags({"0": [S.make_entry("CLAMP", "M", "x")]})
         self.assertEqual(dlg.windowTitle(), "Logged Moments")
-
-    def test_logged_moments_all_games_title(self):
-        from app.models.database_model import GameData
-        from app.views.dialogs.show_tags_dialog import ShowTagsDialog
-        ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {}
-        games = [GameData(game_number=1, pgn=MAINLINE_PGN), GameData(game_number=2, pgn=MAINLINE_PGN)]
-        self.assertEqual(ShowTagsDialog({}, games, ctrl).windowTitle(), "Show Logged Moments for All Games")
 
     def test_orphan_notice_logged_moments(self):
         from app.services.chess_log_storage_service import ChessLogStorageService as S

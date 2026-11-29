@@ -635,7 +635,7 @@ class TestShowLoggedMomentsSaveAndCancel(unittest.TestCase):
     def _dialog(self):
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         env = Env("saved")
-        dlg = ShowTagsDialog(config={}, games=[env.games[0]], controller=env.clc)
+        dlg = ShowTagsDialog(config={}, game=env.games[0], controller=env.clc)
         i = next(i for i, (pk, pr, _e) in enumerate(dlg._rows_data) if pk == "0")
         widget = dlg._row_widgets[i]
         widget.get_current_entries = lambda: [

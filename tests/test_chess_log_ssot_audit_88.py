@@ -155,7 +155,7 @@ class TestB1MovesListIconStaleAfterShowTagsSave(unittest.TestCase):
                 patch.object(ChessLogStorageService, "load_tags",
                              return_value={path_key: [entry]}):
             ctrl, game_model = self._controller_with_active_game(game, path_key, entry)
-            dlg = ShowTagsDialog({}, [game], ctrl)
+            dlg = ShowTagsDialog({}, game, ctrl)
             self.assertEqual(len(dlg._row_widgets), 1)
             row = dlg._row_widgets[0]
             for cb in row.findChildren(QCheckBox):

@@ -290,7 +290,7 @@ class TestOwnerGuards98(unittest.TestCase):
         self.assertEqual(stampers, {
             "app/services/chess_log_check_record_service.py",   # Check Logs runs
             "app/services/chess_log_storage_service.py",        # make_entry
-            "app/views/dialogs/show_tags_dialog.py",            # Show Logged Moments edits
+            "app/views/dialogs/logged_moments.py",              # Show Logged Moments edits (entry assembly, #106)
         })
 
     def test_dialog_save_does_not_write_the_store_itself(self):

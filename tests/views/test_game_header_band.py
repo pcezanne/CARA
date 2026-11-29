@@ -131,21 +131,19 @@ def _gap(band) -> int:
 
 @requires_qt
 class TestDialogsUseHeaderBand(unittest.TestCase):
-    def test_show_tags_dialog_two_games(self):
+    def test_show_tags_dialog_single_game(self):
         from app.models.database_model import GameData
         from app.services.chess_log_storage_service import ChessLogStorageService as S
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         g1 = GameData(game_number=1, pgn=_PGN_1)
-        g2 = GameData(game_number=2, pgn=_PGN_2)
-        tags = {1: {"0": [S.make_entry("CLAMP", "C", "")]}, 2: {"0": [S.make_entry("CLAMP", "C", "")]}}
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.side_effect = lambda g: tags.get(g.game_number, {})
+        ctrl.get_tags_for_game.return_value = {"0": [S.make_entry("CLAMP", "C", "")]}
         ctrl.game_has_any_tags.return_value = True
         cfg = _theme_config("style_default.config.json")
-        dlg = ShowTagsDialog(cfg, [g1, g2], ctrl)
+        dlg = ShowTagsDialog(cfg, g1, ctrl)
         bands = _bands(dlg)
-        self.assertEqual(len(bands), 2)
-        self.assertEqual([_gap(b) for b in bands], [0, 30])
+        self.assertEqual(len(bands), 1)
+        self.assertEqual([_gap(b) for b in bands], [0])
 
     def test_show_shallow_tags_dialog_two_games(self):
         from app.models.database_model import GameData

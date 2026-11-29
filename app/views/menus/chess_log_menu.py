@@ -28,9 +28,9 @@ def setup_chess_log_menu(mw, menu_bar: QMenuBar) -> None:
     mw.clear_chess_log_action.triggered.connect(mw._clear_chess_log_for_current_game)
     chess_log_menu.addAction(mw.clear_chess_log_action)
 
-    mw.show_all_chess_logs_action = QAction("Show Logged Moments for All Games", mw)
-    mw.show_all_chess_logs_action.triggered.connect(mw._show_chess_logs_for_all_games)
-    chess_log_menu.addAction(mw.show_all_chess_logs_action)
+    mw.export_logged_moments_pdf_action = QAction("Export Logged Moments to PDF…", mw)
+    mw.export_logged_moments_pdf_action.triggered.connect(mw._export_logged_moments_pdf)
+    chess_log_menu.addAction(mw.export_logged_moments_pdf_action)
 
     mw.show_saved_shallow_logs_action = QAction("Show Shallow/Vague Logs", mw)
     mw.show_saved_shallow_logs_action.setToolTip(

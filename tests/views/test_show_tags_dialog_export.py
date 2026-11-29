@@ -140,7 +140,7 @@ class TestShowTagsDialogExportButton(unittest.TestCase):
     def _make_dialog(self):
         game = _make_game_data()
         ctrl = _make_mock_controller(game)
-        return ShowTagsDialog(config={}, games=[game], controller=ctrl)
+        return ShowTagsDialog(config={}, game=game, controller=ctrl)
 
     def test_export_pdf_button_exists(self):
         dlg = self._make_dialog()

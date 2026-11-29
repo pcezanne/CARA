@@ -313,7 +313,7 @@ if _QT_AVAILABLE:
         mw._apply_menu_styling = lambda menu: None
         mw._show_chess_log_settings = lambda: None
         mw._clear_chess_log_for_current_game = lambda: None
-        mw._show_chess_logs_for_all_games = lambda: None
+        mw._export_logged_moments_pdf = lambda: None
         mw._show_saved_shallow_logs = lambda: None
         mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
         # set_menubar_themable_action_icon reads mw.config for icon tinting; empty
@@ -322,7 +322,7 @@ if _QT_AVAILABLE:
 
         # Build the real Chess Log menu.  This sets _chess_log_charts_settings_separator,
         # chess_log_charts_settings_menu, chess_log_settings_action, clear_chess_log_action,
-        # save_chess_log_action, save_all_chess_logs_action, show_all_chess_logs_action,
+        # save_chess_log_action, save_all_chess_logs_action, export_logged_moments_pdf_action,
         # show_saved_shallow_logs_action, and highlight_chess_log_moves_action on mw.
         setup_chess_log_menu(mw, mw.menuBar())
 
@@ -414,7 +414,7 @@ if _QT_AVAILABLE:
             self._hide()
             self.assertTrue(self.mw.chess_log_settings_action.isVisible())
             self.assertTrue(self.mw.clear_chess_log_action.isVisible())
-            self.assertTrue(self.mw.show_all_chess_logs_action.isVisible())
+            self.assertTrue(self.mw.export_logged_moments_pdf_action.isVisible())
             self.assertTrue(self.mw.highlight_chess_log_moves_action.isVisible())
 
         # --- show-again tests ---

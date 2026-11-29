@@ -1453,8 +1453,8 @@ class MainWindow(QMainWindow):
                     self.controller.get_database_controller().mark_database_unsaved(database_model)
             self.controller.set_status("Notes saved to current game")
 
-    def _show_chess_logs_for_all_games(self) -> None:
-        """Open Show Chess Logs dialog scoped to tagged games in the active database."""
+    def _export_logged_moments_pdf(self) -> None:
+        """Export every logged moment in the active database to a PDF."""
         if not self.controller:
             return
         db_controller = self.controller.get_database_controller()
@@ -1471,14 +1471,29 @@ class MainWindow(QMainWindow):
         chess_log_controller = self.controller.get_chess_log_controller()
         if not chess_log_controller:
             return
-        from app.views.dialogs.show_tags_dialog import ShowTagsDialog
-        dlg = ShowTagsDialog(
-            config=self.config,
-            games=games,
-            controller=chess_log_controller,
-            parent=self,
+        from pathlib import Path
+        from PyQt6.QtWidgets import QFileDialog
+        from app.services.chess_log_pdf_service import (
+            ChessLogPDFService,
+            default_chess_log_tags_pdf_filename,
         )
-        dlg.exec()
+        from app.views.dialogs.logged_moments import build_logged_moment_groups
+        from app.views.dialogs.message_dialog import MessageDialog
+        tag_groups = build_logged_moment_groups(games, chess_log_controller)
+        if not tag_groups:
+            self.controller.set_status("No logged moments could be located in the active database")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export to PDF", default_chess_log_tags_pdf_filename(), "PDF Files (*.pdf)"
+        )
+        if not path:
+            return
+        if not ChessLogPDFService(self.config).export_tags(Path(path), tag_groups):
+            MessageDialog.show_warning(
+                self.config, "Chess Log", "The PDF could not be written.", self
+            )
+            return
+        self.controller.set_status("Logged moments exported to PDF")
 
     def _show_saved_shallow_logs(self) -> None:
         """Open Shallow/Vague Logs dialog — shows stored Check Logs results."""

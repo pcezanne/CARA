@@ -81,7 +81,7 @@ class TestEntryFlagWritersAreTheEditPaths(unittest.TestCase):
     _ALLOWED = {
         "app/services/chess_log_storage_service.py",       # make_entry / flag normalisation
         "app/services/chess_log_check_record_service.py",  # the one Check Logs check-record writer (#98)
-        "app/views/dialogs/show_tags_dialog.py",           # Show Logged Moments edits (committed on Save)
+        "app/views/dialogs/logged_moments.py",             # Show Logged Moments edit assembly (committed on Save; moved from show_tags_dialog.py, #106)
         "app/views/dialogs/show_shallow_tags_dialog.py",   # Check Logs verdicts shown in its rows (committed on Save)
     }
 
@@ -107,6 +107,7 @@ class TestEntryFlagWritersAreTheEditPaths(unittest.TestCase):
             "app/controllers/chess_log_controller.py",
             "app/services/chess_log_check_record_service.py",   # the one Check Logs check-record writer (#98)
             "app/services/chess_log_storage_service.py",
+            "app/views/dialogs/logged_moments.py",             # entry assembly for Show Logged Moments edits and the PDF export (#106)
             "app/views/dialogs/show_shallow_tags_dialog.py",   # names it in comments; assigns none (see #98 guard)
             "app/views/dialogs/show_tags_dialog.py",
         ])

@@ -443,6 +443,7 @@ Multi-line prompt strings are stored as single JSON string values with `\n` esca
 - `app/views/widgets/busy_spinner.py`
 - `app/views/menus/chess_log_charts_context_menu.py`
 - `app/views/dialogs/_tag_row_helpers.py` — holds `game_header_text`, `node_info`, `ply_for_path`; `_TagRowWidget` itself lives in `show_tags_dialog.py`
+- `app/views/dialogs/logged_moments.py` — widget-free row builder shared by `ShowTagsDialog` and Chess Log → Export Logged Moments to PDF… (see `doc/chess_log.md`)
 - `app/views/dialogs/show_tags_dialog.py`
 - `app/views/dialogs/show_shallow_tags_dialog.py`
 - `app/utils/ai_provider_config.py`

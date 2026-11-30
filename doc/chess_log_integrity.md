@@ -32,7 +32,7 @@ dict below is keyed by `id(game)` (Python object identity), not `game_number`, u
 
 | Field | Dialog | Scope at open time |
 |---|---|---|
-| `_original_snapshot` | `ShowTagsDialog` | Active database only — single DB, collision impossible |
+| `_original_snapshot` | `ShowTagsDialog` | One game, keyed `(path_key, preset)` — collision impossible |
 | `_original_snapshot` | `ShowShallowTagsDialog` | Row index `i` (Dict[int, List]) — one entry per row, collision-free |
 
 **Stale-cache note (F5 post-fix):** With game-object keys, `_cached_shallow_keys` holds the old `GameData` objects alive until `_clear_result_cache()` runs. This is a harmless memory hold: Python object identity guarantees a stale `game_A` reference never accidentally matches a different `game_B`, even if both have the same `game_number`. `_clear_result_cache()` is called on source/player/DB-switch but NOT on game delete or DB close — the stale hold exists but causes no false positives.
@@ -261,7 +261,7 @@ if _normalize_entries(new_entries) != _normalize_entries(orig_with_flags) or fla
 
 Summary: the only data that can land on the wrong game is the **is_shallow/is_vague stamp being silently omitted** from game 1 when the skip predicate fires on game 2's snapshot. Answer text, cat, ignore flags, and why fields are unaffected.
 
-**`ShowTagsDialog` check:** `ShowTagsDialog._original_snapshot` uses the same `(game_number, path_key, preset)` key scheme (`show_tags_dialog.py:698–700`). However, `ShowTagsDialog` is only ever opened for the **active database** (`main_window.py:1500`): `games = [g for g in db.get_all_games() if ...]`. All games come from one `DatabaseModel`, so game numbers within that model are unique. No collision possible.
+**`ShowTagsDialog` check:** `ShowTagsDialog` takes one game (since #106; the all-games dialog is gone), and its `_original_snapshot` is keyed `(path_key, preset)` for that game. No cross-game collision is possible.
 
 **User-level reproduction:**
 1. Open two PGN databases both containing a game tagged at the same ply (e.g., move 5 mainline, `path_key="4"`) under the same preset.
@@ -481,8 +481,8 @@ at load/import time (`database_model.py:443–448`) and is never updated by sort
 Charts-layer caches (`_cached_shallow_keys`, `_cached_vague_keys`, `_last_shallow_keys`, `_last_vague_keys`) are now keyed by `GameData`
 object identity (after F5/F6 fix). Sort does not replace game objects — `id(game)` is stable.
 
-`ShowTagsDialog._original_snapshot` uses `(game_number, path_key, preset)` — sort does not
-change game_number. `ShowShallowTagsDialog._original_snapshot` is now keyed by row index —
+`ShowTagsDialog._original_snapshot` is keyed `(path_key, preset)` for its one game — sort
+does not affect it. `ShowShallowTagsDialog._original_snapshot` is now keyed by row index —
 sort does not affect row indices at dialog-open time.
 
 **Sort is safe for all caches. NO RISK.**

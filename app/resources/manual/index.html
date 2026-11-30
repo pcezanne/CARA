@@ -2239,9 +2239,9 @@
                 <p><strong>Highlight in Moves List.</strong> <span class="menu-item">Chess Log → Highlight Logged Moments in Moves List</span> shows a small icon to the left of each logged move, in the Moves List's own colors. The setting is saved in your user settings.</p>
 
                 <h5 id="chess-log-reviewing">5.9.4 Reviewing and editing logged moments</h5>
-                <p>Your logged moments stay editable: reread them, sharpen a note or change a category whenever you like, for one game or for all of them at once.</p>
+                <p>Your logged moments stay editable: reread them, sharpen a note or change a category whenever you like, one game at a time.</p>
                 <p><strong>One game.</strong> Right-click any move in the Moves List and choose <span class="menu-item">Show Logged Moments</span> to open the <strong>Logged Moments</strong> dialog. The item is unavailable, with the tooltip "No logged moments in this game.", when the game has none.</p>
-                <p><strong>All games.</strong> <span class="menu-item">Chess Log → Show Logged Moments for All Games</span> opens the <strong>Show Logged Moments for All Games</strong> dialog for every game in the active database that has moments, with a heading line per game (players, result, date, and number of moves). With only one such game the dialog is titled <strong>Logged Moments</strong>. If the active database has none, the status bar shows "No logged games in the active database".</p>
+                <p>The dialog shows one game, with a heading line above its rows (players, result, date, and number of moves). To get every game's moments in one file, use <span class="menu-item">Chess Log → Export Logged Moments to PDF…</span> (see <a href="#chess-log-menu">section 6.14.3</a>).</p>
                 <p><strong>In the dialog.</strong> Each row shows:</p>
                 <ul>
                     <li>A miniature board turned so the side that moved is at the bottom, with the played move and (when the game has analysis) the best alternative drawn as arrows.</li>
@@ -2421,6 +2421,7 @@
                 </ul>
                 <p>The Check Logs part of <span class="menu-item">Copy log to clipboard</span> and <span class="menu-item">Export PDF Report</span> lists only flags saved in the games, for the selected player's own moves, never results of a run you haven't saved. The report header's flagged count (for example "· 4 Shallow" or "· 4 Shallow/Vague") also counts saved flags only.</p>
                 <p><strong>Tracking your progress.</strong> Each time you run the Narrative Summary, for example once a month, save the result with <span class="menu-item">Export PDF Report</span> or <span class="menu-item">Export Narrative Summary</span> and keep the files. Reading them side by side shows how your mistakes change over time. You can also give two reports to an AI chat assistant and ask what changed between them.</p>
+                <p><strong>From the Chess Log menu.</strong> <span class="menu-item">Chess Log → Export Logged Moments to PDF…</span> saves every logged moment in the active database as one PDF, grouped by game, with boards (see <a href="#chess-log-menu">section 6.14.3</a>).</p>
                 <p><strong>From the dialogs.</strong></p>
                 <ul>
                     <li><strong>Logged Moments:</strong> <strong>Copy to clipboard</strong> copies the moments as formatted text with a plain-text version, ready to paste into a chess.com forum post (tested in chess.com's normal forum editor, not its HTML view); the boards are not copied. <strong>Export to PDF</strong> saves the rows as shown, boards included. Both use what is on screen, including unsaved edits.</li>
@@ -3102,7 +3103,7 @@
             <!-- Chess Log Menu -->
             <div class="outline-item">
                 <h4 id="chess-log-menu">6.14 Chess Log Menu</h4>
-                <p>The <span class="menu-item">Chess Log</span> menu manages the moments you log in your games: choosing a method, saving or clearing them, reviewing them, and the chart settings of the <strong>Chess Log</strong> tab. Logging itself starts from the Moves List context menu; see <a href="#chess-log-task">section 5.9 Chess Log</a>.</p>
+                <p>The <span class="menu-item">Chess Log</span> menu manages the moments you log in your games: choosing a method, clearing them, exporting them, reviewing flagged answers, and the chart settings of the <strong>Chess Log</strong> tab. Logging itself starts from the Moves List context menu; see <a href="#chess-log-task">section 5.9 Chess Log</a>.</p>
 
                 <h5>6.14.1 Chess Log Settings…</h5>
                 <p>Opens the <strong>Chess Log Settings</strong> dialog, where you choose the method for new moments under <strong>Active Preset</strong>: <strong>3x3 Method</strong>, <strong>CLAMP</strong>, or <strong>CCT</strong>. <strong>3x3 Method</strong> is selected until you choose another. Each method shows a short description, and GM Noël Studer's 3x3 Method and CLAMP show their author ("Developed by GM Noël Studer", "Developed by Dr. Can Kabadayi"). <strong>Cancel</strong> discards the change; <strong>OK</strong> saves it in your user settings. When a game already has moments, Log this moment may use that game's method instead.<br>See <a href="#chess-log-logging">section 5.9.3</a> for more information.</p>
@@ -3111,8 +3112,9 @@
                 <p><strong>Shortcut:</strong> <code>Ctrl+Shift+L</code> / <code>⌘+Shift+L</code></p>
                 <p>Asks for confirmation, then removes all logged moments from the current game and marks the database as having unsaved changes. <strong>Cancel</strong> in the confirmation changes nothing.<br>See <a href="#chess-log-saving">section 5.9.5</a> for more information.</p>
 
-                <h5>6.14.3 Show Logged Moments for All Games</h5>
-                <p>Opens the Logged Moments dialog for every game in the active database with logged moments, grouped by game.<br>See <a href="#chess-log-reviewing">section 5.9.4</a> for more information.</p>
+                <h5>6.14.3 Export Logged Moments to PDF…</h5>
+                <p>Saves every logged moment in the active database as one PDF, grouped by game, each moment with its board. It is meant for sharing with a coach. The PDF includes changes you have not yet saved to disk, so it shows the moments as they are in the games now. It is the same PDF the <strong>Export to PDF</strong> button of the Logged Moments dialog makes, for all games instead of one.</p>
+                <p>If no database is active, the status bar shows "No active database"; if no game in it has logged moments, "No logged games in the active database"; if none of the logged moments can be matched to a move in its game, "No logged moments could be located in the active database". In all three cases no file dialog opens. After you choose a file name, the status bar shows "Logged moments exported to PDF"; if the file can't be written, a message says so. <strong>Cancel</strong> in the file dialog does nothing.<br>See <a href="#chess-log-exporting">section 5.9.10</a> for more information.</p>
 
                 <h5>6.14.4 Show Shallow/Vague Logs</h5>
                 <p>Opens the saved Check Logs results for the active database without a new AI request.<br>See <a href="#chess-log-shallow-vague">section 5.9.8</a> for more information.</p>

@@ -22,7 +22,7 @@ three header lines below the logo — `Source: <source label>: <pgn-stem>[, …]
 
 ## Narrative
 
-LLM-gated (same provider config as AI Summary). Prompt assembled from the 3x3 Why-question structure block, category counts, why-notes, and whole-game notes. `_parse_response` always returns `(narrative, [])`. `generate_narrative()` returns a `NarrativeResult` frozen dataclass: `success: bool`, `text: str`, `shallow_flags: List[str]` (always `[]`), `usage: Optional[TokenUsage]`, `model: str`. LLM-not-configured state shows a rich-text hint label (`_ai_hint`) with the text "Configure an AI provider in AI Summary → <a>AI Model Settings</a> to enable narrative summaries." — clicking the link calls `main_window._show_ai_model_settings()` via `_on_ai_hint_link_clicked`. All narrative controls are disabled until AI is configured — no restart needed (AI Model Settings close triggers `set_user_settings`). The AI state is seeded at app startup (not only on dialog close), so the hint correctly reflects the user's saved provider settings from first view. Link color per theme: `ui.panels.detail.chess_log_charts.colors.link`.
+LLM-gated (same provider config as AI Summary). Prompt assembled from the 3x3 Why-question structure block, category counts, why-notes, and whole-game notes. `_parse_response` always returns `(narrative, [])`. `generate_narrative()` returns a `NarrativeResult` frozen dataclass: `success: bool`, `text: str`, `shallow_flags: List[str]` (always `[]`), `usage: Optional[TokenUsage]`, `model: str`. LLM-not-configured state shows a rich-text hint label (`_ai_hint`) with the text "Configure an AI provider in AI Summary → <a>AI Model Settings</a> to enable narrative summaries." — clicking the link calls `main_window._show_ai_model_settings()` via `_on_ai_hint_link_clicked`. All narrative controls are disabled until AI is configured — no restart needed (AI Model Settings close triggers `set_user_settings`). The AI state is seeded at app startup (not only on dialog close), so the hint correctly reflects the user's saved provider settings from first view. Link color per theme: `ui.panels.detail.chess_log_tab.colors.link`.
 
 ### Narrative prompt structure (assembled in `chess_log_narrative_service.build_prompt`)
 
@@ -246,7 +246,7 @@ Both exceed the WCAG AA threshold of 4.5:1. All `html.escape()` calls in the ser
 
 ### Tests
 
-End-to-end clipboard tests: `tests/views/test_chess_log_clipboard.py` (one class per copy action, plus chip-lookup verification). These verify actual `QMimeData` HTML and plain-text contents, not just the generator in isolation. The chip-lookup tests build `shallow_keys`/`vague_keys` through the classifier's real parse step (`_parse_verdicts` / `_parse_3x3_verdicts`) rather than hand-written tuples.
+End-to-end clipboard tests: `tests/views/test_chess_log_clipboard.py` (one class per copy action, plus chip-lookup verification). These verify actual `QMimeData` HTML and plain-text contents, not just the generator in isolation. The chip-lookup tests build `shallow_keys`/`vague_keys` through the classifier's real parse step (`_parse_3x3_verdicts`) rather than hand-written tuples.
 
 Unit tests for the HTML service: `tests/services/test_chess_log_html_service.py`. Includes `TestGameHeaderText`, which compares `game_header_text()` output byte-for-byte against the original inline format for a game with all fields and one with missing fields.
 
@@ -330,7 +330,7 @@ Multi-line prompt strings are stored as single JSON string values with `\n` esca
 
 2. **HTML clipboard — "Copy log"**: right-click → "Copy log to clipboard". Paste into Notion: a large bold "Chess Log — [player]" heading appears at the top, followed by any narrative. Paste into a plain-text editor: the text starts with "Chess Log —", no HTML markup visible.
 
-3. **HTML clipboard — Logged Moments**: open Show Logged Moments. Click "Copy to clipboard". Paste into Notion: the game line (White − Black, result, date) appears bold, followed by each moment as a bold move number and category, with any note below it; if a moment was flagged by Check Logs, a colored "Shallow" or "Vague" badge appears inline. Paste into a plain-text editor: no bold formatting markers, no HTML, just the move and note text.
+3. **HTML clipboard — Logged Moments**: open Show Logged Moments. Click "Copy to clipboard". Paste into Notion: the game line (White − Black, result, date) appears bold, followed by each moment as a bold move number, with each of the four questions and your answer below it; if a moment was flagged by Check Logs, a colored "Shallow" or "Vague" badge appears inline. Paste into a plain-text editor: no bold formatting markers, no HTML, just the move and note text.
 
 4. **HTML clipboard — Check Logs**: after a Check Logs run, open Show Shallow/Vague Logs. Click "Copy to clipboard". Paste into Notion: a bold "Check Logs" heading appears, followed by the source filename and model name, then each flagged moment with its colored "Shallow" or "Vague" badge. Paste into a plain-text editor: the "Chess Log — Check Logs" line appears first, then source, then the moment lines — no HTML markup.
 

@@ -216,7 +216,7 @@
                         <li><a href="#chess-log-task">5.9 Chess Log</a>
                             <ul>
                                 <li><a href="#chess-log-getting-started">5.9.1 Getting started</a></li>
-                                <li><a href="#chess-log-methods">5.9.2 Logging methods</a></li>
+                                <li><a href="#chess-log-3x3-method">5.9.2 The 3x3 Method</a></li>
                                 <li><a href="#chess-log-logging">5.9.3 Logging a moment</a></li>
                                 <li><a href="#chess-log-reviewing">5.9.4 Reviewing and editing logged moments</a></li>
                                 <li><a href="#chess-log-saving">5.9.5 Saving your Chess Log</a></li>
@@ -319,13 +319,7 @@
                     
                     <li><strong>Player Statistics:</strong> A dedicated <strong>Player Stats</strong> tab aggregates results across many <em>analyzed</em> games for one player at a time: overview figures, an optional <strong>activity heatmap</strong> (when you played), accuracy and move-quality charts, date-based progression charts, openings and endgame summaries, best and worst games, significant moves, and automatic error-pattern hints. You can show or hide each section to tailor the page. See <a href="#viewing-player-statistics">section 5.7</a> for a full walkthrough.</li>
 
-                    <li><strong>Chess Log:</strong> A self-review layer for CARA. After a game, you log a few critical moments (about three per game) and write down in your own words why each move went wrong. Over many games, the <strong>Chess Log</strong> tab shows which kinds of mistakes keep coming back, and an optional AI <strong>Narrative Summary</strong> turns your own notes into patterns and lessons. Three logging methods are built in:
-                        <ul>
-                            <li><strong>GM Noël Studer's 3x3 Method</strong> (the default): a post-game analysis method with four questions.</li>
-                            <li><strong>CLAMP</strong>, by Dr. Can Kabadayi: Checks, Loose Pieces and Loose Squares, Alignments, Mobility Restrictions, Passed Pawns.</li>
-                            <li><strong>CCT</strong>: Checks, Captures, Threats.</li>
-                        </ul>
-                        See <a href="#chess-log-task">section 5.9</a> for a full walkthrough.</li>
+                    <li><strong>Chess Log:</strong> A self-review layer for CARA. After a game, you log a few critical moments (about three per game) and write down in your own words why each move went wrong. Over many games, an optional AI <strong>Narrative Summary</strong> on the <strong>Chess Log</strong> tab turns your own notes into patterns and lessons. Chess Log uses <strong>GM Noël Studer's 3x3 Method</strong>, a post-game analysis method with four questions. See <a href="#chess-log-task">section 5.9</a> for a full walkthrough.</li>
                     
                     <li><strong>Manual Analysis:</strong> Perform continuous engine analysis on any position with MultiPV support. You can navigate through game positions while maintaining continuous analysis of the current position. Hovering over principal variation moves displays a beautiful optional miniature board showing the resulting position. You can freeze the displayed PV lines while the engine keeps searching, and—when the assigned engine reports UCI W/D/L—optionally show a win/draw/loss probability bar for the best line. Positional plan exploration extracts piece trajectories from PV lines, visualizing how pieces move through the engine's recommended plan on the chessboard. You can explore positional plans for up to three PV lines (PV1, PV2, PV3) independently, with configurable options for the number of pieces to track and exploration depth.</li>
                     
@@ -450,9 +444,8 @@
                     <li><strong>Tibono2:</strong> For his work on the ELO estimation formulas, the brilliancy detection system, testing and identifying bugs.</li>
                     <li><strong>Leto:</strong> For his feature suggestions and also testing and identifying bugs.</li>
                 </ul>
-                <p>Chess Log builds on two published game-review methods:</p>
+                <p>Chess Log builds on a published game-review method:</p>
                 <ul>
-                    <li><strong>Dr. Can Kabadayi:</strong> For the CLAMP method, taught in his Chessable course <a href="https://www.chessable.com/preventing-blunders-in-chess/course/258968/" target="_blank"><em>Preventing Blunders in Chess</em></a>. For a free introduction, see his video <a href="https://www.youtube.com/watch?v=9PV6XchL240" target="_blank"><em>The CLAMP Method: Your New Weapon Against Chess Blunders</em></a>.</li>
                     <li><strong>GM Noël Studer:</strong> For GM Noël Studer's 3x3 Method of game review, explained in his video <a href="https://www.youtube.com/watch?v=shma5hsckww" target="_blank"><em>How To Analyze Your Chess Games (the simple way)</em></a>.</li>
                 </ul>
             </div>
@@ -1131,7 +1124,7 @@
                 <img src="screenshots/notes_view.png" alt="CARA Notes View - Plain-text editor for game notes with move notation linking; Notes menu and View menu provide access and shortcuts" style="max-width: 100%; height: auto; margin: 25px auto; border-radius: 5px; border: 1px solid rgb(60, 60, 65);" />
 
                 <h5 id="chess-log-tab">4.5.10 Chess Log</h5>
-                <p>The <strong>Chess Log</strong> tab brings together the moments you have logged across many games: charts of which kinds of mistakes keep coming back and, with an AI provider, a <strong>Narrative Summary</strong> of what to work on. Open it with <span class="menu-item">View → Chess Log</span> or press <code>F10</code>. See <a href="#chess-log-tab-guide">section 5.9.6</a> for details, and <a href="#chess-log-task">section 5.9 Chess Log</a> for the whole workflow, from logging a moment to exporting a report.</p>
+                <p>The <strong>Chess Log</strong> tab brings together the moments you have logged across many games and, with an AI provider, produces a <strong>Narrative Summary</strong> of what to work on. Open it with <span class="menu-item">View → Chess Log</span> or press <code>F10</code>. See <a href="#chess-log-tab-guide">section 5.9.6</a> for details, and <a href="#chess-log-task">section 5.9 Chess Log</a> for the whole workflow, from logging a moment to exporting a report.</p>
             </div>
             <div class="outline-item">
                 <h4 id="keyboard-shortcuts">4.6 Keyboard Shortcuts</h4>
@@ -2160,29 +2153,21 @@
 
             <div class="outline-item">
                 <h4 id="chess-log-task">5.9 Chess Log</h4>
-                <p>Chess Log is a self-review layer for CARA. After a game, you log a few critical moments (about three per game) and write down in your own words why each move went wrong. Over many games, the <strong>Chess Log</strong> tab shows which kinds of mistakes keep coming back, and an optional AI <strong>Narrative Summary</strong> turns your own notes into patterns and lessons.</p>
-                <p>Three logging methods are built in:</p>
-                <ul>
-                    <li><strong>GM Noël Studer's 3x3 Method</strong> (the default): a post-game analysis method with four questions.</li>
-                    <li><strong>CLAMP</strong>, by Dr. Can Kabadayi: Checks, Loose Pieces and Loose Squares, Alignments, Mobility Restrictions, Passed Pawns.</li>
-                    <li><strong>CCT</strong>: Checks, Captures, Threats.</li>
-                </ul>
-                <p>Chess coaches agree that analyzing your own games is how you improve, and many of them teach a method for doing it. Going through one game is not the hard part. The hard part is learning from many games together: what you keep getting wrong in general, and what your key takeaways are.</p>
-                <p>Chess Log is built for that, and it works best as a habit. After each game, analyze it and log its critical moments, a few per game, writing down in your own words what went wrong. Every so often, perhaps once a month, open the <strong>Chess Log</strong> tab with <span class="menu-item">View → Chess Log</span> or <code>F10</code>: look at the charts, sharpen your notes with <strong>Check Logs</strong>, and run the <strong>Narrative Summary</strong> (see <a href="#chess-log-narrative">section 5.9.9</a>).</p>
+                <p>Chess Log is a self-review layer for CARA. After a game, you log a few critical moments (about three per game) and write down in your own words why each move went wrong. Over many games, an optional AI <strong>Narrative Summary</strong> on the <strong>Chess Log</strong> tab turns your own notes into patterns and lessons.</p>
+                <p>Chess Log uses <strong>GM Noël Studer's 3x3 Method</strong>, a post-game analysis method with four questions (see <a href="#chess-log-3x3-method">section 5.9.2</a>).</p>
+                <p>Chess Log is built for that, and it works best as a habit. After each game, analyze it and log its critical moments, a few per game, writing down in your own words what went wrong. Every so often, perhaps once a month, open the <strong>Chess Log</strong> tab with <span class="menu-item">View → Chess Log</span> or <code>F10</code>: sharpen your notes with <strong>Check Logs</strong>, and run the <strong>Narrative Summary</strong> (see <a href="#chess-log-narrative">section 5.9.9</a>).</p>
                 <p>The Narrative Summary uses your AI provider, so with a cloud provider each run costs money. That is why it is a periodic step rather than something to run after every game, and it is also where all of your logging pays off. Chess Log does not need engine analysis; you can log any move of any game. AI is optional and used only for Check Logs and the Narrative Summary.</p>
 
                 <h5 id="chess-log-getting-started">5.9.1 Getting started</h5>
-                <p>Setting up takes a minute: choose how you want to log your mistakes and, for the Narrative Summary, connect an AI provider.</p>
+                <p>There is nothing to set up for logging: right-click a move in the Moves List and choose <span class="menu-item">Log this moment…</span>. For Check Logs and the Narrative Summary, connect an AI provider.</p>
                 <ol>
-                    <li><strong>Choose a logging method:</strong><br>
-                    Use <span class="menu-item">Chess Log → Chess Log Settings…</span> to open the <strong>Chess Log Settings</strong> dialog. Under <strong>Active Preset</strong>, choose <strong>3x3 Method</strong> (GM Noël Studer's 3x3 Method), <strong>CLAMP</strong>, or <strong>CCT</strong>, then click <strong>OK</strong>. <strong>3x3 Method</strong> is selected until you choose another. You can switch at any time; a database can hold moments logged with different methods. The methods are described in <a href="#chess-log-methods">section 5.9.2</a>.</li>
                     <li><strong>Optional — set up AI:</strong><br>
                     Check Logs and the Narrative Summary use the provider configured in <span class="menu-item">AI Summary → AI Model Settings...</span> (see <a href="#ai-model-settings">section 6.12.1</a>). Any supported cloud provider works, and so does a local LLM through a custom endpoint (see <a href="#custom-ai-endpoint">section 7.9</a>). Logging moments does not need AI. The real power of Chess Log, though, comes from using AI for the Narrative Summary.</li>
                 </ol>
                 <p><strong>How saving works.</strong> Logging or clearing moments changes the game at once and marks the database as having unsaved changes, the same as saving a game's notes; saving the database then writes the file. There is no separate Chess Log save step. See <a href="#chess-log-saving">section 5.9.5</a> for details.</p>
 
-                <h5 id="chess-log-methods">5.9.2 Logging methods</h5>
-                <p>Chess Log offers three methods. GM Noël Studer's 3x3 Method is a post-game analysis method; CLAMP and CCT are checklists you use during the game. For the most useful Narrative Summary, use the 3x3 Method: its questions ask for your intent and the lesson, which is what the summary needs to find patterns in your thinking. If you already use CLAMP or CCT at the board, logging with them keeps your review in the same terms and gives you charts of which checks you miss most.</p>
+                <h5 id="chess-log-3x3-method">5.9.2 The 3x3 Method</h5>
+                <p>Chess Log uses GM Noël Studer's 3x3 Method. Its questions ask for your intent and the lesson, which is what the Narrative Summary needs to find patterns in your thinking.</p>
                 <p><strong>GM Noël Studer's 3x3 Method.</strong> GM Noël Studer explains the method in his video <a href="https://www.youtube.com/watch?v=shma5hsckww" target="_blank"><em>How To Analyze Your Chess Games (the simple way)</em></a>. GM Noël Studer's 3x3 Method is a post-game analysis method: after the game, you review a mistake with four fixed questions and write the answers:</p>
                 <ol>
                     <li>Why did I choose that move?</li>
@@ -2198,27 +2183,9 @@
                     <li><strong>Why is the better move better than my chosen move?</strong> "f5 hits e4 straight away and opens the f-file for my rook."</li>
                     <li><strong>What do I do in the future so this doesn't happen again?</strong> "When I'm cramped, look for a pawn break before moving pieces around."</li>
                 </ul>
-                <p><strong>CLAMP and CCT.</strong> These two are checks you run during the game, before you play a move, to test whether it is safe and effective; they are not analysis methods in themselves. Both are widely known, so you may already use one at the board and prefer to log with it. For how to use them when you analyze a game afterwards, see <a href="#chess-log-logging">section 5.9.3</a>.</p>
-                <p><strong>CLAMP.</strong> Dr. Can Kabadayi developed CLAMP and teaches it in his Chessable course <a href="https://www.chessable.com/preventing-blunders-in-chess/course/258968/" target="_blank"><em>Preventing Blunders in Chess</em></a>. For a free introduction, see his video <a href="https://www.youtube.com/watch?v=9PV6XchL240" target="_blank"><em>The CLAMP Method: Your New Weapon Against Chess Blunders</em></a>. CLAMP is a blunder check built on five things that are easy to overlook. The <strong>Log this moment</strong> dialog shows one button per letter; hover a letter to see its meaning:</p>
-                <ul>
-                    <li><strong>C:</strong> Checks — missed or overlooked checking moves</li>
-                    <li><strong>L:</strong> Loose Pieces and Loose Squares — undefended piece or square</li>
-                    <li><strong>A:</strong> Alignments — pin, skewer, discovered attack, or fork</li>
-                    <li><strong>M:</strong> Mobility Restrictions — trapped piece or lack of safe squares</li>
-                    <li><strong>P:</strong> Passed Pawns — a passed pawn left free to advance, or your own one missed</li>
-                </ul>
-                <p>Select one or more letters (a mistake can fit more than one). Then write a note in <strong>Why did this matter? (optional)</strong>. The field is optional, but you should always fill it in: the letters give the charts and the Narrative Summary a count of which checks you miss, but only your note says why, and that is what the summary needs to find patterns in your thinking.</p>
-                <p><em>Example:</em> You played 19. Bd2 and later saw that 19. Nb5 would have forked the loose rook on a7 and the undefended bishop on d6. Right-click White's 19. Bd2 in the Moves List, choose <span class="menu-item">Log this moment…</span>, select <strong>L</strong> and <strong>A</strong>, and note "After 18... Bd6 both the bishop on d6 and the rook on a7 were loose. I didn't check for loose pieces before 19. Bd2 and missed 19. Nb5 forking them."</p>
-                <p><strong>CCT.</strong> CCT (Checks, Captures, Threats) is a widely used checklist taught by many coaches. The dialog shows one button per word:</p>
-                <ul>
-                    <li><strong>Checks</strong> — a checking move that wasn't considered</li>
-                    <li><strong>Captures</strong> — a capture that wasn't considered</li>
-                    <li><strong>Threats</strong> — a non-capturing threat that wasn't considered</li>
-                </ul>
-                <p><em>Example:</em> You played 24... Qd7 and only afterward saw 24... Bxh2+, winning a pawn with check. Right-click Black's 24... Qd7, choose <span class="menu-item">Log this moment…</span>, select <strong>Checks</strong>, and note "After 24. Rd1 I only thought about the d-file and missed that h2 was now defended only by the king. I didn't look at checks before 24... Qd7 and missed Bxh2+, winning a pawn with check."</p>
 
                 <h5 id="chess-log-logging">5.9.3 Logging a moment</h5>
-                <p>Logging a moment takes a few seconds from the Moves List, and every moment you log feeds the charts and the Narrative Summary.</p>
+                <p>Logging a moment takes a few seconds from the Moves List, and every moment you log feeds the Narrative Summary.</p>
                 <p><strong>Which moves to log.</strong> If you are a beginner or an early intermediate player, let the engine choose for you: analyze the game, open its <strong>Game Summary</strong> tab (see <a href="#game-summary">section 4.5.5</a>), find your three worst moves under <strong>Critical Moments</strong>, and log those. If you are more experienced, use your own judgment. A critical moment doesn't always show up as a large drop in the evaluation: it can be the move where you chose the wrong plan, or the moment you missed what your opponent was threatening. Either way, keep it to about three moments per game (see <a href="#chess-log-how-many">How many moments</a> below).</p>
                 <p>To log a moment:</p>
                 <ol>
@@ -2227,25 +2194,21 @@
                     <li><strong>Right-click the move:</strong><br>
                     Right-click the White or Black move you want to log and choose <span class="menu-item">Log this moment…</span>. CARA jumps to that move and opens the <strong>Log this moment</strong> dialog. Its title shows the move and side, for example "Log this moment — 19. Bd2 (White)".</li>
                     <li><strong>Record the moment:</strong><br>
-                    For CLAMP or CCT, select one or more buttons. Then write a note in <strong>Why did this matter? (optional)</strong>. The field is optional, but always fill it in: only your note tells the Narrative Summary why. For GM Noël Studer's 3x3 Method, answer as many of the four questions as apply. Click <strong>OK</strong>.</li>
+                    Answer as many of the four questions as apply (see <a href="#chess-log-3x3-method">section 5.9.2</a>). Your answers are what tell the Narrative Summary why. Click <strong>OK</strong>.</li>
                 </ol>
-                <p><strong>Using CLAMP or CCT after the game.</strong> When you log a moment with CLAMP or CCT, run the checklist twice: once on your opponent's previous move (what it threatened, or left loose, that the checklist would have caught) and once on your move (which check you missed). Select the letters or words that apply and write that reasoning in <strong>Why did this matter? (optional)</strong>. A note that says what you missed and why is what makes the Narrative Summary useful (see <a href="#chess-log-narrative">section 5.9.9</a>).</p>
-                <p><strong>Which method the dialog uses.</strong> If the move already has logged entries, the dialog uses their method; if they come from more than one method, it uses the most common one. Otherwise, if the game has moments at other moves, it uses the method used most in this game. Otherwise it uses the method chosen in Chess Log Settings. Ties go to the Chess Log Settings method.</p>
-                <p><strong>Also logged.</strong> When the same move also has entries from another method, an "Also logged:" line lists them. You are editing only the entries of the dialog's method.</p>
-                <p><strong>Logging the same move again.</strong> Logging a move again replaces that method's entries at the move, so this is also how you change a logged moment from the Moves List.</p>
-                <p><strong>No category.</strong> For CLAMP and CCT you may click <strong>OK</strong> with only a note; the moment is saved without a category. With neither a category nor a note, the dialog shows "Select a category, or add a note to save uncategorized."</p>
-                <p id="chess-log-how-many"><strong>How many moments.</strong> Aim for about three moments per game: enough to see a pattern, few enough that each one still stands out when you review the game later. That is why CARA asks for confirmation when a game already has three moments and you log a new move, with any method. The <strong>Chess Log — More than three moments?</strong> dialog appears before the Log this moment dialog opens and ends with "Add this moment anyway?"; choose <strong>Yes</strong> or <strong>No</strong>. Whichever you answer, CARA doesn't ask again for the rest of the session, nor again for that game once the game is saved.</p>
+                <p><strong>Logging the same move again.</strong> Logging a move again replaces its answers at the move, so this is also how you change a logged moment from the Moves List.</p>
+                <p id="chess-log-how-many"><strong>How many moments.</strong> Aim for about three moments per game: enough to see a pattern, few enough that each one still stands out when you review the game later. That is why CARA asks for confirmation when a game already has three moments and you log a new move. The <strong>Chess Log — More than three moments?</strong> dialog appears before the Log this moment dialog opens and ends with "Add this moment anyway?"; choose <strong>Yes</strong> or <strong>No</strong>. Whichever you answer, CARA doesn't ask again for the rest of the session, nor again for that game once the game is saved.</p>
                 <p><strong>What OK does.</strong> The moment is written into the game at once and the database is marked as having unsaved changes (see <a href="#chess-log-saving">section 5.9.5</a>). If writing into the game fails, CARA says that the moment was <strong>not</strong> saved and you need to log it again. The <strong>Log</strong> column of the game table (see <a href="#game-table">section 4.4.2</a>) and the Moves List icon update immediately.</p>
                 <p><strong>Highlight in Moves List.</strong> <span class="menu-item">Chess Log → Highlight Logged Moments in Moves List</span> shows a small icon to the left of each logged move, in the Moves List's own colors. The setting is saved in your user settings.</p>
 
                 <h5 id="chess-log-reviewing">5.9.4 Reviewing and editing logged moments</h5>
                 <p>Your logged moments stay editable: reread them, sharpen a note or change a category whenever you like, one game at a time.</p>
                 <p><strong>One game.</strong> Right-click any move in the Moves List and choose <span class="menu-item">Show Logged Moments</span> to open the <strong>Logged Moments</strong> dialog. The item is unavailable, with the tooltip "No logged moments in this game.", when the game has none.</p>
-                <p>The dialog shows one game, with a heading line above its rows (players, result, date, and number of moves). To get every game's moments in one file, use <span class="menu-item">Chess Log → Export Logged Moments to PDF…</span> (see <a href="#chess-log-menu">section 6.14.3</a>).</p>
+                <p>The dialog shows one game, with a heading line above its rows (players, result, date, and number of moves). To get every game's moments in one file, use <span class="menu-item">Chess Log → Export Logged Moments to PDF…</span> (see <a href="#chess-log-menu">section 6.14.2</a>).</p>
                 <p><strong>In the dialog.</strong> Each row shows:</p>
                 <ul>
                     <li>A miniature board turned so the side that moved is at the bottom, with the played move and (when the game has analysis) the best alternative drawn as arrows.</li>
-                    <li>The categories (CLAMP and CCT checkboxes) or the four questions (GM Noël Studer's 3x3 Method).</li>
+                    <li>The four questions of GM Noël Studer's 3x3 Method.</li>
                     <li>The answers, which you can edit.</li>
                 </ul>
                 <p><strong>Miniature boards.</strong> Board size and arrows follow <span class="menu-item">View → Miniature Boards → Chess Log</span> (scale <span class="menu-item">1.0x</span> to <span class="menu-item">2.0x</span>, default <span class="menu-item">1.25x</span>; <span class="menu-item">Show Played Move</span> and <span class="menu-item">Show Best Alternative Move</span>; see <a href="#miniature-boards">section 6.15.16</a>). The setting applies to this dialog and to the Check Logs dialog, and is read when the dialog opens. The <strong>Log this moment</strong> dialog has no board. PDF exports always use a fixed board size with both arrows.</p>
@@ -2297,7 +2260,7 @@
                 </div>
 
                 <h5 id="chess-log-tab-guide">5.9.6 The Chess Log tab</h5>
-                <p>The Chess Log tab is where your logging adds up: charts of which mistakes keep coming back, and the AI tools that sharpen your notes and summarize them. Open it with <span class="menu-item">View → Chess Log</span> or <code>F10</code>.</p>
+                <p>The Chess Log tab is where your logging adds up: the AI tools sharpen your notes and summarize them. Open it with <span class="menu-item">View → Chess Log</span> or <code>F10</code>.</p>
                 <p><strong>Data Source.</strong> Choose which pool of games to use:</p>
                 <ul>
                     <li><strong>None</strong> — empty view.</li>
@@ -2306,19 +2269,8 @@
                     <li><strong>Selected games (Active Database)</strong> — only the rows selected in the active tab; updates when your selection changes.</li>
                     <li><strong>Selected games (All Open Databases)</strong> — selected rows across all tabs.</li>
                 </ul>
-                <p><strong>Player.</strong> Entries read "<em>name</em> (<em>N</em> logged)", where <em>N</em> is the number of games in which that player logged moments on their own moves. No player is preselected: the charts appear only after you pick one. Switching to another database tab while the source is <strong>Active Database</strong> or <strong>All Open Databases</strong> clears the selected player.</p>
-                <p><strong>Who appears in the Player list.</strong> A player is listed once they have logged moments in at least two games with the same method. Only moments on that player's own moves count; a moment you logged on your opponent's move does not put your opponent in the list. Until then the tab shows "No players found in this data."</p>
-                <p><strong>Charts.</strong> The tab shows one chart per method, CLAMP and CCT, plotted over time. The charts count only the moments logged on the selected player's own moves. Moments logged on the opponent's moves are left out, as in the Narrative Summary and the reports. GM Noël Studer's 3x3 Method moments are not charted; they are covered by the Narrative Summary. The legend always lists every category; categories with no moments are dimmed. Binning and the x axis follow <span class="menu-item">Chess Log → Time series settings</span>, which work like the Player Stats Time series settings (see <a href="#ps-accuracy-progression">section 5.7.9</a>). The charts update by themselves when you log, edit, clear or save moments.</p>
-                <p><strong>Undated games.</strong> A game whose PGN date can't be read can't go on a time axis. Below the charts, a note such as "2 games not charted: no date." says how many were left out. Such games still count for Check Logs and the Narrative Summary.</p>
-                <p><strong>Messages in the chart area.</strong></p>
-                <ul>
-                    <li>"Select a Data Source to view Chess Log data."</li>
-                    <li>"Select a player to view Chess Log data."</li>
-                    <li>"No players found in this data."</li>
-                    <li>"No chart data for this selection." with "3x3 moments are not shown in charts — use Generate Narrative Summary below." when the selection has only 3x3 moments.</li>
-                    <li>"No chart data for this selection." with a line saying how many games with CLAMP/CCT moments have no date, "and charts need dated games."</li>
-                    <li>"No Chess Log moments in the selected data." with "Log some via right-click on a move in the Moves List."</li>
-                </ul>
+                <p><strong>Player.</strong> Entries read "<em>name</em> (<em>N</em> logged)", where <em>N</em> is the number of games in which that player logged moments on their own moves. No player is preselected: Check Logs and the Narrative Summary need one. Switching to another database tab while the source is <strong>Active Database</strong> or <strong>All Open Databases</strong> clears the selected player.</p>
+                <p><strong>Who appears in the Player list.</strong> A player is listed once they have logged moments in at least two games. Only moments on that player's own moves count; a moment you logged on your opponent's move does not put your opponent in the list. If no one qualifies the tab shows "No players found in this data."</p>
                 <p><strong>AI controls.</strong> Check Logs is described in <a href="#chess-log-check-logs">section 5.9.7</a> and the Narrative Summary in <a href="#chess-log-narrative">section 5.9.9</a>. Without a provider, the tab shows "Configure an AI provider in AI Summary → AI Model Settings to enable narrative summaries.", with a link that opens AI Model Settings.</p>
 
                 <h5 id="chess-log-check-logs">5.9.7 Check Logs</h5>
@@ -2336,8 +2288,7 @@
                 </ul>
                 <p><strong>What the chips mean.</strong></p>
                 <ul>
-                    <li><strong>Shallow</strong> on a CLAMP or CCT note: "This note doesn't diagnose the move. Say what you missed, what you intended, or what you should have played." Any concrete point (a hung piece, a missed tactic, your intent, a better move) is enough. CLAMP and CCT notes have no lesson, so they never get a <strong>Vague</strong> chip.</li>
-                    <li><strong>Shallow</strong> on an answer to one of the first three questions of GM Noël Studer's 3x3 Method: "This answer could fit almost any move. Name a piece, square, plan or threat from this position." Short answers are fine if they're concrete. The tests differ because a CLAMP or CCT note is the moment's only explanation, while each 3x3 answer only has to answer its own question.</li>
+                    <li><strong>Shallow</strong> on an answer to one of the first three questions of GM Noël Studer's 3x3 Method: "This answer could fit almost any move. Name a piece, square, plan or threat from this position." Short answers are fine if they're concrete. Each answer only has to answer its own question.</li>
                     <li><strong>Vague</strong> on the lesson (the fourth question): "This lesson gives you nothing to do next game. Name a concrete habit or check, such as "count attackers and defenders"." A short concrete habit counts.</li>
                 </ul>
                 <p>Each answer is judged on its own, and blank answers are never flagged. Each chip's tooltip ends with "Tick Ignore if you disagree."</p>
@@ -2354,7 +2305,7 @@
 
                 <h5 id="chess-log-narrative">5.9.9 Narrative Summary</h5>
                 <p>This is where Chess Log pays off. Everything you log, and every note you sharpen with Check Logs, comes together here: the summary tells you what you are doing wrong in general, and what to work on.</p>
-                <p>The Narrative Summary is an AI-written reflection on your logged moments in three parts. <strong>Patterns &amp; Recurrent Themes</strong> names the habits that keep costing you, each backed by quotes from your own notes. <strong>Tactical Breakdown</strong> is a table of the skills involved, with the issue observed for each and its impact on your games. <strong>Key Takeaways</strong> tells you what to change, in a few short paragraphs. GM Noël Studer's 3x3 Method moments are not charted but are included here.</p>
+                <p>The Narrative Summary is an AI-written reflection on your logged moments in three parts. <strong>Patterns &amp; Recurrent Themes</strong> names the habits that keep costing you, each backed by quotes from your own notes. <strong>Tactical Breakdown</strong> is a table of the skills involved, with the issue observed for each and its impact on your games. <strong>Key Takeaways</strong> tells you what to change, in a few short paragraphs.</p>
                 <p><strong>Grounded in your own words.</strong> The patterns and lessons come from what you wrote, not from what the AI imagines about your games. The summary quotes your notes, so you can check each claim against your own words. That makes it much less likely than a general AI game review to invent mistakes you didn't make. The AI can still misread a note, though, so treat the summary as a reflection on your notes, not as the final word, and check any surprising claim against the quoted note.</p>
                 <p><strong>Example (abridged):</strong></p>
                 <!-- Invented example: Paul will replace with a real sample -->
@@ -2399,7 +2350,7 @@
                     <p><strong>Ask what your opponent's move wants.</strong> Even a quiet move can set up a threat. Taking ten seconds to answer that question would have caught the attack you describe in "I assumed Qe2 was just developing."</p>
                 </div>
                 <p>For a walkthrough, see the CARA Chess YouTube channel (<span class="menu-item">Help → Watch Video Tutorials</span>).</p>
-                <p><strong>What is sent.</strong> The summary covers the selected player's games in the Data Source, undated ones included. For each game, CARA sends the moments logged on that player's own moves, along with the game's notes from the Notes tab and how often each category came up over time. Moments logged on the opponent's moves are left out.</p>
+                <p><strong>What is sent.</strong> The summary covers the selected player's games in the Data Source, undated ones included. For each game, CARA sends the moments logged on that player's own moves, along with the game's notes from the Notes tab and how many answers were logged under each question. Moments logged on the opponent's moves are left out.</p>
                 <p><strong>Controls.</strong></p>
                 <ul>
                     <li><strong>Model:</strong> The models of the active provider; starts at the provider's default model. Your choice lasts for this session and resets if you switch provider.</li>
@@ -2411,17 +2362,17 @@
                 <p><strong>How long it lasts.</strong> The result stays while you work, including theme changes. It is cleared when you change the Data Source or Player, when the set of games in the source changes, or when switching database tabs clears the Player.</p>
 
                 <h5 id="chess-log-exporting">5.9.10 Exporting and sharing</h5>
-                <p>Once you have a summary, you can keep it, print it, or share it with a coach or on a forum, together with your charts and flagged notes.</p>
-                <p><strong>From the Chess Log tab.</strong> Right-click a chart or the narrative:</p>
+                <p>Once you have a summary, you can keep it, print it, or share it with a coach or on a forum, together with your flagged notes.</p>
+                <p><strong>From the Chess Log tab.</strong> Right-click the narrative or elsewhere on the tab:</p>
                 <ul>
-                    <li><span class="menu-item">Copy section to clipboard</span> — on a chart, copies the line "Category chart — CLAMP: see Chess Log tab in CARA." (or CCT; charts are not copied as images); on the narrative, copies it as formatted text, with a Markdown plain-text version.</li>
-                    <li><span class="menu-item">Copy log to clipboard</span> — a text report: player and source, one line per chart, the narrative if generated, then the saved Check Logs flags.</li>
-                    <li><span class="menu-item">Export PDF Report</span> — a PDF with the charts as pictures, the narrative and the saved Check Logs flags with boards.</li>
+                    <li><span class="menu-item">Copy section to clipboard</span> — on the narrative, copies it as formatted text, with a Markdown plain-text version.</li>
+                    <li><span class="menu-item">Copy log to clipboard</span> — a text report: player and source, the narrative if generated, then the saved Check Logs flags.</li>
+                    <li><span class="menu-item">Export PDF Report</span> — a PDF with the narrative and the saved Check Logs flags with boards. The file is named <code>CARA-ChessLog-Report-…</code> and its title reads "Chess Log — <em>player</em>".</li>
                     <li><span class="menu-item">Export Narrative Summary</span> — a PDF of the narrative only. If there is none yet, a <strong>No Narrative</strong> message says "Generate a Narrative Summary first."</li>
                 </ul>
-                <p>The Check Logs part of <span class="menu-item">Copy log to clipboard</span> and <span class="menu-item">Export PDF Report</span> lists only flags saved in the games, for the selected player's own moves, never results of a run you haven't saved. The report header's flagged count (for example "· 4 Shallow" or "· 4 Shallow/Vague") also counts saved flags only.</p>
+                <p>The Check Logs part of <span class="menu-item">Copy log to clipboard</span> and <span class="menu-item">Export PDF Report</span> lists only flags saved in the games, for the selected player's own moves, never results of a run you haven't saved. The report header's flagged count (for example "· 4 Shallow/Vague") also counts saved flags only.</p>
                 <p><strong>Tracking your progress.</strong> Each time you run the Narrative Summary, for example once a month, save the result with <span class="menu-item">Export PDF Report</span> or <span class="menu-item">Export Narrative Summary</span> and keep the files. Reading them side by side shows how your mistakes change over time. You can also give two reports to an AI chat assistant and ask what changed between them.</p>
-                <p><strong>From the Chess Log menu.</strong> <span class="menu-item">Chess Log → Export Logged Moments to PDF…</span> saves every logged moment in the active database as one PDF, grouped by game, with boards (see <a href="#chess-log-menu">section 6.14.3</a>).</p>
+                <p><strong>From the Chess Log menu.</strong> <span class="menu-item">Chess Log → Export Logged Moments to PDF…</span> saves every logged moment in the active database as one PDF, grouped by game, with boards (see <a href="#chess-log-menu">section 6.14.2</a>).</p>
                 <p><strong>From the dialogs.</strong></p>
                 <ul>
                     <li><strong>Logged Moments:</strong> <strong>Copy to clipboard</strong> copies the moments as formatted text with a plain-text version, ready to paste into a chess.com forum post (tested in chess.com's normal forum editor, not its HTML view); the boards are not copied. <strong>Export to PDF</strong> saves the rows as shown, boards included. Both use what is on screen, including unsaved edits.</li>
@@ -3103,27 +3054,22 @@
             <!-- Chess Log Menu -->
             <div class="outline-item">
                 <h4 id="chess-log-menu">6.14 Chess Log Menu</h4>
-                <p>The <span class="menu-item">Chess Log</span> menu manages the moments you log in your games: choosing a method, clearing them, exporting them, reviewing flagged answers, and the chart settings of the <strong>Chess Log</strong> tab. Logging itself starts from the Moves List context menu; see <a href="#chess-log-task">section 5.9 Chess Log</a>.</p>
+                <p>The <span class="menu-item">Chess Log</span> menu manages the moments you log in your games: clearing them, exporting them and reviewing flagged answers. Logging itself starts from the Moves List context menu; see <a href="#chess-log-task">section 5.9 Chess Log</a>.</p>
 
-                <h5>6.14.1 Chess Log Settings…</h5>
-                <p>Opens the <strong>Chess Log Settings</strong> dialog, where you choose the method for new moments under <strong>Active Preset</strong>: <strong>3x3 Method</strong>, <strong>CLAMP</strong>, or <strong>CCT</strong>. <strong>3x3 Method</strong> is selected until you choose another. Each method shows a short description, and GM Noël Studer's 3x3 Method and CLAMP show their author ("Developed by GM Noël Studer", "Developed by Dr. Can Kabadayi"). <strong>Cancel</strong> discards the change; <strong>OK</strong> saves it in your user settings. When a game already has moments, Log this moment may use that game's method instead.<br>See <a href="#chess-log-logging">section 5.9.3</a> for more information.</p>
-
-                <h5>6.14.2 Clear Chess Log for current game</h5>
+                <h5>6.14.1 Clear Chess Log for current game</h5>
                 <p><strong>Shortcut:</strong> <code>Ctrl+Shift+L</code> / <code>⌘+Shift+L</code></p>
                 <p>Asks for confirmation, then removes all logged moments from the current game and marks the database as having unsaved changes. <strong>Cancel</strong> in the confirmation changes nothing.<br>See <a href="#chess-log-saving">section 5.9.5</a> for more information.</p>
 
-                <h5>6.14.3 Export Logged Moments to PDF…</h5>
+                <h5>6.14.2 Export Logged Moments to PDF…</h5>
                 <p>Saves every logged moment in the active database as one PDF, grouped by game, each moment with its board. It is meant for sharing with a coach. The PDF includes changes you have not yet saved to disk, so it shows the moments as they are in the games now. It is the same PDF the <strong>Export to PDF</strong> button of the Logged Moments dialog makes, for all games instead of one.</p>
                 <p>If no database is active, the status bar shows "No active database"; if no game in it has logged moments, "No logged games in the active database"; if none of the logged moments can be matched to a move in its game, "No logged moments could be located in the active database". In all three cases no file dialog opens. After you choose a file name, the status bar shows "Logged moments exported to PDF"; if the file can't be written, a message says so. <strong>Cancel</strong> in the file dialog does nothing.<br>See <a href="#chess-log-exporting">section 5.9.10</a> for more information.</p>
 
-                <h5>6.14.4 Show Shallow/Vague Logs</h5>
+                <h5>6.14.3 Show Shallow/Vague Logs</h5>
                 <p>Opens the saved Check Logs results for the active database without a new AI request.<br>See <a href="#chess-log-shallow-vague">section 5.9.8</a> for more information.</p>
 
-                <h5>6.14.5 Highlight Logged Moments in Moves List</h5>
+                <h5>6.14.4 Highlight Logged Moments in Moves List</h5>
                 <p>Toggles whether logged moves show a small icon to the left of the move in the Moves List. The setting is saved in your user settings.<br>See <a href="#chess-log-logging">section 5.9.3</a> for more information.</p>
 
-                <h5>6.14.6 Time series settings</h5>
-                <p>This submenu holds the six chart options of the Chess Log tab: <span class="menu-item">Progression bins</span>, <span class="menu-item">Binning mode</span>, <span class="menu-item">X axis layout</span>, <span class="menu-item">Max gap segment (calendar days)</span>, <span class="menu-item">Progression line style</span>, and <span class="menu-item">Smoothing strength</span>. They work as in Player Stats but are stored separately. The submenu is hidden while the Chess Log tab is hidden (see <a href="#view-show-hide">section 6.15.13</a>).<br>See <a href="#ps-accuracy-progression">section 5.7.9</a> and <a href="#chess-log-tab-guide">section 5.9.6</a> for more information.</p>
             </div>
 
             <!-- View Menu -->
@@ -3188,7 +3134,7 @@
 
                 <h5 id="view-show-hide">6.15.13 Show/Hide</h5>
                 <p>Checkable items that show or hide Detail Panel tabs and, where applicable, their related top-level menus (for example hiding <strong>Player Stats</strong> hides both the tab and the Player Stats menu). Opening Explorer, PGN header tags, and Game Summary are tab-only; the Game Analysis menu remains available when Game Summary is hidden. At least one detail tab must stay visible. Choices are saved in your user settings when the application exits. View menu shortcuts (F1–F10) for a hidden tab are disabled until you show it again. Automatic tab switches during analysis (Moves List / Game Summary) are skipped if that tab is hidden.</p>
-                <p>Hiding <strong>Chess Log</strong> hides the tab and its <span class="menu-item">Time series settings</span> submenu, but the Chess Log menu stays, because you can still log and review moments from the Moves List.</p>
+                <p>Hiding <strong>Chess Log</strong> hides the tab, but the Chess Log menu stays, because you can still log and review moments from the Moves List.</p>
 
                 <h5>6.15.14 Hide PGN Pane</h5>
                 <p><strong>Shortcut:</strong> <code>Ctrl+Shift+↑</code> / <code>⌘+Shift+↑</code></p>
@@ -3462,14 +3408,14 @@
                     <li>Navigate to <code>prompts → chess_log</code>.</li>
                     <li>Edit the prompt you want to change.</li>
                 </ol>
-                <p>There are nine entries. <code>narrative_system</code>, <code>narrative_preamble</code>, <code>narrative_step</code>, <code>narrative_glossaries</code>, <code>narrative_method_notes</code>, <code>narrative_3x3_structure</code> and <code>narrative_3x3_moment_framing</code> build the Narrative Summary request; <code>classifier</code> (CLAMP and CCT notes) and <code>classifier_3x3</code> (GM Noël Studer's 3x3 Method answers) build the Check Logs request. Each prompt is one JSON string, with line breaks written as <code>\n</code>; <code>narrative_glossaries</code> holds one such string per method, and <code>narrative_method_notes</code> holds method-specific guidance that is appended to the system prompt only when that method is in the data. Keep the <code>{…}</code> placeholders in <code>narrative_preamble</code> and <code>classifier_3x3</code> unchanged. Restart CARA after editing, and see the backup warning at the top of <a href="#customizing-config">section 7.1</a>.</p>
+                <p>There are seven entries. <code>narrative_system</code>, <code>narrative_preamble</code>, <code>narrative_step</code>, <code>narrative_3x3_structure</code> and <code>narrative_3x3_moment_framing</code> build the Narrative Summary request; <code>classifier_3x3</code> (the answers to GM Noël Studer's 3x3 Method questions) builds the Check Logs request. Each prompt is one JSON string, with line breaks written as <code>\n</code>. Keep the <code>{…}</code> placeholders in <code>narrative_preamble</code> and <code>classifier_3x3</code> unchanged. Restart CARA after editing, and see the backup warning at the top of <a href="#customizing-config">section 7.1</a>.</p>
                 <p><strong>Example D: Chess Log default timeout</strong></p>
                 <ol>
                     <li>Open <code>config.json</code>.</li>
-                    <li>Navigate to <code>ui → panels → detail → chess_log_charts → ai</code>.</li>
+                    <li>Navigate to <code>ui → panels → detail → chess_log_tab → ai</code>.</li>
                     <li>Adjust <code>"default_timeout_seconds"</code>.</li>
                 </ol>
-                <pre><code>"chess_log_charts": {
+                <pre><code>"chess_log_tab": {
     "ai": {
         "default_timeout_seconds": 120
     }
@@ -3623,7 +3569,7 @@
                     <li><strong>ai_models:</strong> AI model configurations for OpenAI and Anthropic providers</li>
                     <li><strong>ai_summary:</strong> AI Summary preferences</li>
                     <li><strong>annotations:</strong> Annotation color palette and font settings</li>
-                    <li><strong>chess_log:</strong> Chess Log preferences: <code>active_preset</code> (method for new moments), <code>highlight_chess_log_moves_in_list</code>, <code>ai_timeout_seconds</code> (Chess Log's AI timeout), and <code>charts</code> (the six Time series settings)</li>
+                    <li><strong>chess_log:</strong> Chess Log preferences: <code>highlight_chess_log_moves_in_list</code> and <code>ai_timeout_seconds</code> (Chess Log's AI timeout)</li>
                 </ul>
                 
                 <h5>7.2.2 Manual Editing Considerations</h5>

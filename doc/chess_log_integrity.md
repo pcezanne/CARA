@@ -2,6 +2,8 @@
 
 Branch: `chess-log-charts` · Audit date: 2026-10-22 · Based on commit `c3e9eed`
 
+> Historical audit. It was written when Chess Log had CLAMP, CCT and a Charts tab; the first release is 3x3-only with no charts. File, class and preset names below are as of the audit (the charts controller and view are now `chess_log_tab_controller.py` / `detail_chess_log_tab_view.py`). See `doc/chess_log.md` for the current contract.
+
 ---
 
 ## 1. Data Holders

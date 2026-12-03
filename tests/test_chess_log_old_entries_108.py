@@ -259,11 +259,33 @@ class TestGameSetChangeCoversEverySource(unittest.TestCase):
                 self.assertEqual(c._cached_narrative, "")
                 selection[:] = [g1]
 
-    def test_database_switch_and_source_change_clear_results(self):
+    def test_source_change_clears_results(self):
         c = self._ctrl(1)
         c._cached_narrative = "x"
         c.set_source_selection(2)
         self.assertEqual(c._cached_narrative, "")
+
+    def test_active_database_switch_clears_results_for_the_database_sources(self):
+        for source in (1, 2):
+            with self.subTest(source=source):
+                c = self._ctrl(source)
+                c._resolve_games = lambda: []
+                c._cached_narrative = "x"
+                c._cached_shallow_keys = frozenset({("g", "0", "3x3", "Why1")})
+                c._on_active_database_changed(MagicMock())
+                self.assertEqual(c._cached_narrative, "")
+                self.assertEqual(c._cached_shallow_keys, frozenset())
+                self.assertEqual(c._current_player, "")
+                self.assertFalse(c._player_explicit_selected)
+
+    def test_active_database_switch_leaves_selected_games_sources_to_the_selection(self):
+        """Sources 3 and 4 follow the selection, not the active database (see the test above)."""
+        for source in (3, 4):
+            with self.subTest(source=source):
+                c = self._ctrl(source)
+                c._cached_narrative = "x"
+                c._on_active_database_changed(MagicMock())
+                self.assertEqual(c._cached_narrative, "x")
 
 
 if __name__ == "__main__":

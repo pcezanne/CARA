@@ -1,13 +1,12 @@
-"""Tests for Chess Log Charts registration in detail-panel Show/Hide (#49).
+"""Tests for Chess Log tab registration in detail-panel Show/Hide (#49).
 
 Covers:
-- Registry: chess_log_charts unit presence, label, tab_title, menu_title
-- default_detail_panel_visibility() includes chess_log_charts as True
+- Registry: chess_log_tab unit presence, label, tab_title, menu_title
+- default_detail_panel_visibility() includes chess_log_tab as True
 - normalize_detail_panel_visibility() treats missing key as True
-- user_settings.json.template contains chess_log_charts: true
-- Qt: _apply_unit_submenus hides/shows submenu and separator
-- Qt: _view_action_for_unit returns chess_log_charts action
-- Qt: _switch_detail_tab_by_id("chess_log_charts") works even when an earlier tab is hidden
+- user_settings.json.template contains chess_log_tab: true
+- Qt: _view_action_for_unit returns chess_log_tab action
+- Qt: _switch_detail_tab_by_id("chess_log_tab") works even when an earlier tab is hidden
 """
 
 from __future__ import annotations
@@ -47,7 +46,7 @@ requires_qt = unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this envir
 
 if _QT_AVAILABLE:
     from PyQt6.QtGui import QAction
-    from PyQt6.QtWidgets import QApplication, QMenu, QTabWidget
+    from PyQt6.QtWidgets import QApplication, QTabWidget
     _app = QApplication.instance() or QApplication(sys.argv[:1])
 
 
@@ -62,49 +61,49 @@ _REPO_ROOT = Path(__file__).parent.parent.parent
 # Pure-Python registry tests
 # ---------------------------------------------------------------------------
 
-class TestChessLogChartsRegistration(unittest.TestCase):
-    """chess_log_charts is present in the registry with correct fields."""
+class TestChessLogTabRegistration(unittest.TestCase):
+    """chess_log_tab is present in the registry with correct fields."""
 
     def setUp(self):
         from app.services.detail_panel_visibility import DETAIL_PANEL_VISIBILITY_UNITS
         self.units = {u.id: u for u in DETAIL_PANEL_VISIBILITY_UNITS}
 
     def test_unit_registered(self):
-        self.assertIn("chess_log_charts", self.units)
+        self.assertIn("chess_log_tab", self.units)
 
     def test_label(self):
-        self.assertEqual(self.units["chess_log_charts"].label, "Chess Log")
+        self.assertEqual(self.units["chess_log_tab"].label, "Chess Log")
 
     def test_tab_title(self):
-        self.assertEqual(self.units["chess_log_charts"].tab_title, "Chess Log")
+        self.assertEqual(self.units["chess_log_tab"].tab_title, "Chess Log")
 
     def test_menu_title_is_none(self):
         # Top-level Chess Log menu stays visible even when the tab is hidden.
-        self.assertIsNone(self.units["chess_log_charts"].menu_title)
+        self.assertIsNone(self.units["chess_log_tab"].menu_title)
 
-    def test_notes_comes_before_chess_log_charts(self):
+    def test_notes_comes_before_chess_log_tab(self):
         from app.services.detail_panel_visibility import DETAIL_PANEL_VISIBILITY_UNITS
         ids = [u.id for u in DETAIL_PANEL_VISIBILITY_UNITS]
-        self.assertLess(ids.index("notes"), ids.index("chess_log_charts"))
+        self.assertLess(ids.index("notes"), ids.index("chess_log_tab"))
 
 
 class TestDefaultVisibility(unittest.TestCase):
-    """default_detail_panel_visibility includes chess_log_charts as True."""
+    """default_detail_panel_visibility includes chess_log_tab as True."""
 
-    def test_chess_log_charts_in_defaults(self):
+    def test_chess_log_tab_in_defaults(self):
         from app.services.detail_panel_visibility import default_detail_panel_visibility
         defaults = default_detail_panel_visibility()
-        self.assertIn("chess_log_charts", defaults)
-        self.assertTrue(defaults["chess_log_charts"])
+        self.assertIn("chess_log_tab", defaults)
+        self.assertTrue(defaults["chess_log_tab"])
 
 
 class TestNormalizeVisibility(unittest.TestCase):
-    """normalize_detail_panel_visibility treats missing chess_log_charts as True."""
+    """normalize_detail_panel_visibility treats missing chess_log_tab as True."""
 
     def test_empty_dict_gives_true(self):
         from app.services.detail_panel_visibility import normalize_detail_panel_visibility
         result = normalize_detail_panel_visibility({})
-        self.assertTrue(result.get("chess_log_charts", False))
+        self.assertTrue(result.get("chess_log_tab", False))
 
     def test_pre_issue49_map_gives_true(self):
         # A settings dict saved before #49 lacks the key; it should default to visible.
@@ -121,17 +120,17 @@ class TestNormalizeVisibility(unittest.TestCase):
             "notes": True,
         }
         result = normalize_detail_panel_visibility(pre_issue49)
-        self.assertTrue(result.get("chess_log_charts", False))
+        self.assertTrue(result.get("chess_log_tab", False))
 
     def test_explicit_false_is_respected(self):
         from app.services.detail_panel_visibility import normalize_detail_panel_visibility
-        result = normalize_detail_panel_visibility({"chess_log_charts": False})
-        self.assertFalse(result["chess_log_charts"])
+        result = normalize_detail_panel_visibility({"chess_log_tab": False})
+        self.assertFalse(result["chess_log_tab"])
 
     def test_explicit_true_is_respected(self):
         from app.services.detail_panel_visibility import normalize_detail_panel_visibility
-        result = normalize_detail_panel_visibility({"chess_log_charts": True})
-        self.assertTrue(result["chess_log_charts"])
+        result = normalize_detail_panel_visibility({"chess_log_tab": True})
+        self.assertTrue(result["chess_log_tab"])
 
 
 # ---------------------------------------------------------------------------
@@ -139,16 +138,16 @@ class TestNormalizeVisibility(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestSettingsTemplate(unittest.TestCase):
-    """user_settings.json.template contains chess_log_charts: true."""
+    """user_settings.json.template contains chess_log_tab: true."""
 
-    def test_template_contains_chess_log_charts(self):
+    def test_template_contains_chess_log_tab(self):
         template_path = _REPO_ROOT / "user_settings.json.template"
         self.assertTrue(template_path.exists(), f"Template not found: {template_path}")
         with open(template_path, encoding="utf-8") as f:
             data = json.load(f)
         visibility = data.get("detail_panel_visibility", {})
-        self.assertIn("chess_log_charts", visibility)
-        self.assertTrue(visibility["chess_log_charts"])
+        self.assertIn("chess_log_tab", visibility)
+        self.assertTrue(visibility["chess_log_tab"])
 
 
 # ---------------------------------------------------------------------------
@@ -159,14 +158,13 @@ if _QT_AVAILABLE:
     import types
 
     def _make_minimal_mw():
-        """Build a minimal stub with the attributes _apply_unit_submenus needs."""
+        """Build a minimal stub with the attributes the detail-tab switching methods need."""
         from app.main_window import MainWindow
 
         # Bind methods onto a plain namespace object to avoid a full MainWindow init.
         mw = types.SimpleNamespace()
 
         # Bind the relevant methods from MainWindow.
-        mw._apply_unit_submenus = MainWindow._apply_unit_submenus.__get__(mw, type(mw))
         mw._view_action_for_unit = MainWindow._view_action_for_unit.__get__(mw, type(mw))
         mw._switch_detail_tab = MainWindow._switch_detail_tab.__get__(mw, type(mw))
         mw._switch_detail_tab_by_id = MainWindow._switch_detail_tab_by_id.__get__(mw, type(mw))
@@ -192,58 +190,21 @@ if _QT_AVAILABLE:
         mw.detail_panel = detail_panel
 
         # F-key actions.
-        mw.view_chess_log_charts_action = QAction("Chess Log")
-        mw.view_chess_log_charts_action.setEnabled(True)
-
-        # Submenu and separator — keep parent_menu alive on mw to prevent GC.
-        parent_menu = QMenu()
-        mw._chess_log_parent_menu = parent_menu
-        mw._chess_log_charts_settings_separator = parent_menu.addSeparator()
-        submenu = parent_menu.addMenu("Time series settings")
-        mw.chess_log_charts_settings_menu = submenu
+        mw.view_chess_log_tab_action = QAction("Chess Log")
+        mw.view_chess_log_tab_action.setEnabled(True)
 
         return mw
 
     @requires_qt
-    class TestApplyUnitSubmenus(unittest.TestCase):
-        """_apply_unit_submenus hides/shows the submenu and separator."""
-
-        def setUp(self):
-            self.mw = _make_minimal_mw()
-
-        def test_hide_hides_submenu_action(self):
-            self.mw._apply_unit_submenus("chess_log_charts", False)
-            self.assertFalse(self.mw.chess_log_charts_settings_menu.menuAction().isVisible())
-
-        def test_hide_hides_separator(self):
-            self.mw._apply_unit_submenus("chess_log_charts", False)
-            self.assertFalse(self.mw._chess_log_charts_settings_separator.isVisible())
-
-        def test_show_shows_submenu_action(self):
-            self.mw._apply_unit_submenus("chess_log_charts", False)
-            self.mw._apply_unit_submenus("chess_log_charts", True)
-            self.assertTrue(self.mw.chess_log_charts_settings_menu.menuAction().isVisible())
-
-        def test_show_shows_separator(self):
-            self.mw._apply_unit_submenus("chess_log_charts", False)
-            self.mw._apply_unit_submenus("chess_log_charts", True)
-            self.assertTrue(self.mw._chess_log_charts_settings_separator.isVisible())
-
-        def test_other_unit_does_not_affect_submenu(self):
-            self.mw._apply_unit_submenus("notes", False)
-            # Submenu should remain visible — notes doesn't own it.
-            self.assertTrue(self.mw.chess_log_charts_settings_menu.menuAction().isVisible())
-
-    @requires_qt
     class TestViewActionForUnit(unittest.TestCase):
-        """_view_action_for_unit returns chess_log_charts action."""
+        """_view_action_for_unit returns chess_log_tab action."""
 
         def setUp(self):
             self.mw = _make_minimal_mw()
 
-        def test_returns_chess_log_charts_action(self):
-            action = self.mw._view_action_for_unit("chess_log_charts")
-            self.assertIs(action, self.mw.view_chess_log_charts_action)
+        def test_returns_chess_log_tab_action(self):
+            action = self.mw._view_action_for_unit("chess_log_tab")
+            self.assertIs(action, self.mw.view_chess_log_tab_action)
 
         def test_unknown_unit_returns_none(self):
             action = self.mw._view_action_for_unit("nonexistent_unit")
@@ -251,7 +212,7 @@ if _QT_AVAILABLE:
 
     @requires_qt
     class TestSwitchDetailTabById(unittest.TestCase):
-        """_switch_detail_tab_by_id('chess_log_charts') navigates to Chess Log."""
+        """_switch_detail_tab_by_id('chess_log_tab') navigates to Chess Log."""
 
         def setUp(self):
             self.mw = _make_minimal_mw()
@@ -259,22 +220,22 @@ if _QT_AVAILABLE:
         def test_switches_to_chess_log_tab(self):
             # Start on Moves List (index 0).
             self.mw.detail_panel.tab_widget.setCurrentIndex(0)
-            result = self.mw._switch_detail_tab_by_id("chess_log_charts")
+            result = self.mw._switch_detail_tab_by_id("chess_log_tab")
             self.assertTrue(result)
             self.assertEqual(self.mw.detail_panel.tab_widget.currentIndex(), 9)
 
         def test_index_independent_of_earlier_hidden_tab(self):
             # Hide Opening Explorer (index 3) — physical indexes don't shift.
             self.mw.detail_panel.tab_widget.setTabVisible(3, False)
-            result = self.mw._switch_detail_tab_by_id("chess_log_charts")
+            result = self.mw._switch_detail_tab_by_id("chess_log_tab")
             self.assertTrue(result)
             self.assertEqual(self.mw.detail_panel.tab_widget.currentIndex(), 9)
 
         def test_no_switch_when_tab_is_hidden(self):
             # Mark Chess Log hidden in visibility so _switch_detail_tab_by_id refuses.
-            self.mw._get_detail_panel_visibility = lambda: {"chess_log_charts": False}
+            self.mw._get_detail_panel_visibility = lambda: {"chess_log_tab": False}
             self.mw.detail_panel.tab_widget.setCurrentIndex(0)
-            result = self.mw._switch_detail_tab_by_id("chess_log_charts")
+            result = self.mw._switch_detail_tab_by_id("chess_log_tab")
             self.assertFalse(result)
             self.assertEqual(self.mw.detail_panel.tab_widget.currentIndex(), 0)
 
@@ -311,7 +272,6 @@ if _QT_AVAILABLE:
 
         # Handler stubs required by setup_chess_log_menu.
         mw._apply_menu_styling = lambda menu: None
-        mw._show_chess_log_settings = lambda: None
         mw._clear_chess_log_for_current_game = lambda: None
         mw._export_logged_moments_pdf = lambda: None
         mw._show_saved_shallow_logs = lambda: None
@@ -320,15 +280,14 @@ if _QT_AVAILABLE:
         # dict is fine — menu_icon_tint_rgb falls back to (200, 200, 200).
         mw.config = {}
 
-        # Build the real Chess Log menu.  This sets _chess_log_charts_settings_separator,
-        # chess_log_charts_settings_menu, chess_log_settings_action, clear_chess_log_action,
-        # save_chess_log_action, save_all_chess_logs_action, export_logged_moments_pdf_action,
-        # show_saved_shallow_logs_action, and highlight_chess_log_moves_action on mw.
+        # Build the real Chess Log menu.  This sets clear_chess_log_action,
+        # export_logged_moments_pdf_action, show_saved_shallow_logs_action and
+        # highlight_chess_log_moves_action on mw.
         setup_chess_log_menu(mw, mw.menuBar())
 
         # F-key action (View menu would normally create this).
-        mw.view_chess_log_charts_action = QAction("Chess Log", mw)
-        mw.view_chess_log_charts_action.setEnabled(True)
+        mw.view_chess_log_tab_action = QAction("Chess Log", mw)
+        mw.view_chess_log_tab_action.setEnabled(True)
 
         # Tab widget — 10 tabs in the real detail-panel order.
         tab_widget = QTabWidget()
@@ -356,7 +315,6 @@ if _QT_AVAILABLE:
 
         # Bind the real MainWindow methods so they run against this QMainWindow instance.
         for method_name in (
-            "_apply_unit_submenus",
             "_view_action_for_unit",
             "_switch_detail_tab",
             "_switch_detail_tab_by_id",
@@ -378,13 +336,13 @@ if _QT_AVAILABLE:
             self.mw, self.vis = _make_mw_real_menus()
 
         def _hide(self):
-            """Set chess_log_charts hidden and apply."""
-            self.vis["chess_log_charts"] = False
+            """Set chess_log_tab hidden and apply."""
+            self.vis["chess_log_tab"] = False
             self.mw._apply_detail_panel_visibility()
 
         def _show(self):
-            """Set chess_log_charts visible and apply."""
-            self.vis["chess_log_charts"] = True
+            """Set chess_log_tab visible and apply."""
+            self.vis["chess_log_tab"] = True
             self.mw._apply_detail_panel_visibility()
 
         # --- hide tests ---
@@ -395,12 +353,12 @@ if _QT_AVAILABLE:
 
         def test_f10_disabled_after_apply_hide(self):
             self._hide()
-            self.assertFalse(self.mw.view_chess_log_charts_action.isEnabled())
+            self.assertFalse(self.mw.view_chess_log_tab_action.isEnabled())
 
         def test_f10_switch_fails_when_hidden(self):
             self.mw.detail_panel.tab_widget.setCurrentIndex(0)
             self._hide()
-            result = self.mw._switch_detail_tab_by_id("chess_log_charts")
+            result = self.mw._switch_detail_tab_by_id("chess_log_tab")
             self.assertFalse(result)
             self.assertEqual(self.mw.detail_panel.tab_widget.currentIndex(), 0)
 
@@ -412,7 +370,6 @@ if _QT_AVAILABLE:
 
         def test_chess_log_logging_actions_visible_when_hidden(self):
             self._hide()
-            self.assertTrue(self.mw.chess_log_settings_action.isVisible())
             self.assertTrue(self.mw.clear_chess_log_action.isVisible())
             self.assertTrue(self.mw.export_logged_moments_pdf_action.isVisible())
             self.assertTrue(self.mw.highlight_chess_log_moves_action.isVisible())
@@ -427,43 +384,23 @@ if _QT_AVAILABLE:
         def test_f10_enabled_after_apply_show(self):
             self._hide()
             self._show()
-            self.assertTrue(self.mw.view_chess_log_charts_action.isEnabled())
+            self.assertTrue(self.mw.view_chess_log_tab_action.isEnabled())
 
         def test_f10_switches_to_chess_log_after_show(self):
             self._hide()
             self._show()
             self.mw.detail_panel.tab_widget.setCurrentIndex(0)
-            result = self.mw._switch_detail_tab_by_id("chess_log_charts")
+            result = self.mw._switch_detail_tab_by_id("chess_log_tab")
             self.assertTrue(result)
             self.assertEqual(self.mw.detail_panel.tab_widget.currentIndex(), 9)
-
-        # --- real-menu submenu/separator tests ---
-
-        def test_submenu_hidden_after_apply_hide(self):
-            self._hide()
-            self.assertFalse(self.mw.chess_log_charts_settings_menu.menuAction().isVisible())
-
-        def test_separator_hidden_after_apply_hide(self):
-            self._hide()
-            self.assertFalse(self.mw._chess_log_charts_settings_separator.isVisible())
-
-        def test_submenu_visible_after_apply_show(self):
-            self._hide()
-            self._show()
-            self.assertTrue(self.mw.chess_log_charts_settings_menu.menuAction().isVisible())
-
-        def test_separator_visible_after_apply_show(self):
-            self._hide()
-            self._show()
-            self.assertTrue(self.mw._chess_log_charts_settings_separator.isVisible())
 
 
 # ---------------------------------------------------------------------------
 # Persistence test (no Qt needed — pure settings service)
 # ---------------------------------------------------------------------------
 
-class TestChessLogChartsPersistence(unittest.TestCase):
-    """Hiding chess_log_charts is preserved through save/reload."""
+class TestChessLogTabPersistence(unittest.TestCase):
+    """Hiding chess_log_tab is preserved through save/reload."""
 
     def _temp_settings_path(self):
         import tempfile
@@ -478,7 +415,7 @@ class TestChessLogChartsPersistence(unittest.TestCase):
             # Save "hidden" to the temp file (file does not exist yet — load() handles that).
             svc = UserSettingsService(settings_path=tmp_path)
             svc.load()
-            svc.update_detail_panel_visibility("chess_log_charts", False)
+            svc.update_detail_panel_visibility("chess_log_tab", False)
             svc.save()
 
             # Reload from the same file.
@@ -486,8 +423,8 @@ class TestChessLogChartsPersistence(unittest.TestCase):
             svc2.load()
             visibility = svc2.get_model().get_detail_panel_visibility()
             self.assertFalse(
-                visibility.get("chess_log_charts", True),
-                "chess_log_charts should still be hidden after reload",
+                visibility.get("chess_log_tab", True),
+                "chess_log_tab should still be hidden after reload",
             )
         finally:
             import shutil
@@ -500,16 +437,16 @@ class TestChessLogChartsPersistence(unittest.TestCase):
         try:
             svc = UserSettingsService(settings_path=tmp_path)
             svc.load()
-            svc.update_detail_panel_visibility("chess_log_charts", False)
-            svc.update_detail_panel_visibility("chess_log_charts", True)
+            svc.update_detail_panel_visibility("chess_log_tab", False)
+            svc.update_detail_panel_visibility("chess_log_tab", True)
             svc.save()
 
             svc2 = UserSettingsService(settings_path=tmp_path)
             svc2.load()
             visibility = svc2.get_model().get_detail_panel_visibility()
             self.assertTrue(
-                visibility.get("chess_log_charts", False),
-                "chess_log_charts should be visible after re-enabling and reload",
+                visibility.get("chess_log_tab", False),
+                "chess_log_tab should be visible after re-enabling and reload",
             )
         finally:
             import shutil

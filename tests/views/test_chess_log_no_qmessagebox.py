@@ -20,15 +20,13 @@ _REPO = Path(__file__).resolve().parents[2]
 _CHESS_LOG_FILES = [
     _REPO / "app/main_window.py",
     _REPO / "app/controllers/chess_log_controller.py",
-    _REPO / "app/controllers/chess_log_charts_controller.py",
-    _REPO / "app/views/detail_chess_log_charts_view.py",
-    _REPO / "app/views/dialogs/chess_log_settings_dialog.py",
+    _REPO / "app/controllers/chess_log_tab_controller.py",
+    _REPO / "app/views/detail_chess_log_tab_view.py",
     _REPO / "app/views/dialogs/moment_dialog.py",
     _REPO / "app/views/dialogs/show_shallow_tags_dialog.py",
     _REPO / "app/views/dialogs/show_tags_dialog.py",
     _REPO / "app/views/menus/chess_log_menu.py",
-    _REPO / "app/views/menus/chess_log_charts_menu.py",
-    _REPO / "app/views/menus/chess_log_charts_context_menu.py",
+    _REPO / "app/views/menus/chess_log_tab_context_menu.py",
     _REPO / "app/services/chess_log_storage_service.py",
     _REPO / "app/services/chess_log_stats_service.py",
     _REPO / "app/services/chess_log_narrative_service.py",
@@ -61,8 +59,7 @@ class TestChessLogNoQMessageBox(unittest.TestCase):
     def test_no_qmessagebox_in_chess_log_files(self) -> None:
         hits: list[str] = []
         for path in _CHESS_LOG_FILES:
-            if not path.exists():
-                continue
+            self.assertTrue(path.exists(), f"listed file is missing: {path.relative_to(_REPO)}")
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if _QMESSAGEBOX_RE.search(line):
                     hits.append(f"{path.relative_to(_REPO)}:{lineno}: {line.strip()}")
@@ -83,12 +80,12 @@ class TestCheckLogsErrorEscaping(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
         _app = QApplication.instance() or QApplication(sys.argv)
 
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
         import json, os as _os
         cfg_path = _REPO / "app/config/config.json"
         config = json.loads(cfg_path.read_text(encoding="utf-8"))
 
-        view = DetailChessLogChartsView(config=config)
+        view = DetailChessLogTabView(config=config)
         view._shallow_spinner = MagicMock()
         view._shallow_status_label = MagicMock()
         view._shallow_token_label = MagicMock()

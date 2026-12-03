@@ -48,9 +48,7 @@ class CheckRecordResult:
 
 def moment_has_flag(game: Any, pk: str, preset: str, flagged_keys: FrozenSet) -> bool:
     """True if any per-cat key for this moment is in ``flagged_keys``."""
-    if preset == "3x3":
-        return any((game, pk, "3x3", cat) in flagged_keys for cat in _WHY_CATS)
-    return (game, pk, preset, "") in flagged_keys
+    return any((game, pk, preset, cat) in flagged_keys for cat in _WHY_CATS)
 
 
 def select_flagged_rows(
@@ -91,14 +89,11 @@ def stamp_entries(
     for e in entries:
         e_copy = dict(e)
         cat = e.get("cat", "")
-        key_cat = cat if preset == "3x3" else ""
-        if (game, pk, preset, key_cat) in shallow_keys:
-            if preset != "3x3" or cat in ("Why1", "Why2", "Why3"):
-                e_copy["is_shallow"] = True
-        if (game, pk, preset, key_cat) in vague_keys:
-            if preset != "3x3" or cat == "Why4":
-                e_copy["is_vague"] = True
-        if preset == "3x3" and ChessLogStorageService.is_entry_ignore_honoured(e):
+        if (game, pk, preset, cat) in shallow_keys and cat in ("Why1", "Why2", "Why3"):
+            e_copy["is_shallow"] = True
+        if (game, pk, preset, cat) in vague_keys and cat == "Why4":
+            e_copy["is_vague"] = True
+        if ChessLogStorageService.is_entry_ignore_honoured(e):
             if cat in ("Why1", "Why2", "Why3") and not e_copy.get("is_shallow"):
                 e_copy["is_shallow"] = True
             elif cat == "Why4" and not e_copy.get("is_vague"):
@@ -120,14 +115,14 @@ def make_row_decision(
     3x3 entry lost its chip, so Save repairs it.
     """
     def key_in(keys: FrozenSet, e: Dict[str, Any]) -> bool:
-        return (game, path_key, preset, e.get("cat", "") if preset == "3x3" else "") in keys
+        return (game, path_key, preset, e.get("cat", "")) in keys
 
     flags_missing = any(
         (key_in(shallow_keys, e) and not e.get("is_shallow"))
         or (key_in(vague_keys, e) and not e.get("is_vague"))
         for e in original
     )
-    inference_repair_needed = preset == "3x3" and any(
+    inference_repair_needed = any(
         ChessLogStorageService.is_entry_ignore_honoured(e)
         and not e.get("is_shallow") and not e.get("is_vague")
         for e in original
@@ -170,7 +165,7 @@ def _normalize(entries: List[Dict[str, Any]]) -> List[Tuple]:
 
 
 def _key(game: Any, path_key: str, preset: str, cat: str) -> Tuple:
-    return (game, path_key, preset, cat if preset == "3x3" else "")
+    return (game, path_key, preset, cat)
 
 
 def _stamp_shown_row(
@@ -190,8 +185,7 @@ def _stamp_shown_row(
         if in_cls and not ChessLogStorageService.is_entry_ignore_honoured(e):
             why = (e.get("why") or "").strip()
             if why:
-                orig_key = cat if row.preset == "3x3" else next(iter(orig_by_cat), "")
-                if why == orig_by_cat.get(orig_key, ""):
+                if why == orig_by_cat.get(cat, ""):
                     e = dict(e)
                     e["check_hash"] = ChessLogStorageService.compute_check_hash(why)
         result.append(e)
@@ -247,58 +241,34 @@ def commit_check_record(
             affected.add(row.game)
 
     # b) Classified-but-not-shown entries.
+    preset = ChessLogStorageService.PRESET
     for game in games_in_scope:
         tags = controller.get_tags_for_game(game)
         for path_key, entries in tags.items():
-            by_preset: Dict[str, List[Dict[str, Any]]] = {}
+            new_list = []
+            changed = False
             for e in entries:
-                by_preset.setdefault(e.get("preset", ""), []).append(e)
-            for preset, preset_entries in by_preset.items():
-                if preset == "3x3":
-                    new_list = []
-                    changed = False
-                    for e in preset_entries:
-                        cat = e.get("cat", "")
-                        in_cls = (game, path_key, preset, cat) in classified_keys
-                        in_flag = (game, path_key, preset, cat) in flagged_keys
-                        ignore_honoured = ChessLogStorageService.is_entry_ignore_honoured(e)
-                        if in_cls and not in_flag:
-                            e_copy = dict(e)
-                            # Never stale-clear an entry whose Ignore is still honoured.
-                            if not ignore_honoured and (e.get("is_shallow") or e.get("is_vague")):
-                                # Editing the text invalidates the Ignore too; never leave
-                                # ignore_shallow=True with no chip flag.
-                                for k in ("is_shallow", "is_vague", "ignore_shallow", "ignore_text_hash"):
-                                    e_copy.pop(k, None)
-                                changed = True
-                            if not ignore_honoured and _stamp_hash(e_copy):
-                                changed = True
-                            new_list.append(e_copy)
-                        else:
-                            new_list.append(e)
-                    if changed:
-                        controller.replace_entries_at_path_for_game(game, path_key, preset, new_list)
-                        affected.add(game)
+                cat = e.get("cat", "")
+                in_cls = (game, path_key, preset, cat) in classified_keys
+                in_flag = (game, path_key, preset, cat) in flagged_keys
+                ignore_honoured = ChessLogStorageService.is_entry_ignore_honoured(e)
+                if in_cls and not in_flag:
+                    e_copy = dict(e)
+                    # Never stale-clear an entry whose Ignore is still honoured.
+                    if not ignore_honoured and (e.get("is_shallow") or e.get("is_vague")):
+                        # Editing the text invalidates the Ignore too; never leave
+                        # ignore_shallow=True with no chip flag.
+                        for k in ("is_shallow", "is_vague", "ignore_shallow", "ignore_text_hash"):
+                            e_copy.pop(k, None)
+                        changed = True
+                    if not ignore_honoured and _stamp_hash(e_copy):
+                        changed = True
+                    new_list.append(e_copy)
                 else:
-                    if (game, path_key, preset, "") not in classified_keys:
-                        continue
-                    if moment_has_flag(game, path_key, preset, flagged_keys):
-                        continue  # a shown row
-                    new_list = []
-                    changed = False
-                    for e in preset_entries:
-                        ignore_honoured = ChessLogStorageService.is_entry_ignore_honoured(e)
-                        e_copy = dict(e)
-                        if not ignore_honoured and (e.get("is_shallow") or e.get("is_vague")):
-                            for k in ("is_shallow", "is_vague"):
-                                e_copy.pop(k, None)
-                            changed = True
-                        if not ignore_honoured and _stamp_hash(e_copy):
-                            changed = True
-                        new_list.append(e_copy)
-                    if changed:
-                        controller.replace_entries_at_path_for_game(game, path_key, preset, new_list)
-                        affected.add(game)
+                    new_list.append(e)
+            if changed:
+                controller.replace_entries_at_path_for_game(game, path_key, preset, new_list)
+                affected.add(game)
 
     # c) _check_run for every game the run touched.
     check_runs: Dict[Any, Dict[str, str]] = {}

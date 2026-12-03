@@ -1133,7 +1133,7 @@ class UserSettingsService:
         model.set_ai_summary(current)
 
     def get_chess_log(self) -> Dict[str, Any]:
-        """Return Chess Log settings (active_preset)."""
+        """Return Chess Log settings."""
         return self.get_model().get_chess_log()
 
     def update_chess_log_settings(self, partial: Dict[str, Any]) -> None:
@@ -1143,10 +1143,6 @@ class UserSettingsService:
         current.update(partial)
         model.set_chess_log(current)
 
-    def update_chess_log_charts_settings(self, partial: Dict[str, Any]) -> None:
-        """Merge keys into Chess Log charts settings (shallow merge into chess_log.charts)."""
-        self.get_model().update_chess_log_charts_settings(partial)
-    
     def update_moves_list_profiles(self, profiles: Dict[str, Any]) -> None:
         """Persist the full moves list profile map (replaces the stored dict).
 

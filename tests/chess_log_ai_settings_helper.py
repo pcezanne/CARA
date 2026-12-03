@@ -1,6 +1,6 @@
 """Per-test isolation of the AI settings the Chess Log Charts controller reads live.
 
-ChessLogChartsController reads AI settings from ``UserSettingsService.get_instance()``
+ChessLogTabController reads AI settings from ``UserSettingsService.get_instance()``
 at the moment it needs them. Tests must therefore never reach the real
 ``user_settings.json``: ``isolate_module(globals())`` (called from ``setUpModule``)
 gives every TestCase in the module a fresh service on a temporary path.

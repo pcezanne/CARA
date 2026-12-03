@@ -59,7 +59,7 @@ def _make_game(pgn: str = MINIMAL_PGN) -> "GameData":
     return GameData(game_number=1, pgn=pgn)
 
 
-def _make_chess_log_ctrl(game: "GameData", active_preset: str = "3x3"):
+def _make_chess_log_ctrl(game: "GameData"):
     from app.models.database_model import GameData  # noqa: F401
     gm = MagicMock()
     gm.active_game = game
@@ -72,30 +72,23 @@ def _make_chess_log_ctrl(game: "GameData", active_preset: str = "3x3"):
     gc = MagicMock()
     gc.get_game_model.return_value = gm
 
-    uss = MagicMock()
-    uss.get_chess_log.return_value = {"active_preset": active_preset}
-
-    ctrl = ChessLogController({}, gc, user_settings_service=uss)
+    ctrl = ChessLogController({}, gc)
     ctrl._cached_game_id = id(game)
     return ctrl, gm, gc
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available")
 class TestTagMomentWiring(unittest.TestCase):
-    """_on_tag_moment passes the preset from preset_for_logging() to MomentDialog.
+    """_on_tag_moment opens the 3x3 dialog and passes it only the 3x3 entries at the move.
 
-    Fail-before: revert detail_moveslist_view.py:523 to get_active_preset().
-    The test still calls MomentDialog.tag_moment but gets '3x3' (the setting)
-    instead of 'CLAMP' (from game data) → AssertionError, not AttributeError.
+    Entries of other presets (CLAMP, CCT from earlier versions) stay in the game but are
+    not offered to the dialog.
     """
 
-    def _make_view_with_clamp_game(self):
-        """Return a view wired to a game that has a CLAMP entry, setting=3x3."""
+    def _make_view(self, cached):
         game = _make_game()
-        ctrl, gm, gc = _make_chess_log_ctrl(game, active_preset="3x3")
-
-        # Seed the in-memory cache with a CLAMP entry at path "0" (e4)
-        ctrl._cached_paths_data = {"0": [{"preset": "CLAMP", "cat": "M", "why": ""}]}
+        ctrl, gm, gc = _make_chess_log_ctrl(game)
+        ctrl._cached_paths_data = cached
 
         view = DetailMovesListView(config={})
         view._chess_log_controller = ctrl
@@ -114,15 +107,12 @@ class TestTagMomentWiring(unittest.TestCase):
 
         return view, gc
 
-    def test_preset_for_logging_result_reaches_moment_dialog(self):
-        """preset_for_logging() returns CLAMP; MomentDialog.tag_moment is called
-        with active_preset='CLAMP', not the setting '3x3'."""
-        view, gc = self._make_view_with_clamp_game()
-
+    def _tag_moment(self, view, gc):
+        """Drive _on_tag_moment; return the positional args MomentDialog.tag_moment received."""
         captured: list = []
 
-        def fake_tag_moment(config, active_preset, *args, **kwargs):
-            captured.append(active_preset)
+        def fake_tag_moment(*args, **kwargs):
+            captured.append(args)
             return None  # simulate Cancel — no entries saved
 
         index = MagicMock(spec=QModelIndex)
@@ -144,71 +134,64 @@ class TestTagMomentWiring(unittest.TestCase):
                     return_value=True,
                 ):
                     view._on_tag_moment(index)
-
         self.assertEqual(len(captured), 1, "MomentDialog.tag_moment was not called")
-        self.assertEqual(
-            captured[0],
-            "CLAMP",
-            f"Expected active_preset='CLAMP' but got {captured[0]!r}",
-        )
+        return captured[0]
+
+    def test_dialog_gets_move_and_only_3x3_entries(self):
+        view, gc = self._make_view({"0": [
+            {"preset": "CLAMP", "cat": "M", "why": "old clamp note"},
+            {"preset": "3x3", "cat": "Why4", "why": "kept answer"},
+        ]})
+        config, move_number, san, is_white, existing, _parent = self._tag_moment(view, gc)
+        self.assertEqual((move_number, san, is_white), (1, "e4", True))
+        self.assertEqual([(e["preset"], e["cat"]) for e in existing], [("3x3", "Why4")])
+
+    def test_move_with_only_legacy_entries_opens_an_empty_dialog(self):
+        view, gc = self._make_view({"0": [{"preset": "CCT", "cat": "Checks", "why": "old"}]})
+        *_, existing, _parent = self._tag_moment(view, gc)
+        self.assertEqual(existing, [])
+
+    def test_no_preset_is_passed(self):
+        view, gc = self._make_view({})
+        args = self._tag_moment(view, gc)
+        self.assertEqual(len(args), 6)  # config, move_number, san, is_white, existing, parent
+        self.assertNotIn("CLAMP", args)
+        self.assertNotIn("3x3", args)
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available")
 class TestMomentDialogPrefill(unittest.TestCase):
-    """MomentDialog pre-fills CLAMP entries when opened with active_preset='CLAMP'.
+    """MomentDialog pre-fills the 3x3 answers already logged at the move."""
 
-    This is the real mechanism: once preset_for_logging() returns 'CLAMP' and
-    that value is passed to MomentDialog, the existing entries are pre-filled.
-    The test replaces the tautological save test (test_new_moment_on_clamp_game_stored_as_clamp)
-    which only verified add_moment_at_active_path.  Both tests are kept: this one
-    tests MomentDialog behavior directly; the save test covers the storage path.
-    """
-
-    def test_clamp_entries_prefilled_and_returned(self):
-        """Construct MomentDialog with CLAMP preset and a CLAMP existing entry.
-        The 'M' chip must be pre-checked, and get_entries() must carry preset='CLAMP'."""
-        existing = [{"preset": "CLAMP", "cat": "M", "why": "Loose bishop"}]
+    def test_existing_answers_prefilled_and_returned(self):
+        existing = [
+            {"preset": "3x3", "cat": "Why1", "why": "Loose bishop"},
+            {"preset": "3x3", "cat": "Why4", "why": "Count defenders"},
+        ]
         dlg = MomentDialog(
             config={},
-            active_preset="CLAMP",
             move_number=1,
             san="e4",
             is_white=True,
             existing_entries=existing,
         )
-
-        # The 'M' chip must be checked (pre-filled from existing entries)
-        checked_cats = [cat for cat, btn in dlg._chip_buttons if btn.isChecked()]
-        self.assertIn("M", checked_cats, f"'M' chip not pre-filled; checked={checked_cats}")
-
-        # Simulate accepting the dialog (chip already checked)
         entries = dlg.get_entries()
-        self.assertTrue(entries, "get_entries() returned empty after pre-fill")
-        self.assertTrue(
-            all(e["preset"] == "CLAMP" for e in entries),
-            f"Expected all presets='CLAMP', got {entries}",
-        )
-        self.assertIn("M", [e["cat"] for e in entries])
+        self.assertEqual([(e["preset"], e["cat"], e["why"]) for e in entries],
+                         [("3x3", "Why1", "Loose bishop"), ("3x3", "Why4", "Count defenders")])
 
-    def test_3x3_entries_not_shown_as_clamp(self):
-        """3x3 existing entries are shown in 'Also tagged:' line, not pre-filled."""
-        existing = [
-            {"preset": "3x3", "cat": "Why1", "why": "Reason"},
-            {"preset": "CLAMP", "cat": "A", "why": ""},
-        ]
+    def test_dialog_never_mentions_other_logged_entries(self):
+        from PyQt6.QtWidgets import QLabel
         dlg = MomentDialog(
             config={},
-            active_preset="CLAMP",
             move_number=2,
             san="e5",
             is_white=False,
-            existing_entries=existing,
+            existing_entries=[
+                {"preset": "3x3", "cat": "Why1", "why": "Reason"},
+                {"preset": "CLAMP", "cat": "A", "why": "old"},
+            ],
         )
-        # Only 'A' should be pre-filled (CLAMP entry); Why1 is a 3x3 entry
-        checked_cats = [cat for cat, btn in dlg._chip_buttons if btn.isChecked()]
-        self.assertIn("A", checked_cats)
-        # 'M' should not be checked
-        self.assertNotIn("M", checked_cats)
+        self.assertEqual([l.text() for l in dlg.findChildren(QLabel) if "Also logged" in l.text()], [])
 
 
 if __name__ == "__main__":

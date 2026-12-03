@@ -1,7 +1,6 @@
-"""PDF export service for Chess Log — tags dialogs and the Charts page."""
+"""PDF export service for Chess Log — tags dialogs and the Chess Log report."""
 
 from __future__ import annotations
-
 
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +14,6 @@ from PyQt6.QtGui import (
     QFontMetrics,
     QImage,
     QPainter,
-    QPainterPath,
     QPen,
     QPixmap,
     QPolygonF,
@@ -23,7 +21,7 @@ from PyQt6.QtGui import (
 
 from app.models.chess_log_snapshot import TagRowSnapshot
 from app.services.chess_log_narrative_service import sanitize_narrative_markdown
-from app.services.chess_log_stats_service import shallow_flag_label
+from app.services.chess_log_stats_service import SHALLOW_FLAG_LABEL
 from app.services.chess_log_storage_service import ChessLogStorageService
 from app.services.pdf_report_base import BasePDFReportService
 from app.utils.chess_log_prompts import THREE_BY_THREE_PROMPTS as _3X3_PROMPTS
@@ -35,10 +33,10 @@ def default_chess_log_tags_pdf_filename(*, is_shallow_only: bool = False) -> str
     return f"CARA-ChessLog-{kind}-{ts}.pdf"
 
 
-def default_chess_log_charts_pdf_filename(player_name: str = "") -> str:
+def default_chess_log_report_pdf_filename(player_name: str = "") -> str:
     ts = datetime.now().strftime("%Y-%m-%d-%H%M%S")
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in player_name)[:40]
-    return f"CARA-ChessLogCharts-{safe}-{ts}.pdf" if safe else f"CARA-ChessLogCharts-{ts}.pdf"
+    return f"CARA-ChessLog-Report-{safe}-{ts}.pdf" if safe else f"CARA-ChessLog-Report-{ts}.pdf"
 
 
 def default_chess_log_narrative_pdf_filename(player_name: str = "") -> str:
@@ -51,7 +49,7 @@ def default_chess_log_narrative_pdf_filename(player_name: str = "") -> str:
 
 
 class ChessLogPDFService(BasePDFReportService):
-    """PDF report for Chess Log tags (dialogs) and the Charts page."""
+    """PDF report for Chess Log tags (dialogs) and the Chess Log report."""
 
     _BOARD_RENDER_SCALE = 4
     _BOARD_DISPLAY_PT = 100.0
@@ -63,7 +61,7 @@ class ChessLogPDFService(BasePDFReportService):
             config.get("ui", {})
             .get("panels", {})
             .get("detail", {})
-            .get("chess_log_charts", {})
+            .get("chess_log_tab", {})
             .get("pdf_report", {})
         )
         if not isinstance(report_cfg, dict):
@@ -175,12 +173,11 @@ class ChessLogPDFService(BasePDFReportService):
                     pass
             return False
 
-    def export_charts_report(
+    def export_report(
         self,
         path: Path,
         player_name: str,
         source_label: str,
-        chart_pixmaps: List[Tuple[str, QPixmap]],
         narrative_text: str,
         shallow_rows: List[TagRowSnapshot],
         *,
@@ -190,9 +187,8 @@ class ChessLogPDFService(BasePDFReportService):
         g_games: int = 0,
         m_moments: int = 0,
         s_flagged: int = 0,
-        has_3x3: bool = False,
     ) -> bool:
-        """Write Chess Log Charts page (charts + narrative + optional shallow rows) to a PDF."""
+        """Write the Chess Log report (narrative + optional shallow rows) to a PDF."""
         painter = None
         try:
             writer = self._create_pdf_writer(path)
@@ -204,7 +200,7 @@ class ChessLogPDFService(BasePDFReportService):
             self._draw_page_chrome(painter, content)
 
             display_name = player_name or "Chess Log"
-            title = f"Chess Log Charts — {display_name}"
+            title = f"Chess Log — {display_name}"
             y = self._draw_report_header(painter, content, title)
             if player_name:
                 y = self._draw_text_line(
@@ -222,7 +218,7 @@ class ChessLogPDFService(BasePDFReportService):
             if narrative:
                 counts_line = (
                     f"{n_games} games · {g_games} with logged moments "
-                    f"· {m_moments} moments · {s_flagged} {shallow_flag_label(has_3x3)}"
+                    f"· {m_moments} moments · {s_flagged} {SHALLOW_FLAG_LABEL}"
                 )
                 y = self._draw_text_line(
                     painter, counts_line,
@@ -253,21 +249,6 @@ class ChessLogPDFService(BasePDFReportService):
                 )
             y += 6.0
 
-            for preset, pixmap in chart_pixmaps:
-                if pixmap is None or pixmap.isNull():
-                    continue
-                aspect = pixmap.height() / max(pixmap.width(), 1)
-                chart_h = content.width() * aspect
-                y, _ = self._ensure_space(painter, writer, content, y, chart_h + 32)
-                y = self._section_heading(
-                    painter, writer, content, y, f"Chart: {preset}", keep_with=chart_h
-                )
-                target = QRectF(content.left(), y, content.width(), chart_h)
-                painter.drawPixmap(
-                    target, pixmap, QRectF(0, 0, pixmap.width(), pixmap.height())
-                )
-                y += chart_h + self._ROW_GAP
-
             if narrative:
                 y = self._draw_narrative_paginated(painter, writer, content, y, narrative)
                 y += self._ROW_GAP
@@ -287,7 +268,7 @@ class ChessLogPDFService(BasePDFReportService):
             try:
                 from app.services.logging_service import LoggingService
                 LoggingService.get_instance().error(
-                    f"ChessLogPDFService.export_charts_report error: {exc}", exc_info=exc
+                    f"ChessLogPDFService.export_report error: {exc}", exc_info=exc
                 )
             except Exception:
                 pass
@@ -311,7 +292,6 @@ class ChessLogPDFService(BasePDFReportService):
         g_games: int = 0,
         m_moments: int = 0,
         s_flagged: int = 0,
-        has_3x3: bool = False,
     ) -> bool:
         """Write a narrative-only Narrative Summary PDF."""
         painter = None
@@ -339,7 +319,7 @@ class ChessLogPDFService(BasePDFReportService):
                 )
             counts_line = (
                 f"{n_games} games · {g_games} with logged moments "
-                f"· {m_moments} moments · {s_flagged} {shallow_flag_label(has_3x3)}"
+                f"· {m_moments} moments · {s_flagged} {SHALLOW_FLAG_LABEL}"
             )
             y = self._draw_text_line(
                 painter, counts_line,
@@ -433,70 +413,49 @@ class ChessLogPDFService(BasePDFReportService):
         bold_line_h = float(fm_bold.height())
         body_line_h = float(fm_body.height())
 
-        # Header height — move label (bold), plus room for triangle if shown.
-        # 3x3 rows never show a header triangle (Ignore moves to per-chip text).
+        # Header height — move label (bold).  Ignore is shown per chip in the body.
         header_br = painter.boundingRect(QRectF(0, 0, w_inner, 1000), flags, row.move_label)
         header_h = float(header_br.height())
-        if row.show_ignore and row.preset != "3x3":
-            header_h = max(header_h, bold_line_h + 4.0)
 
         # Body content height
-        if row.preset == "3x3":
-            why_map = {e.get("cat", ""): e.get("why", "") for e in row.entries}
-            full_w = col2_w + gap + col3_w
-            body_h = 0.0
-            chip_pad = 3.0
-            _labels_cfg_m = (self.config.get("ui", {}).get("dialogs", {})
-                             .get("shallow", {}).get("labels", {}))
-            _chip_w_est = max(
-                float(fm_bold.horizontalAdvance(_labels_cfg_m.get("shallow", {}).get("text", "Shallow"))),
-                float(fm_bold.horizontalAdvance(_labels_cfg_m.get("vague_lesson", {}).get("text", "Vague"))),
-            ) + chip_pad * 2 + 4.0
-            _ignore_w_est = max(
-                float(fm_body.horizontalAdvance("Ignore: Yes")),
-                float(fm_body.horizontalAdvance("Ignore: No")),
-            )
-            chip_col_w = max(_chip_w_est, _ignore_w_est) + 8.0
-            chip_h = bold_line_h + 4.0
-            for key in ("Why1", "Why2", "Why3", "Why4"):
-                has_chip = key in row.shallow_cats or key in row.vague_cats
-                prompt = _3X3_PROMPTS.get(key, key)
-                q_w = (full_w - chip_col_w - 4.0) if has_chip else full_w
-                painter.setFont(self._font_body_bold)
-                br = painter.boundingRect(QRectF(0, 0, q_w, 1000), flags, prompt)
-                q_h = float(br.height())
-                answer = why_map.get(key, "").strip()
-                if answer:
-                    painter.setFont(self._font_body)
-                    br2 = painter.boundingRect(QRectF(0, 0, q_w, 1000), flags, answer)
-                    ans_h = float(br2.height())
-                else:
-                    ans_h = 0.0
-                if has_chip:
-                    col_h = chip_h + (4.0 + body_line_h if row.show_ignore else 0.0)
-                    block_h = max(q_h + ans_h, col_h)
-                else:
-                    block_h = q_h + ans_h
-                body_h += block_h
-                if key != "Why4":
-                    body_h += body_line_h
-        else:
-            from app.utils.chess_log_preset_order import CLAMP_ORDER, CCT_ORDER
-            if row.preset == "CLAMP":
-                cats = list(CLAMP_ORDER)
-            elif row.preset == "CCT":
-                cats = list(CCT_ORDER)
-            else:
-                cats = sorted({e.get("cat", "") for e in row.entries if e.get("cat")})
-            check_h = len(cats) * body_line_h if cats else 0.0
-            why = next((e.get("why", "").strip() for e in row.entries if e.get("why")), "")
-            why_h = 0.0
-            if why:
+        why_map = {e.get("cat", ""): e.get("why", "") for e in row.entries}
+        full_w = col2_w + gap + col3_w
+        body_h = 0.0
+        chip_pad = 3.0
+        _labels_cfg_m = (self.config.get("ui", {}).get("dialogs", {})
+                         .get("shallow", {}).get("labels", {}))
+        _chip_w_est = max(
+            float(fm_bold.horizontalAdvance(_labels_cfg_m.get("shallow", {}).get("text", "Shallow"))),
+            float(fm_bold.horizontalAdvance(_labels_cfg_m.get("vague_lesson", {}).get("text", "Vague"))),
+        ) + chip_pad * 2 + 4.0
+        _ignore_w_est = max(
+            float(fm_body.horizontalAdvance("Ignore: Yes")),
+            float(fm_body.horizontalAdvance("Ignore: No")),
+        )
+        chip_col_w = max(_chip_w_est, _ignore_w_est) + 8.0
+        chip_h = bold_line_h + 4.0
+        for key in ("Why1", "Why2", "Why3", "Why4"):
+            has_chip = key in row.shallow_cats or key in row.vague_cats
+            prompt = _3X3_PROMPTS.get(key, key)
+            q_w = (full_w - chip_col_w - 4.0) if has_chip else full_w
+            painter.setFont(self._font_body_bold)
+            br = painter.boundingRect(QRectF(0, 0, q_w, 1000), flags, prompt)
+            q_h = float(br.height())
+            answer = why_map.get(key, "").strip()
+            if answer:
                 painter.setFont(self._font_body)
-                br = painter.boundingRect(QRectF(0, 0, col3_w, 1000), flags, why)
-                why_h = float(br.height())
-            body_h = max(check_h, why_h)
-
+                br2 = painter.boundingRect(QRectF(0, 0, q_w, 1000), flags, answer)
+                ans_h = float(br2.height())
+            else:
+                ans_h = 0.0
+            if has_chip:
+                col_h = chip_h + (4.0 + body_line_h if row.show_ignore else 0.0)
+                block_h = max(q_h + ans_h, col_h)
+            else:
+                block_h = q_h + ans_h
+            body_h += block_h
+            if key != "Why4":
+                body_h += body_line_h
         body_h = max(body_h, board_sz)
         return pad * 2 + header_h + 4.0 + body_h
 
@@ -534,70 +493,45 @@ class ChessLogPDFService(BasePDFReportService):
 
         header_br = painter.boundingRect(QRectF(0, 0, w_inner, 1000), flags, row.move_label)
         header_h = float(header_br.height())
-        if row.show_ignore and row.preset != "3x3":
-            header_h = max(header_h, bold_line_h + 4.0)
 
-        if row.preset == "3x3":
-            cats: List[str] = []
-            why = ""
-            why_h = 0.0
-            why_map_3x3 = {e.get("cat", ""): e.get("why", "") for e in row.entries}
-            full_w = col2_w + gap + col3_w
-            body_h = 0.0
-            chip_pad = 3.0
-            labels_cfg_3x3 = (self.config.get("ui", {}).get("dialogs", {})
-                               .get("shallow", {}).get("labels", {}))
-            _chip_w_est = max(
-                float(fm_bold.horizontalAdvance(labels_cfg_3x3.get("shallow", {}).get("text", "Shallow"))),
-                float(fm_bold.horizontalAdvance(labels_cfg_3x3.get("vague_lesson", {}).get("text", "Vague"))),
-            ) + chip_pad * 2 + 4.0
-            _ignore_w_est = max(
-                float(fm_body.horizontalAdvance("Ignore: Yes")),
-                float(fm_body.horizontalAdvance("Ignore: No")),
-            )
-            chip_col_w = max(_chip_w_est, _ignore_w_est) + 8.0
-            chip_h = bold_line_h + 4.0
-            for key in ("Why1", "Why2", "Why3", "Why4"):
-                has_chip = key in row.shallow_cats or key in row.vague_cats
-                prompt = _3X3_PROMPTS.get(key, key)
-                q_w = (full_w - chip_col_w - 4.0) if has_chip else full_w
-                painter.setFont(self._font_body_bold)
-                br = painter.boundingRect(QRectF(0, 0, q_w, 1000), flags, prompt)
-                q_h = float(br.height())
-                answer = why_map_3x3.get(key, "").strip()
-                if answer:
-                    painter.setFont(self._font_body)
-                    br2 = painter.boundingRect(QRectF(0, 0, q_w, 1000), flags, answer)
-                    ans_h = float(br2.height())
-                else:
-                    ans_h = 0.0
-                if has_chip:
-                    col_h = chip_h + (4.0 + body_line_h if row.show_ignore else 0.0)
-                    block_h = max(q_h + ans_h, col_h)
-                else:
-                    block_h = q_h + ans_h
-                body_h += block_h
-                if key != "Why4":
-                    body_h += body_line_h
-        else:
-            why_map_3x3 = {}
-            full_w = 0.0
-            from app.utils.chess_log_preset_order import CLAMP_ORDER, CCT_ORDER
-            if row.preset == "CLAMP":
-                cats = list(CLAMP_ORDER)
-            elif row.preset == "CCT":
-                cats = list(CCT_ORDER)
-            else:
-                cats = sorted({e.get("cat", "") for e in row.entries if e.get("cat")})
-            check_h = len(cats) * body_line_h if cats else 0.0
-            why = next((e.get("why", "").strip() for e in row.entries if e.get("why")), "")
-            why_h = 0.0
-            if why:
+        why_map_3x3 = {e.get("cat", ""): e.get("why", "") for e in row.entries}
+        full_w = col2_w + gap + col3_w
+        body_h = 0.0
+        chip_pad = 3.0
+        labels_cfg_3x3 = (self.config.get("ui", {}).get("dialogs", {})
+                           .get("shallow", {}).get("labels", {}))
+        _chip_w_est = max(
+            float(fm_bold.horizontalAdvance(labels_cfg_3x3.get("shallow", {}).get("text", "Shallow"))),
+            float(fm_bold.horizontalAdvance(labels_cfg_3x3.get("vague_lesson", {}).get("text", "Vague"))),
+        ) + chip_pad * 2 + 4.0
+        _ignore_w_est = max(
+            float(fm_body.horizontalAdvance("Ignore: Yes")),
+            float(fm_body.horizontalAdvance("Ignore: No")),
+        )
+        chip_col_w = max(_chip_w_est, _ignore_w_est) + 8.0
+        chip_h = bold_line_h + 4.0
+        for key in ("Why1", "Why2", "Why3", "Why4"):
+            has_chip = key in row.shallow_cats or key in row.vague_cats
+            prompt = _3X3_PROMPTS.get(key, key)
+            q_w = (full_w - chip_col_w - 4.0) if has_chip else full_w
+            painter.setFont(self._font_body_bold)
+            br = painter.boundingRect(QRectF(0, 0, q_w, 1000), flags, prompt)
+            q_h = float(br.height())
+            answer = why_map_3x3.get(key, "").strip()
+            if answer:
                 painter.setFont(self._font_body)
-                br = painter.boundingRect(QRectF(0, 0, col3_w, 1000), flags, why)
-                why_h = float(br.height())
-            body_h = max(check_h, why_h)
-
+                br2 = painter.boundingRect(QRectF(0, 0, q_w, 1000), flags, answer)
+                ans_h = float(br2.height())
+            else:
+                ans_h = 0.0
+            if has_chip:
+                col_h = chip_h + (4.0 + body_line_h if row.show_ignore else 0.0)
+                block_h = max(q_h + ans_h, col_h)
+            else:
+                block_h = q_h + ans_h
+            body_h += block_h
+            if key != "Why4":
+                body_h += body_line_h
         body_h = max(body_h, board_sz)
         card_h = pad * 2 + header_h + 4.0 + body_h
 
@@ -618,69 +552,6 @@ class ChessLogPDFService(BasePDFReportService):
         painter.setPen(self._text)
         painter.drawText(QRectF(x_inner, y_inner, w_inner, header_h + 2), flags, row.move_label)
 
-        # Header: Ignore text (right-aligned). No triangle for any preset.
-        # 3x3 rows show Ignore per-chip in the body instead.
-        if row.show_ignore and row.preset != "3x3":
-            is_ignored = any(e.get("ignore_shallow") for e in row.entries)
-            ignore_text = f"Ignore: {'Yes' if is_ignored else 'No'}"
-            text_w = float(fm_bold.horizontalAdvance(ignore_text))
-            text_x = x_inner + w_inner - text_w - 4.0
-            painter.setFont(self._font_body_bold)
-            painter.setPen(self._text)
-            painter.drawText(
-                QRectF(text_x, y_inner, text_w + 4.0, bold_line_h + 2),
-                int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
-                ignore_text,
-            )
-
-        # Header: chips (Shallow / Vague) — right-aligned, left of Ignore section.
-        # 3x3 rows draw per-answer chips in the body instead of a header chip.
-        if (row.is_shallow or row.is_vague) and row.preset != "3x3":
-            labels_cfg = (
-                self.config.get("ui", {}).get("dialogs", {})
-                .get("shallow", {}).get("labels", {})
-            )
-            chip_pad = 3.0
-            chip_total_w = 0.0
-            chip_specs = []
-            for kind, flag in (("shallow", row.is_shallow), ("vague_lesson", row.is_vague)):
-                if not flag:
-                    continue
-                defaults = {"shallow": ([185, 70, 70], [255, 255, 255], "Shallow"),
-                            "vague_lesson": ([195, 145, 55], [255, 255, 255], "Vague")}
-                def_bg, def_tc, def_txt = defaults[kind]
-                cfg = labels_cfg.get(kind, {})
-                bg = cfg.get("background_color", def_bg)
-                tc = cfg.get("text_color", def_tc)
-                txt = cfg.get("text", def_txt)
-                cw = float(fm_bold.horizontalAdvance(txt)) + chip_pad * 2
-                chip_specs.append((txt, bg, tc, cw))
-                chip_total_w += cw + 4.0
-            if chip_specs:
-                chip_total_w -= 4.0
-                ignore_section_w = 0.0
-                if row.show_ignore:
-                    is_ignored = any(e.get("ignore_shallow") for e in row.entries)
-                    ignore_text = f"Ignore: {'Yes' if is_ignored else 'No'}"
-                    ignore_section_w = float(fm_bold.horizontalAdvance(ignore_text)) + 4.0 + 12.0
-                chip_x = x_inner + w_inner - ignore_section_w - chip_total_w
-                chip_h_hdr = bold_line_h + 4.0
-                chip_y = y_inner + (header_h - chip_h_hdr) / 2
-                for chip_text, bg_rgb, tc_rgb, chip_w in chip_specs:
-                    painter.save()
-                    painter.setBrush(QColor(bg_rgb[0], bg_rgb[1], bg_rgb[2]))
-                    painter.setPen(Qt.PenStyle.NoPen)
-                    painter.drawRoundedRect(QRectF(chip_x, chip_y, chip_w, chip_h_hdr), 2, 2)
-                    painter.setFont(self._font_body_bold)
-                    painter.setPen(QColor(tc_rgb[0], tc_rgb[1], tc_rgb[2]))
-                    painter.drawText(
-                        QRectF(chip_x, chip_y, chip_w, chip_h_hdr),
-                        int(Qt.AlignmentFlag.AlignCenter),
-                        chip_text,
-                    )
-                    painter.restore()
-                    chip_x += chip_w + 4.0
-
         y_inner += header_h + 4.0
 
         # Board miniature
@@ -691,124 +562,87 @@ class ChessLogPDFService(BasePDFReportService):
                 target, board_px, QRectF(0, 0, board_px.width(), board_px.height())
             )
 
-        # Body content: 3x3 prompts/answers OR checkboxes + why-text
-        if row.preset == "3x3":
-            # labels_cfg_3x3, chip_pad, chip_col_w, chip_h, full_w set in Phase 1 above
-            entry_map_3x3 = {e.get("cat", ""): e for e in row.entries}
-            y_col = y_inner
-            for key in ("Why1", "Why2", "Why3", "Why4"):
-                is_ans_shallow = key in row.shallow_cats
-                is_ans_vague = key in row.vague_cats
-                has_chip = is_ans_shallow or is_ans_vague
-                entry = entry_map_3x3.get(key, {})
-                is_ignored = ChessLogStorageService.is_entry_ignore_honoured(entry) if has_chip else False
-                prompt = _3X3_PROMPTS.get(key, key)
+        # Body content: 3x3 prompts and answers
+        # labels_cfg_3x3, chip_pad, chip_col_w, chip_h, full_w set in Phase 1 above
+        entry_map_3x3 = {e.get("cat", ""): e for e in row.entries}
+        y_col = y_inner
+        for key in ("Why1", "Why2", "Why3", "Why4"):
+            is_ans_shallow = key in row.shallow_cats
+            is_ans_vague = key in row.vague_cats
+            has_chip = is_ans_shallow or is_ans_vague
+            entry = entry_map_3x3.get(key, {})
+            is_ignored = ChessLogStorageService.is_entry_ignore_honoured(entry) if has_chip else False
+            prompt = _3X3_PROMPTS.get(key, key)
 
-                # Question + answer use same (possibly narrowed) width.
-                q_w = (full_w - chip_col_w - 4.0) if has_chip else full_w
-                y_col_block_start = y_col
+            # Question + answer use same (possibly narrowed) width.
+            q_w = (full_w - chip_col_w - 4.0) if has_chip else full_w
+            y_col_block_start = y_col
 
-                # Question line.
-                painter.setFont(self._font_body_bold)
-                painter.setPen(self._muted)
-                br = painter.boundingRect(QRectF(col2_x, 0, q_w, 1000), flags, prompt)
-                prompt_h = float(br.height())
-                painter.drawText(
-                    QRectF(col2_x, y_col, q_w, prompt_h + 2), flags, prompt
-                )
-                y_col += prompt_h
+            # Question line.
+            painter.setFont(self._font_body_bold)
+            painter.setPen(self._muted)
+            br = painter.boundingRect(QRectF(col2_x, 0, q_w, 1000), flags, prompt)
+            prompt_h = float(br.height())
+            painter.drawText(
+                QRectF(col2_x, y_col, q_w, prompt_h + 2), flags, prompt
+            )
+            y_col += prompt_h
 
-                # Answer row.
-                answer = why_map_3x3.get(key, "").strip()
-                ans_h = 0.0
-                if answer:
-                    painter.setFont(self._font_body)
-                    painter.setPen(self._text)
-                    br2 = painter.boundingRect(QRectF(col2_x, 0, q_w, 1000), flags, answer)
-                    ans_h = float(br2.height())
-                    painter.drawText(
-                        QRectF(col2_x, y_col, q_w, ans_h + 2), flags, answer
-                    )
-
-                if has_chip:
-                    if is_ans_shallow:
-                        kind_key, def_bg, def_tc, def_txt = "shallow", [185, 70, 70], [255, 255, 255], "Shallow"
-                    else:
-                        kind_key, def_bg, def_tc, def_txt = "vague_lesson", [195, 145, 55], [255, 255, 255], "Vague"
-                    cfg = labels_cfg_3x3.get(kind_key, {})
-                    bg = cfg.get("background_color", def_bg)
-                    tc = cfg.get("text_color", def_tc)
-                    txt = cfg.get("text", def_txt)
-                    cw = float(fm_bold.horizontalAdvance(txt)) + chip_pad * 2 + 4.0
-                    chip_x = col2_x + full_w - chip_col_w
-                    chip_y = y_col_block_start  # top-aligned with question
-                    painter.save()
-                    if is_ignored:
-                        painter.setOpacity(0.4)
-                    painter.setBrush(QColor(bg[0], bg[1], bg[2]))
-                    painter.setPen(Qt.PenStyle.NoPen)
-                    painter.drawRoundedRect(QRectF(chip_x, chip_y, cw, chip_h), 2, 2)
-                    painter.setFont(self._font_body_bold)
-                    painter.setPen(QColor(tc[0], tc[1], tc[2]))
-                    painter.drawText(
-                        QRectF(chip_x, chip_y, cw, chip_h),
-                        int(Qt.AlignmentFlag.AlignCenter),
-                        txt,
-                    )
-                    painter.restore()
-                    if row.show_ignore:
-                        ignore_str = f"Ignore: {'Yes' if is_ignored else 'No'}"
-                        painter.setFont(self._font_body)
-                        painter.setPen(self._muted)
-                        painter.drawText(
-                            QRectF(chip_x, chip_y + chip_h + 4.0, chip_col_w, body_line_h + 2),
-                            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
-                            ignore_str,
-                        )
-                    chip_col_h = chip_h + (4.0 + body_line_h if row.show_ignore else 0.0)
-                    y_col = y_col_block_start + max(prompt_h + ans_h, chip_col_h)
-                else:
-                    y_col += ans_h
-
-                # Blank line after Why1-Why3; none after Why4.
-                if key != "Why4":
-                    y_col += body_line_h
-        else:
-            selected = {e.get("cat", "") for e in row.entries}
-            y_col = y_inner
-            painter.setFont(self._font_body)
-            fm_cb = QFontMetrics(self._font_body)
-            box_size = round(fm_cb.ascent() * 0.72)
-            box_gap = 3.0
-            for cat in cats:
-                checked = cat in selected
-                box_y = y_col + (body_line_h - box_size) / 2.0
-                painter.save()
-                painter.setPen(QPen(self._text, 0.9))
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawRect(QRectF(col2_x, box_y, box_size, box_size))
-                if checked:
-                    path = QPainterPath()
-                    path.moveTo(col2_x + box_size * 0.18, box_y + box_size * 0.52)
-                    path.lineTo(col2_x + box_size * 0.42, box_y + box_size * 0.76)
-                    path.lineTo(col2_x + box_size * 0.82, box_y + box_size * 0.24)
-                    painter.setPen(QPen(self._text, 1.2))
-                    painter.drawPath(path)
-                painter.restore()
-                painter.setPen(self._text)
-                painter.drawText(
-                    QRectF(col2_x + box_size + box_gap, y_col, col2_w - box_size - box_gap, body_line_h + 2),
-                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
-                    cat,
-                )
-                y_col += body_line_h
-            if why:
+            # Answer row.
+            answer = why_map_3x3.get(key, "").strip()
+            ans_h = 0.0
+            if answer:
                 painter.setFont(self._font_body)
-                painter.setPen(self._muted)
+                painter.setPen(self._text)
+                br2 = painter.boundingRect(QRectF(col2_x, 0, q_w, 1000), flags, answer)
+                ans_h = float(br2.height())
                 painter.drawText(
-                    QRectF(col3_x, y_inner, col3_w, why_h + 4), flags, why
+                    QRectF(col2_x, y_col, q_w, ans_h + 2), flags, answer
                 )
 
+            if has_chip:
+                if is_ans_shallow:
+                    kind_key, def_bg, def_tc, def_txt = "shallow", [185, 70, 70], [255, 255, 255], "Shallow"
+                else:
+                    kind_key, def_bg, def_tc, def_txt = "vague_lesson", [195, 145, 55], [255, 255, 255], "Vague"
+                cfg = labels_cfg_3x3.get(kind_key, {})
+                bg = cfg.get("background_color", def_bg)
+                tc = cfg.get("text_color", def_tc)
+                txt = cfg.get("text", def_txt)
+                cw = float(fm_bold.horizontalAdvance(txt)) + chip_pad * 2 + 4.0
+                chip_x = col2_x + full_w - chip_col_w
+                chip_y = y_col_block_start  # top-aligned with question
+                painter.save()
+                if is_ignored:
+                    painter.setOpacity(0.4)
+                painter.setBrush(QColor(bg[0], bg[1], bg[2]))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.drawRoundedRect(QRectF(chip_x, chip_y, cw, chip_h), 2, 2)
+                painter.setFont(self._font_body_bold)
+                painter.setPen(QColor(tc[0], tc[1], tc[2]))
+                painter.drawText(
+                    QRectF(chip_x, chip_y, cw, chip_h),
+                    int(Qt.AlignmentFlag.AlignCenter),
+                    txt,
+                )
+                painter.restore()
+                if row.show_ignore:
+                    ignore_str = f"Ignore: {'Yes' if is_ignored else 'No'}"
+                    painter.setFont(self._font_body)
+                    painter.setPen(self._muted)
+                    painter.drawText(
+                        QRectF(chip_x, chip_y + chip_h + 4.0, chip_col_w, body_line_h + 2),
+                        int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
+                        ignore_str,
+                    )
+                chip_col_h = chip_h + (4.0 + body_line_h if row.show_ignore else 0.0)
+                y_col = y_col_block_start + max(prompt_h + ans_h, chip_col_h)
+            else:
+                y_col += ans_h
+
+            # Blank line after Why1-Why3; none after Why4.
+            if key != "Why4":
+                y_col += body_line_h
         return y + card_h + self._ROW_GAP
 
     def _draw_warning_triangle(
@@ -1100,7 +934,7 @@ class ChessLogPDFService(BasePDFReportService):
     ) -> float:
         """Draw a bordered pipe table and return the y after the last row.
 
-        Column widths: driven by ``chess_log_charts.pdf_report.table_col_widths_pct``
+        Column widths: driven by ``chess_log_tab.pdf_report.table_col_widths_pct``
         in config (default [20, 40, 40] for the canonical 3-column schema:
         Skill, Observed Issue, Strategic Impact). Falls back to equal split for
         other column counts.

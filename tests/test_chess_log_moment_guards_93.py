@@ -49,14 +49,14 @@ if _QT_OK:
 def _tags():
     from tests.test_chess_log_exports_91 import _entry
     return {
-        "0.0.0": [_entry("CLAMP", "C", "clamp shallow note", is_shallow=True)],
+        "0.0.0": [_entry("3x3", "Why1", "clamp shallow note", is_shallow=True)],
         "0": [
             _entry("3x3", "Why1", "why one"),
             _entry("3x3", "Why2", "why two generic", is_shallow=True),
             _entry("3x3", "Why4", "vague lesson", is_vague=True),
         ],
         # A path the PGN does not reach: must fall back without printing the key.
-        "0.0.0.0.0": [_entry("CLAMP", "L", "off the board", is_vague=True)],
+        "0.0.0.0.0": [_entry("3x3", "Why2", "off the board", is_vague=True)],
     }
 
 
@@ -106,13 +106,14 @@ class TestNoPathKeyInCopies(unittest.TestCase):
     def test_pdf_moment_labels_never_show_a_path_key(self):
         # The controller's getters drop orphan path_keys, so hand the view an
         # unlocatable moment directly (a PDF built from one must not print the key).
-        from app.controllers.chess_log_charts_controller import CheckLogMoment
+        from app.controllers.chess_log_tab_controller import CheckLogMoment
         from tests.test_chess_log_exports_91 import _Harness, _entry, _game
         game = _game(_tags())
         self.h = _Harness([game])
         view = self.h.view()
         orphan = CheckLogMoment(
-            game, "0.0.0.0.0.0.0", "CLAMP", [_entry("CLAMP", "L", "x", is_vague=True)], is_vague=True
+            game, "0.0.0.0.0.0.0", "3x3", [_entry("3x3", "Why4", "x", is_vague=True)],
+            vague_cats=frozenset({"Why4"}),
         )
         with patch.object(view, "_check_log_moments", return_value=[orphan]):
             labels = [r.move_label for g in view._build_check_log_tag_groups() for r in g["rows"]]
@@ -162,7 +163,7 @@ def _names(fn: ast.AST):
     return out
 
 
-_VIEW = "app/views/detail_chess_log_charts_view.py"
+_VIEW = "app/views/detail_chess_log_tab_view.py"
 _DIALOG = "app/views/dialogs/show_shallow_tags_dialog.py"
 # The routes that build moment text some other way (snapshots / per-row formatters).
 _OTHER_ROUTES = {
@@ -173,19 +174,19 @@ _OTHER_ROUTES = {
 
 class TestCallersUseTheRenderer(unittest.TestCase):
     CALLERS = (
-        (_VIEW, "DetailChessLogChartsView", "_copy_log_to_clipboard"),
-        (_VIEW, "DetailChessLogChartsView", "_render_check_log_moments"),
-        (_VIEW, "DetailChessLogChartsView", "_charts_log_html_for_copy"),
+        (_VIEW, "DetailChessLogTabView", "_copy_log_to_clipboard"),
+        (_VIEW, "DetailChessLogTabView", "_render_check_log_moments"),
+        (_VIEW, "DetailChessLogTabView", "_report_html_for_copy"),
         (_DIALOG, "ShowShallowTagsDialog", "_on_copy_to_clipboard"),
     )
 
     def test_chess_log_tab_copy_goes_through_the_renderer(self):
-        render = _function(_VIEW, "_render_check_log_moments", "DetailChessLogChartsView")
+        render = _function(_VIEW, "_render_check_log_moments", "DetailChessLogTabView")
         self.assertIn("ChessLogMomentRenderer", _names(render))
         self.assertIn("render", _names(render))
-        copy = _function(_VIEW, "_copy_log_to_clipboard", "DetailChessLogChartsView")
+        copy = _function(_VIEW, "_copy_log_to_clipboard", "DetailChessLogTabView")
         self.assertIn("_render_check_log_moments", _names(copy))
-        html_fn = _function(_VIEW, "_charts_log_html_for_copy", "DetailChessLogChartsView")
+        html_fn = _function(_VIEW, "_report_html_for_copy", "DetailChessLogTabView")
         self.assertIn("_render_check_log_moments", _names(html_fn))
 
     def test_show_shallow_vague_copy_goes_through_the_renderer(self):

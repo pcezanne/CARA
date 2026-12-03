@@ -6,7 +6,7 @@ Their length equals the ply count from the root — odd means White just moved,
 even (and > 0) means Black just moved.
 
 ``own_moves_paths`` is the one own-moves filter for every player-scoped
-Chess Log view (charts, Narrative Summary, report header counts, the report's
+Chess Log view (Narrative Summary, report header counts, the report's
 Check Logs section, and the Player list).  No view keeps its own copy.
 """
 

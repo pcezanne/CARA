@@ -1,9 +1,9 @@
-"""Controller for Chess Log Charts tab (§5.1 + §5.2).
+"""Controller for the Chess Log tab.
 
 Owns Data Source + Player selection state, three worker threads:
   - ChessLogPlayerDropdownWorker — populates player dropdown from selected games
-  - ChessLogAggregationWorker   — runs chess_log_stats_service.aggregate()
   - ChessLogNarrativeThread     — runs chess_log_narrative_service.generate_narrative()
+  - ChessLogShallowThread       — runs Check Logs
 
 Mirrors the selection/callback injection pattern from PlayerStatsController
 (set_get_selected_games_callback, notify_selection_changed) for consistent
@@ -18,21 +18,9 @@ from typing import Any, Callable, Dict, FrozenSet, List, Optional, Set, Tuple
 from PyQt6.QtCore import QMutex, QMutexLocker, QObject, QThread, QTimer, pyqtSignal
 
 from app.models.database_model import GameData
-from app.services.chess_log_charts_user import (
-    CHOICES_BINNING_MODE,
-    CHOICES_LINE_STYLE,
-    CHOICES_MAX_GAP_SEGMENT_DAYS,
-    CHOICES_SMOOTHING_STRENGTH,
-    CHOICES_TARGET_BINS,
-    CHOICES_X_AXIS_LAYOUT,
-    chart_cfg_with_chess_log_charts_overrides,
-    normalize_chess_log_charts_settings,
-)
 from app.services.ai_service import TokenUsage
 from app.services.chess_log_narrative_service import NarrativeResult, generate_narrative
 from app.services.chess_log_stats_service import (
-    ChessLogPresetSeries,
-    aggregate,
     compute_narrative_counts,
     get_all_players,
 )
@@ -49,13 +37,6 @@ _PROVIDER_DISPLAY: Dict[str, str] = {
     "anthropic": "Anthropic",
     "openai": "OpenAI",
     "custom": "Custom",
-}
-
-_3X3_SHORT_LABELS: Dict[str, str] = {
-    "Why1": "Why I played it",
-    "Why2": "What was wrong",
-    "Why3": "Why the better move is better",
-    "Why4": "Lesson",
 }
 
 
@@ -90,103 +71,12 @@ class ChessLogPlayerDropdownWorker(QThread):
                 self.players_ready.emit(players)
 
 
-class ChessLogAggregationWorker(QThread):
-    """Run chess_log_stats_service.aggregate() off the UI thread.
-
-    Rendering-only fields (progression_x_axis_mode, compress_gap_max_segment_days,
-    progression_line_style, progression_line_smooth_strength) are stamped onto every
-    ChessLogPresetSeries returned by aggregate() before the result is emitted, so the
-    widget can read them directly from the series without knowing controller state.
-    """
-
-    charts_updated = pyqtSignal(object)    # Dict[str, ChessLogPresetSeries]
-    charts_unavailable = pyqtSignal(str)   # reason string
-    charts_skipped = pyqtSignal(int)       # n undated CLAMP/CCT games skipped, emitted after charts_updated
-
-    def __init__(
-        self,
-        games: List[GameData],
-        player: str,
-        color_filter: str,
-        chart_cfg: Dict[str, Any],
-        progression_x_axis_mode: str = "uniform_bins",
-        compress_gap_max_segment_days: int = 28,
-        progression_line_style: str = "smooth",
-        progression_line_smooth_strength: float = 1.0,
-        snapshot: Optional[Dict[int, Dict[str, Any]]] = None,
-    ) -> None:
-        super().__init__()
-        self._games = games
-        self._player = player
-        self._color_filter = color_filter
-        self._chart_cfg = chart_cfg
-        self._progression_x_axis_mode = progression_x_axis_mode
-        self._compress_gap_max_segment_days = compress_gap_max_segment_days
-        self._progression_line_style = progression_line_style
-        self._progression_line_smooth_strength = progression_line_smooth_strength
-        self._snapshot = snapshot  # {id(game): paths_data} captured on the main thread
-        self._cancelled = False
-        self._mutex = QMutex()
-
-    def cancel(self) -> None:
-        with QMutexLocker(self._mutex):
-            self._cancelled = True
-
-    def run(self) -> None:
-        with QMutexLocker(self._mutex):
-            if self._cancelled:
-                return
-        try:
-            snap = self._snapshot
-            result = aggregate(
-                self._games,
-                player=self._player,
-                color_filter=self._color_filter,
-                chart_cfg=self._chart_cfg,
-                get_tags_for_game=lambda g: snap.get(id(g), {}),
-            )
-        except Exception as exc:
-            with QMutexLocker(self._mutex):
-                if not self._cancelled:
-                    self.charts_unavailable.emit(str(exc))
-            return
-        with QMutexLocker(self._mutex):
-            if self._cancelled:
-                return
-        if result.series:
-            # Stamp rendering fields onto each series before emit.
-            for series in result.series.values():
-                series.progression_x_axis_mode = self._progression_x_axis_mode
-                series.compress_gap_max_segment_days = self._compress_gap_max_segment_days
-                series.progression_line_style = self._progression_line_style
-                series.progression_line_smooth_strength = self._progression_line_smooth_strength
-            self.charts_updated.emit(result.series)
-            with QMutexLocker(self._mutex):
-                if self._cancelled:
-                    return
-            self.charts_skipped.emit(result.n_undated_clamp_cct)
-        else:
-            with QMutexLocker(self._mutex):
-                if self._cancelled:
-                    return
-            n = result.n_undated_clamp_cct
-            if n > 0:
-                self.charts_unavailable.emit(
-                    f"no_dated_clamp_cct:{n}:{1 if result.has_3x3 else 0}"
-                )
-            elif result.has_3x3:
-                self.charts_unavailable.emit("no_chartable_preset")
-            else:
-                self.charts_unavailable.emit("no_data")
-
-
 class ChessLogShallowThread(QThread):
-    """Classify why-notes as SHALLOW/DEEP (CLAMP/CCT) and INTENT/LESSON (3x3) off the UI thread.
+    """Classify 3x3 why-notes (INTENT/LESSON) off the UI thread.
 
-    Makes up to two API calls: one for legacy (CLAMP/CCT) notes, one for 3x3 notes.
-    Emits a single shallow_ready with combined results when both complete.  A run that
-    is cancelled, or ends in an unexpected error, after a call already returned answers
-    emits ``shallow_salvaged`` with what was classified (never together with
+    Emits a single shallow_ready with the results when the API call completes.  A run
+    that is cancelled, or ends in an unexpected error, after the call already returned
+    answers emits ``shallow_salvaged`` with what was classified (never together with
     shallow_ready), so those answers can still be recorded.
     """
 
@@ -204,7 +94,6 @@ class ChessLogShallowThread(QThread):
         base_url_override: Optional[str],
         config: Optional[Dict[str, Any]],
         timeout_seconds: int,
-        legacy_notes: List[Tuple[int, Any, str, str, str]],           # (idx, game, pk, preset, why) — CLAMP/CCT
         three_notes: List[Tuple[int, Any, str, str, str, str, str, str]],  # (idx, game, pk, preset, w1..w4)
         three_ignored_sets: Optional[List[FrozenSet[str]]] = None,    # parallel to three_notes: cats ignored per note
     ) -> None:
@@ -216,7 +105,6 @@ class ChessLogShallowThread(QThread):
         self._base_url_override = base_url_override
         self._config = config
         self._timeout_seconds = timeout_seconds
-        self._legacy_notes = legacy_notes
         self._three_notes = three_notes
         self._three_ignored_sets = three_ignored_sets
         self._cancelled = False
@@ -226,53 +114,25 @@ class ChessLogShallowThread(QThread):
         with QMutexLocker(self._mutex):
             self._cancelled = True
 
-    def _merge_results(self, legacy_result, three_result) -> Dict[str, Any]:
-        """Combine the (possibly missing) call results into one outcome.
+    def _merge_results(self, three_result) -> Dict[str, Any]:
+        """Turn the (possibly missing) call result into one outcome.
 
         A call that returned no result although it had notes (never made, because the
         run was cancelled first) counts as all-unparsed, like a failed call.
         """
-        from app.services.ai_service import TokenUsage
-
-        merged_shallow: set = set()
-        merged_vague: set = set()
-        merged_unparsed_legacy: tuple = ()
-        merged_unparsed_three: tuple = ()
-        merged_usage: Optional[Any] = None
-        merged_model_ids: set = set()
-
-        if legacy_result is not None and legacy_result.success:
-            # B11: only trust unparsed_indices on success; failure → all unparsed
-            merged_unparsed_legacy = legacy_result.unparsed_indices
-            merged_shallow.update(legacy_result.shallow_keys)
-            merged_model_ids.add(legacy_result.model)
-            if legacy_result.usage:
-                merged_usage = legacy_result.usage
-        else:
-            merged_unparsed_legacy = tuple(range(len(self._legacy_notes)))
+        shallow: frozenset = frozenset()
+        vague: frozenset = frozenset()
+        unparsed: tuple = tuple(range(len(self._three_notes)))
+        usage: Optional[Any] = None
+        model_id = self._model
 
         if three_result is not None and three_result.success:
             # B11: only trust unparsed_indices on success; failure → all unparsed
-            merged_unparsed_three = three_result.unparsed_indices
-            merged_shallow.update(three_result.shallow_keys)
-            merged_vague.update(three_result.vague_keys)
-            merged_model_ids.add(three_result.model)
-            if three_result.usage and merged_usage:
-                merged_usage = TokenUsage(
-                    input_tokens=(merged_usage.input_tokens or 0) + (three_result.usage.input_tokens or 0),
-                    output_tokens=(merged_usage.output_tokens or 0) + (three_result.usage.output_tokens or 0),
-                    reasoning_tokens=(
-                        (merged_usage.reasoning_tokens or 0) + (three_result.usage.reasoning_tokens or 0)
-                        if (merged_usage.reasoning_tokens is not None
-                            or three_result.usage.reasoning_tokens is not None)
-                        else None
-                    ),
-                    reported=merged_usage.reported and three_result.usage.reported,
-                )
-            elif three_result.usage:
-                merged_usage = three_result.usage
-        else:
-            merged_unparsed_three = tuple(range(len(self._three_notes)))
+            unparsed = three_result.unparsed_indices
+            shallow = frozenset(three_result.shallow_keys)
+            vague = frozenset(three_result.vague_keys)
+            model_id = three_result.model
+            usage = three_result.usage
 
         # Build lookup {(gn, pk): ignored_cats} for filtering verdicts of ignored answers.
         three_ignored_lookup: Dict[Tuple[int, str], FrozenSet[str]] = {}
@@ -281,53 +141,41 @@ class ChessLogShallowThread(QThread):
                 if i < len(self._three_ignored_sets):
                     three_ignored_lookup[(n[1], n[2])] = self._three_ignored_sets[i]
 
-        # Filter out verdicts for ignored 3x3 answers.
-        merged_shallow = {
-            k for k in merged_shallow
-            if not (k[2] == "3x3" and k[3] in three_ignored_lookup.get((k[0], k[1]), frozenset()))
-        }
-        merged_vague = {
-            k for k in merged_vague
-            if not (k[2] == "3x3" and k[3] in three_ignored_lookup.get((k[0], k[1]), frozenset()))
-        }
+        # Filter out verdicts for ignored answers.
+        shallow = frozenset(
+            k for k in shallow if k[3] not in three_ignored_lookup.get((k[0], k[1]), frozenset())
+        )
+        vague = frozenset(
+            k for k in vague if k[3] not in three_ignored_lookup.get((k[0], k[1]), frozenset())
+        )
 
         # Build classified_keys — notes that received a parsed verdict this run.
-        # Keys are 4-tuples (game, path_key, preset, cat)
-        # where game is the GameData object (identity-keyed):
-        #   CLAMP/CCT: cat="" (one entry per note)
-        #   3x3: cat in {"Why1","Why2","Why3","Why4"} (four keys per parsed note)
-        #   Ignored 3x3 cats are excluded: an ignored answer never appears in classified_keys.
-        legacy_unparsed_set = frozenset(merged_unparsed_legacy)
-        three_unparsed_set = frozenset(merged_unparsed_three)
+        # Keys are 4-tuples (game, path_key, preset, cat) where game is the GameData
+        # object (identity-keyed): four keys per parsed note, one per Why answer.
+        # Ignored cats are excluded: an ignored answer never appears in classified_keys.
+        unparsed_set = frozenset(unparsed)
         classified_keys = frozenset(
-            (n[1], n[2], n[3], "")
-            for i, n in enumerate(self._legacy_notes)
-            if i not in legacy_unparsed_set
-        ) | frozenset(
             (n[1], n[2], "3x3", cat)
             for i, n in enumerate(self._three_notes)
-            if i not in three_unparsed_set
+            if i not in unparsed_set
             for cat in ("Why1", "Why2", "Why3", "Why4")
             if cat not in three_ignored_lookup.get((n[1], n[2]), frozenset())
         )
 
-        if not merged_model_ids:
-            merged_model_ids.add(self._model)
-        model_id_str = ", ".join(sorted(merged_model_ids))
         provider_display = _PROVIDER_DISPLAY.get(self._provider.lower(), self._provider)
         return {
-            "shallow": frozenset(merged_shallow),
-            "vague": frozenset(merged_vague),
+            "shallow": shallow,
+            "vague": vague,
             "classified": classified_keys,
-            "usage": merged_usage,
-            "model_label": f"{provider_display} {model_id_str}",
-            "unparsed": len(merged_unparsed_legacy) + len(merged_unparsed_three),
+            "usage": usage,
+            "model_label": f"{provider_display} {model_id}",
+            "unparsed": len(unparsed),
         }
 
-    def _salvage(self, legacy_result, three_result) -> None:
+    def _salvage(self, three_result) -> None:
         """Hand back what a cut-short run already classified, so it can still be recorded."""
         try:
-            outcome = self._merge_results(legacy_result, three_result)
+            outcome = self._merge_results(three_result)
             if outcome["classified"]:
                 self.shallow_salvaged.emit(
                     outcome["shallow"], outcome["vague"], outcome["classified"],
@@ -336,29 +184,13 @@ class ChessLogShallowThread(QThread):
         except Exception:
             pass
 
-    def run(self) -> None:  # noqa: C901
-        legacy_result = None
+    def run(self) -> None:
         three_result = None
         try:
             with QMutexLocker(self._mutex):
                 if self._cancelled:
                     return
-            from app.services.chess_log_shallow_service import classify_notes, classify_notes_3x3
-
-            if self._legacy_notes:
-                legacy_result = classify_notes(
-                    notes=self._legacy_notes,
-                    provider=self._provider,
-                    model=self._model,
-                    api_key=self._api_key,
-                    base_url_override=self._base_url_override,
-                    config=self._config,
-                    timeout_seconds=self._timeout_seconds,
-                )
-                with QMutexLocker(self._mutex):
-                    if self._cancelled:
-                        self._salvage(legacy_result, None)
-                        return
+            from app.services.chess_log_shallow_service import classify_notes_3x3
 
             if self._three_notes:
                 three_result = classify_notes_3x3(
@@ -372,23 +204,15 @@ class ChessLogShallowThread(QThread):
                 )
                 with QMutexLocker(self._mutex):
                     if self._cancelled:
-                        self._salvage(legacy_result, three_result)
+                        self._salvage(three_result)
                         return
 
-            # Both failed (or both empty) → hard failure.
-            if legacy_result is not None and not legacy_result.success and three_result is None:
-                self.shallow_failed.emit(legacy_result.error or "Classification failed.")
-                return
-            if three_result is not None and not three_result.success and legacy_result is None:
+            # The call failed → hard failure.
+            if three_result is not None and not three_result.success:
                 self.shallow_failed.emit(three_result.error or "3x3 classification failed.")
                 return
-            if (legacy_result is not None and not legacy_result.success
-                    and three_result is not None and not three_result.success):
-                err = legacy_result.error or three_result.error or "Classification failed."
-                self.shallow_failed.emit(err)
-                return
 
-            outcome = self._merge_results(legacy_result, three_result)
+            outcome = self._merge_results(three_result)
             merged_shallow, merged_vague = outcome["shallow"], outcome["vague"]
 
             msgs = (self._config or {}).get("ui", {}).get("dialogs", {}).get(
@@ -398,7 +222,7 @@ class ChessLogShallowThread(QThread):
 
             total_unparsed = outcome["unparsed"]
             total_flagged = len(merged_shallow) + len(merged_vague)
-            total_input = len(self._legacy_notes) + len(self._three_notes)
+            total_input = len(self._three_notes)
 
             # An error only when no note at all could be read; a run that read some notes
             # and flagged none is a partial run (notice + shallow_ready), so its checks are recorded.
@@ -433,7 +257,7 @@ class ChessLogShallowThread(QThread):
                 outcome["model_label"],
             )
         except Exception as exc:
-            self._salvage(legacy_result, three_result)
+            self._salvage(three_result)
             self.shallow_failed.emit(f"Unexpected error: {exc}")
 
 
@@ -508,7 +332,7 @@ class ChessLogNarrativeThread(QThread):
             self.narrative_failed.emit(f"Unexpected error: {exc}")
 
 
-# Default max output tokens for the Narrative Summary (the Tokens spin box in the Charts tab).
+# Default max output tokens for the Narrative Summary (the Tokens spin box in the Chess Log tab).
 DEFAULT_NARRATIVE_TOKEN_LIMIT = 12000
 CHESS_LOG_AI_TIMEOUT_KEY = "ai_timeout_seconds"  # under user_settings.chess_log
 
@@ -530,19 +354,13 @@ class CheckLogMoment:
     path_key: str
     preset: str
     entries: List[Dict[str, Any]]
-    is_shallow: bool = False
-    is_vague: bool = False
     shallow_cats: FrozenSet[str] = frozenset()
     vague_cats: FrozenSet[str] = frozenset()
 
 
-class ChessLogChartsController(QObject):
-    """Controller for the Chess Log Charts detail tab."""
+class ChessLogTabController(QObject):
+    """Controller for the Chess Log detail tab."""
 
-    charts_updated = pyqtSignal(object)    # Dict[str, ChessLogPresetSeries]
-    charts_unavailable = pyqtSignal(str)   # reason ("no_source", "no_player", "no_data", ...)
-    charts_skipped = pyqtSignal(int)       # n undated CLAMP/CCT games skipped; always emitted after charts_updated
-    charts_loading = pyqtSignal()          # aggregation worker about to start; view should clear stale chart
     players_ready = pyqtSignal(list)       # List[Tuple[str, int]]
     player_selection_cleared = pyqtSignal()  # view should reset player combo to unselected
     narrative_ready = pyqtSignal(str, list, object)  # narrative_text, shallow_flags, Optional[TokenUsage]
@@ -574,18 +392,9 @@ class ChessLogChartsController(QObject):
         self._player_explicit_selected: bool = False
         self._get_selected_games_callback: Optional[Callable[[bool], List[GameData]]] = None
 
-        _charts_defaults = normalize_chess_log_charts_settings({})
-        self._target_progression_bins: int = _charts_defaults["target_progression_bins"]
-        self._ordinal_fallback_mode: str = _charts_defaults["ordinal_fallback_mode"]
-        self._progression_x_axis_mode: str = _charts_defaults["progression_x_axis_mode"]
-        self._compress_gap_max_segment_days: int = _charts_defaults["compress_gap_max_segment_days"]
-        self._progression_line_style: str = _charts_defaults["progression_line_style"]
-        self._progression_line_smooth_strength: float = _charts_defaults["progression_line_smooth_strength"]
-
         self._dropdown_worker: Optional[ChessLogPlayerDropdownWorker] = None
         # Last Player-dropdown list the worker produced; a rebuilt view repopulates from it.
         self._last_players: List[Tuple[str, int]] = []
-        self._agg_worker: Optional[ChessLogAggregationWorker] = None
         self._narrative_thread: Optional[ChessLogNarrativeThread] = None
         self._shallow_thread: Optional[ChessLogShallowThread] = None
 
@@ -602,7 +411,7 @@ class ChessLogChartsController(QObject):
         self._cached_narrative: str = ""
         self._cached_narrative_flags: list = []
         self._cached_narrative_usage: Optional[Any] = None
-        self._cached_narrative_counts: Optional[Tuple[int, int, int, int, bool]] = None
+        self._cached_narrative_counts: Optional[Tuple[int, int, int, int]] = None
         self._cached_narrative_generated_at: str = ""
         self._cached_narrative_model_label: str = ""
         self._cached_shallow_keys: FrozenSet = frozenset()
@@ -616,7 +425,7 @@ class ChessLogChartsController(QObject):
         self._selection_debounce.timeout.connect(self._on_selection_debounced)
         self._selection_debounce_ms = 100
         # Coalesces the burst of chess_log_changed / game-set signals (one per
-        # game on a multi-game save) into a single dropdown + charts refresh.
+        # game on a multi-game save) into a single dropdown + game-set refresh.
         self._data_changed_debounce = QTimer(self)
         self._data_changed_debounce.setSingleShot(True)
         self._data_changed_debounce.timeout.connect(self._on_data_changed_debounced)
@@ -634,16 +443,9 @@ class ChessLogChartsController(QObject):
         self._narrative_request_games: Optional[List[GameData]] = None
         self._narrative_request_snapshot: Optional[Dict[int, Dict[str, Any]]] = None
         self._shallow_launch_gen: int = 0
-        # Last resolved game-set identity key; compared in _schedule_charts_refresh to
+        # Last resolved game-set identity key; compared in _check_game_set_changed to
         # detect mid-session changes (e.g. selected-game source 3/4 picks different rows).
         self._last_game_set_key: Optional[frozenset] = None
-
-        # Latest chart outcome as (kind, value) pairs; a rebuilt view replays it.
-        self._last_chart_events: List[Tuple[str, Any]] = []
-        self.charts_loading.connect(lambda: self._last_chart_events.clear())
-        self.charts_updated.connect(lambda data: self._last_chart_events.__setitem__(slice(None), [("updated", data)]))
-        self.charts_unavailable.connect(lambda why: self._last_chart_events.__setitem__(slice(None), [("unavailable", why)]))
-        self.charts_skipped.connect(lambda n: self._last_chart_events.append(("skipped", n)))
 
         self._connect_to_database_panel_model()
 
@@ -660,7 +462,7 @@ class ChessLogChartsController(QObject):
         """Inject ChessLogController for Chess Log dialogs.
 
         Subscribes to its chess_log_changed signal: any Chess Log change (pending
-        edits included) schedules one debounced dropdown + charts refresh.
+        edits included) schedules one debounced dropdown + game-set refresh.
         """
         old = self._chess_log_controller
         if old is not None:
@@ -693,7 +495,7 @@ class ChessLogChartsController(QObject):
         """
         if self._chess_log_controller is None:
             raise RuntimeError(
-                "ChessLogChartsController has no ChessLogController; "
+                "ChessLogTabController has no ChessLogController; "
                 "call set_chess_log_controller() first"
             )
         return self._chess_log_controller.get_tags_for_game(game)
@@ -717,34 +519,12 @@ class ChessLogChartsController(QObject):
             self.ai_model_changed.emit()
 
     def set_user_settings(self, user_settings: Dict[str, Any]) -> None:
-        """Apply Chess Log chart preferences from *user_settings* and re-check the AI provider.
+        """Re-check the AI provider after settings load.
 
         AI settings themselves are never cached here; they are read live from
         UserSettingsService.
         """
         self.on_ai_settings_changed()
-
-        old = (
-            self._target_progression_bins, self._ordinal_fallback_mode, self._progression_x_axis_mode,
-            self._compress_gap_max_segment_days, self._progression_line_style, self._progression_line_smooth_strength,
-        )
-        charts = normalize_chess_log_charts_settings(
-            user_settings.get("chess_log", {}).get("charts", {})
-        )
-        self._target_progression_bins = charts["target_progression_bins"]
-        self._ordinal_fallback_mode = charts["ordinal_fallback_mode"]
-        self._progression_x_axis_mode = charts["progression_x_axis_mode"]
-        self._compress_gap_max_segment_days = charts["compress_gap_max_segment_days"]
-        self._progression_line_style = charts["progression_line_style"]
-        self._progression_line_smooth_strength = charts["progression_line_smooth_strength"]
-
-        new = (
-            self._target_progression_bins, self._ordinal_fallback_mode, self._progression_x_axis_mode,
-            self._compress_gap_max_segment_days, self._progression_line_style, self._progression_line_smooth_strength,
-        )
-        if old != new:
-            self._selection_debounce.stop()
-            self._selection_debounce.start(self._selection_debounce_ms)
 
     def is_ai_configured(self) -> bool:
         return resolve_default_provider(self._live_settings()) is not None
@@ -754,12 +534,12 @@ class ChessLogChartsController(QObject):
         return self._cached_narrative, self._cached_narrative_flags, self._cached_narrative_usage
 
     def get_last_narrative_metadata(self) -> tuple:
-        """Return (generated_at, model_label, n_games, g_games, m_moments, s_flagged, has_3x3)."""
-        n, g, m, s, has_3x3 = self._cached_narrative_counts or (0, 0, 0, 0, False)
+        """Return (generated_at, model_label, n_games, g_games, m_moments, s_flagged)."""
+        n, g, m, s = self._cached_narrative_counts or (0, 0, 0, 0)
         return (
             self._cached_narrative_generated_at,
             self._cached_narrative_model_label,
-            n, g, m, s, has_3x3,
+            n, g, m, s,
         )
 
     def get_last_shallow_result(self) -> tuple:
@@ -773,10 +553,6 @@ class ChessLogChartsController(QObject):
     def get_source_selection(self) -> int:
         """Return the Data Source index (0=None … 4=SelectedAll)."""
         return self._source_selection
-
-    def get_last_chart_events(self) -> List[Tuple[str, Any]]:
-        """Return the latest chart outcome: ("updated", series) / ("unavailable", reason), then ("skipped", n)."""
-        return list(self._last_chart_events)
 
     def get_last_players(self) -> List[Tuple[str, int]]:
         """Return the latest Player-dropdown list as (name, logged count) pairs."""
@@ -799,7 +575,7 @@ class ChessLogChartsController(QObject):
         return f"{label}: {', '.join(files)}" if files else label
 
     def get_check_log_moments(self) -> List["CheckLogMoment"]:
-        """Return the saved Check Logs flags for the charted games and selected player.
+        """Return the saved Check Logs flags for the games in scope and selected player.
 
         Exports (text, HTML, PDF) all list these.  Only saved is_shallow/is_vague
         flags count, never a classifier verdict that was cancelled or edited since,
@@ -830,21 +606,14 @@ class ChessLogChartsController(QObject):
                 for preset, preset_entries in by_preset.items():
                     if not any(ChessLogStorageService.entry_has_flag(e) for e in preset_entries):
                         continue
-                    if preset == "3x3":
-                        shallow_cats = frozenset(
-                            c for c in ("Why1", "Why2", "Why3") if (game, path_key, preset, c) in shallow_keys
-                        )
-                        vague_cats = frozenset(
-                            c for c in ("Why4",) if (game, path_key, preset, c) in vague_keys
-                        )
-                        is_shallow = is_vague = False
-                    else:
-                        shallow_cats = vague_cats = frozenset()
-                        is_shallow = (game, path_key, preset, "") in shallow_keys
-                        is_vague = (game, path_key, preset, "") in vague_keys
+                    shallow_cats = frozenset(
+                        c for c in ("Why1", "Why2", "Why3") if (game, path_key, preset, c) in shallow_keys
+                    )
+                    vague_cats = frozenset(
+                        c for c in ("Why4",) if (game, path_key, preset, c) in vague_keys
+                    )
                     moments.append(CheckLogMoment(
                         game=game, path_key=path_key, preset=preset, entries=preset_entries,
-                        is_shallow=is_shallow, is_vague=is_vague,
                         shallow_cats=shallow_cats, vague_cats=vague_cats,
                     ))
         return moments
@@ -899,10 +668,10 @@ class ChessLogChartsController(QObject):
     def _default_ai_timeout_seconds(self) -> int:
         """Default Chess Log AI timeout from config.json."""
         cfg = self._config
-        if not cfg.get("ui", {}).get("panels", {}).get("detail", {}).get("chess_log_charts", {}).get("ai", {}):
+        if not cfg.get("ui", {}).get("panels", {}).get("detail", {}).get("chess_log_tab", {}).get("ai", {}):
             from app.config.config_loader import ConfigLoader
             cfg = ConfigLoader().load()
-        return int(cfg["ui"]["panels"]["detail"]["chess_log_charts"]["ai"]["default_timeout_seconds"])
+        return int(cfg["ui"]["panels"]["detail"]["chess_log_tab"]["ai"]["default_timeout_seconds"])
 
     def get_narrative_token_limit(self) -> int:
         return self._narrative_token_limit
@@ -927,70 +696,6 @@ class ChessLogChartsController(QObject):
         provider_tuple = resolve_default_provider(self._live_settings())
         return provider_tuple[1] if provider_tuple else None
 
-    # --- getters ---
-
-    def get_target_progression_bins(self) -> int:
-        return self._target_progression_bins
-
-    def get_ordinal_fallback_mode(self) -> str:
-        return self._ordinal_fallback_mode
-
-    def get_progression_x_axis_mode(self) -> str:
-        return self._progression_x_axis_mode
-
-    def get_compress_gap_max_segment_days(self) -> int:
-        return self._compress_gap_max_segment_days
-
-    def get_progression_line_style(self) -> str:
-        return self._progression_line_style
-
-    def get_progression_line_smooth_strength(self) -> float:
-        return self._progression_line_smooth_strength
-
-    # --- setters (menu-driven) ---
-
-    def set_target_progression_bins(self, n: int) -> None:
-        if n not in CHOICES_TARGET_BINS:
-            return
-        self._target_progression_bins = n
-        self._persist_chart_settings()
-        self._kick_debounce()
-
-    def set_ordinal_fallback_mode(self, mode: str) -> None:
-        if mode not in CHOICES_BINNING_MODE:
-            return
-        self._ordinal_fallback_mode = mode
-        self._persist_chart_settings()
-        self._kick_debounce()
-
-    def set_progression_x_axis_mode(self, layout: str) -> None:
-        if layout not in CHOICES_X_AXIS_LAYOUT:
-            return
-        self._progression_x_axis_mode = layout
-        self._persist_chart_settings()
-        self._kick_debounce()
-
-    def set_compress_gap_max_segment_days(self, days: int) -> None:
-        if days not in CHOICES_MAX_GAP_SEGMENT_DAYS:
-            return
-        self._compress_gap_max_segment_days = days
-        self._persist_chart_settings()
-        self._kick_debounce()
-
-    def set_progression_line_style(self, style: str) -> None:
-        if style not in CHOICES_LINE_STYLE:
-            return
-        self._progression_line_style = style
-        self._persist_chart_settings()
-        self._kick_debounce()
-
-    def set_progression_line_smooth_strength(self, strength: float) -> None:
-        if strength not in CHOICES_SMOOTHING_STRENGTH:
-            return
-        self._progression_line_smooth_strength = strength
-        self._persist_chart_settings()
-        self._kick_debounce()
-
     def set_source_selection(self, source: int) -> None:
         """Set the Data Source (0=None, 1=Active, 2=All, 3=SelectedActive, 4=SelectedAll)."""
         self._source_selection = source
@@ -998,14 +703,8 @@ class ChessLogChartsController(QObject):
         self._last_players = []
         self._clear_result_cache()
         if source == 0:
-            self._cancel_agg_worker()
-            self.charts_unavailable.emit("no_source")
             return
-        # Refresh the player dropdown but hold off on aggregation until the
-        # user explicitly picks a player.
-        games = self._resolve_games()
-        self._start_dropdown_worker(games)
-        self.charts_unavailable.emit("no_player")
+        self._start_dropdown_worker(self._resolve_games())
 
     def set_player_selection(self, player: str) -> None:
         self._current_player = player or ""
@@ -1086,9 +785,9 @@ class ChessLogChartsController(QObject):
 
         games = self._resolve_games()
         from app.services.chess_log_shallow_service import build_notes
-        legacy_notes, three_notes, three_ignored_sets = build_notes(games, self.get_tags_for_game)
+        three_notes, three_ignored_sets = build_notes(games, self.get_tags_for_game)
 
-        if not legacy_notes and not three_notes:
+        if not three_notes:
             self._finish_shallow_run(set(), set(), frozenset(), None)
             return
 
@@ -1101,7 +800,6 @@ class ChessLogChartsController(QObject):
             base_url_override=base_url,
             config=self._config,
             timeout_seconds=self.get_narrative_timeout_seconds(),
-            legacy_notes=legacy_notes,
             three_notes=three_notes,
             three_ignored_sets=three_ignored_sets,
         )
@@ -1264,16 +962,15 @@ class ChessLogChartsController(QObject):
         self._data_changed_debounce.start(self._data_changed_debounce_ms)
 
     def _on_data_changed_debounced(self) -> None:
-        """Re-aggregate from fresh moments after a Chess Log or game-set change.
+        """Refresh after a Chess Log or game-set change.
 
-        With a player selected the dropdown and charts both refresh (the snapshot
-        is taken now, so the charts see the current moments); otherwise only the
-        dropdown counts need updating.
+        With a player selected the dropdown refreshes and the game set is
+        re-checked; otherwise only the dropdown counts need updating.
         """
         if self._source_selection == 0:
             return
         if self._player_explicit_selected:
-            self._refresh_dropdown_and_charts()
+            self._refresh_players_and_game_set()
         else:
             self._start_dropdown_worker(self._resolve_games())
 
@@ -1300,18 +997,17 @@ class ChessLogChartsController(QObject):
         if self._source_selection == 0:
             return
         if not self._player_explicit_selected:
-            self.charts_unavailable.emit("no_player")
             return
         if self._source_selection in (3, 4):
-            self._refresh_dropdown_and_charts()
+            self._refresh_players_and_game_set()
         else:
-            self._schedule_charts_refresh()
+            self._check_game_set_changed()
 
-    def _refresh_dropdown_and_charts(self) -> None:
+    def _refresh_players_and_game_set(self) -> None:
         games = self._resolve_games()
         snapshot = self._snapshot_tags(games)
         self._start_dropdown_worker(games, snapshot=snapshot)
-        self._schedule_charts_refresh(games=games, snapshot=snapshot)
+        self._check_game_set_changed(games=games)
 
     def _snapshot_tags(self, games: List[GameData]) -> Dict[int, Dict[str, Any]]:
         """Capture a main-thread snapshot of tags for all games.
@@ -1321,43 +1017,20 @@ class ChessLogChartsController(QObject):
         """
         return {id(g): self.get_tags_for_game(g) for g in games}
 
-    def _schedule_charts_refresh(
-        self,
-        games: Optional[List[GameData]] = None,
-        snapshot: Optional[Dict[int, Dict[str, Any]]] = None,
-    ) -> None:
+    def _check_game_set_changed(self, games: Optional[List[GameData]] = None) -> None:
+        """Drop the stored results when the game set differs from the last one seen (#77).
+
+        The set changes mid-session when, for example, the selected-game sources (3/4)
+        pick different rows.
+        """
         if self._source_selection == 0:
             return
-        self.charts_loading.emit()
         if games is None:
             games = self._resolve_games()
-        if snapshot is None:
-            snapshot = self._snapshot_tags(games)
         new_key = frozenset(id(g) for g in games)
         if self._last_game_set_key is not None and new_key != self._last_game_set_key:
             self._clear_result_cache()
         self._last_game_set_key = new_key
-        self._cancel_agg_worker()
-        chart_cfg = chart_cfg_with_chess_log_charts_overrides(
-            self._config, self._target_progression_bins, self._ordinal_fallback_mode
-        )
-        worker = ChessLogAggregationWorker(
-            games=games,
-            player=self._current_player,
-            color_filter=self._color_filter,
-            chart_cfg=chart_cfg,
-            progression_x_axis_mode=self._progression_x_axis_mode,
-            compress_gap_max_segment_days=self._compress_gap_max_segment_days,
-            progression_line_style=self._progression_line_style,
-            progression_line_smooth_strength=self._progression_line_smooth_strength,
-            snapshot=snapshot,
-        )
-        worker.charts_updated.connect(lambda r, w=worker: self._forward_if_current(w, self.charts_updated, r))
-        worker.charts_unavailable.connect(lambda r, w=worker: self._forward_if_current(w, self.charts_unavailable, r))
-        worker.charts_skipped.connect(lambda n, w=worker: self._forward_if_current(w, self.charts_skipped, n))
-        worker.finished.connect(self._on_agg_worker_finished)
-        self._agg_worker = worker
-        worker.start()
 
     def _start_dropdown_worker(
         self,
@@ -1422,34 +1095,6 @@ class ChessLogChartsController(QObject):
             return [db.display_name for db in panel.get_all_database_models()]
         return []
 
-    def _persist_chart_settings(self) -> None:
-        try:
-            UserSettingsService.get_instance().update_chess_log_settings({
-                "charts": {
-                    "target_progression_bins": self._target_progression_bins,
-                    "ordinal_fallback_mode": self._ordinal_fallback_mode,
-                    "progression_x_axis_mode": self._progression_x_axis_mode,
-                    "compress_gap_max_segment_days": self._compress_gap_max_segment_days,
-                    "progression_line_style": self._progression_line_style,
-                    "progression_line_smooth_strength": self._progression_line_smooth_strength,
-                }
-            })
-        except Exception:
-            pass
-
-    def _cancel_agg_worker(self) -> None:
-        if self._agg_worker:
-            try:
-                if self._agg_worker.isRunning():
-                    self._agg_worker.cancel()
-                    self._agg_worker.finished.disconnect()
-                    self._agg_worker = None
-                    return
-                self._agg_worker.finished.disconnect()
-            except RuntimeError:
-                pass
-            self._agg_worker = None
-
     def _cancel_dropdown_worker(self) -> None:
         if self._dropdown_worker:
             try:
@@ -1475,24 +1120,6 @@ class ChessLogChartsController(QObject):
             except RuntimeError:
                 pass
             self._narrative_thread = None
-
-    def _forward_if_current(self, worker, signal, value) -> None:
-        """Re-emit a worker result only while *worker* is still the current one.
-
-        A cancelled or superseded worker can still have a result queued (e.g. the
-        player dropdown refresh cleared the selection while the charts were being
-        aggregated); forwarding it would draw a chart for a player no longer selected.
-        """
-        if worker is self._agg_worker:
-            signal.emit(value)
-
-    def _on_agg_worker_finished(self) -> None:
-        try:
-            if self._agg_worker:
-                self._agg_worker.finished.disconnect()
-        except RuntimeError:
-            pass
-        self._agg_worker = None
 
     def _on_dropdown_worker_finished(self) -> None:
         try:
@@ -1533,10 +1160,8 @@ class ChessLogChartsController(QObject):
 
     def clear_player_selection(self) -> None:
         """Drop the selected player and everything derived from it; the view resets to match."""
-        self._cancel_agg_worker()
         self._cancel_shallow_thread()
         self._current_player = ""
         self._player_explicit_selected = False
         self._clear_result_cache()
         self.player_selection_cleared.emit()
-        self.charts_unavailable.emit("no_player")

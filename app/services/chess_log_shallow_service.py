@@ -1,4 +1,4 @@
-"""Shallow-note classifier service for Chess Log Charts.
+"""Shallow-note classifier service for Chess Log (Check Logs).
 
 Wraps the AIService call and reply-parse logic that was previously inlined in
 ChessLogShallowThread.run().  Pure function — no Qt dependencies.
@@ -21,12 +21,11 @@ All key sets use a uniform 4-tuple ``(game, path_key, preset, cat)``
 where ``game`` is the ``GameData`` object (identity-keyed, no custom
 ``__hash__``/``__eq__``):
 
-- CLAMP/CCT: ``cat=""`` (empty string) — one entry per distinct note per moment.
-- 3x3: ``cat`` is one of ``"Why1"``, ``"Why2"``, ``"Why3"``, ``"Why4"`` —
-  each answer is judged independently.
+``cat`` is one of ``"Why1"``, ``"Why2"``, ``"Why3"``, ``"Why4"`` — each answer is
+judged independently.
 
-3x3 classifier
---------------
+Classifier
+----------
 ``classify_notes_3x3`` classifies all four Why answers independently.
 
   WHY1/WHY2/WHY3 → SPECIFIC, GENERIC, or BLANK
@@ -57,12 +56,12 @@ from app.utils.chess_log_prompts import THREE_BY_THREE_PROMPTS
 
 @dataclass(frozen=True)
 class ShallowResult:
-    """Result of classify_notes() or classify_notes_3x3()."""
+    """Result of classify_notes_3x3()."""
 
     success: bool
     # (game, path_key, preset, cat) 4-tuples judged SHALLOW.
     # game is a GameData object (identity-keyed).
-    # CLAMP/CCT: cat="" (empty).  3x3: cat in {"Why1","Why2","Why3"}.
+    # cat in {"Why1","Why2","Why3"}.
     shallow_keys: FrozenSet[Tuple[Any, str, str, str]]
     error: Optional[str]
     usage: Optional[TokenUsage]
@@ -71,52 +70,7 @@ class ShallowResult:
     # These notes are left unchanged (not marked shallow).
     unparsed_indices: Tuple[int, ...]
     # (game, path_key, "3x3", "Why4") 4-tuples with a vague lesson.
-    # Always empty for CLAMP/CCT notes.
     vague_keys: FrozenSet[Tuple[Any, str, str, str]] = field(default_factory=frozenset)
-
-
-# ---------------------------------------------------------------------------
-# CLAMP/CCT verdict parsing
-# ---------------------------------------------------------------------------
-
-# Matches a verdict line anchored to the start of the line (MULTILINE).
-# Leading decoration: whitespace, markdown bullets/pipes/angles/brackets.
-# Separators: the classic set plus `|` for markdown-table replies.
-# Trailing content must be whitespace/decoration/end-of-line — anything else
-# (e.g. "0: DEEP because of …") rejects the line so the parser never guesses.
-_LINE_RE = re.compile(
-    r'^[\s|*>_\-\[]*'      # leading markdown/bullet/bracket decoration
-    r'(\d+)\s*'             # the index
-    r'[-\]:.)|]\s*'         # separator — adds `|` for markdown-table shape
-    r'[*_`]*\s*'            # optional bold/italic/code decoration
-    r'(SHALLOW|DEEP)'       # the verdict — gated so prose can't sneak in
-    r'\s*[*_`|.,!;]*\s*$',  # trailing decoration (incl. punct) + end-of-line
-    re.IGNORECASE | re.MULTILINE,
-)
-
-
-def _parse_verdicts(reply_text: str, note_count: int) -> dict:
-    """Return {idx: verdict_upper} from the model reply.
-
-    Preprocessing step: insert a newline between SHALLOW/DEEP and a following
-    digit so that adjacent text blocks joined without a separator
-    (e.g. "0: SHALLOW1: DEEP") are split before the line regex runs.
-
-    Last occurrence wins for any duplicate index (model may reconsider).
-    """
-    text = re.sub(r'\b(SHALLOW|DEEP)(\d)', r'\1\n\2', reply_text, flags=re.IGNORECASE)
-    parsed: dict = {}
-    for m in _LINE_RE.finditer(text):
-        try:
-            idx = int(m.group(1))
-        except ValueError:
-            continue
-        verdict = m.group(2).upper()
-        if verdict not in ("SHALLOW", "DEEP"):
-            continue
-        if 0 <= idx < note_count:
-            parsed[idx] = verdict
-    return parsed
 
 
 # ---------------------------------------------------------------------------
@@ -124,8 +78,7 @@ def _parse_verdicts(reply_text: str, note_count: int) -> dict:
 # ---------------------------------------------------------------------------
 
 # Line-start anchor for 3x3: optional leading decoration, index, separator.
-# Same structural rule as the CLAMP _LINE_RE prefix — a verdict line must
-# open with a digit (index) followed by a separator character.  This blocks
+# A verdict line must open with a digit (index) followed by a separator character.  This blocks
 # prose lines whose only "index" is a move number mid-sentence.
 _LINE_PREFIX_3X3 = re.compile(
     r'^[\s|*>_\-\[]*'   # leading decoration
@@ -203,32 +156,13 @@ def _parse_3x3_verdicts(reply_text: str, note_count: int) -> dict:
 def _classifier_token_limit(note_count: int, per_note: int = 60) -> int:
     """Conservative output-token budget for the classifier.
 
-    CLAMP/CCT (two-verdict format): ~31 tokens/note observed; 60/note (~2×)
-    used here.  3x3 (four-verdict format): extrapolated conservatively to
-    ~55 tokens/note worst-case; 90/note (~1.6×) gives adequate headroom.
+    The four-verdict format is extrapolated conservatively to ~55 tokens/note
+    worst-case; 90/note (~1.6×) gives adequate headroom.
 
     Pass ``per_note=90`` for the 3x3 classifier.  Floor of 2000 matches the
     former default so no small-library regression.
     """
     return max(2000, note_count * per_note + 500)
-
-
-# ---------------------------------------------------------------------------
-# Ignore-honour check (mirrors ChessLogStorageService.is_entry_ignore_honoured
-# without pulling in Qt-dependent imports)
-# ---------------------------------------------------------------------------
-
-def _is_ignore_honoured(entry: Dict[str, Any]) -> bool:
-    """Return True when this entry's ignore_shallow flag is in effect."""
-    if not entry.get("ignore_shallow", False):
-        return False
-    h = entry.get("ignore_text_hash")
-    if not h:
-        return True  # legacy: no hash → honour unconditionally
-    why = (entry.get("why") or "").strip()
-    if not why:
-        return False
-    return hashlib.sha256(why.encode("utf-8")).hexdigest() == h
 
 
 # ---------------------------------------------------------------------------
@@ -239,23 +173,16 @@ def build_notes(
     games: Iterable[Any],
     tags_resolver: Callable[[Any], Dict[str, List[Dict[str, Any]]]],
 ) -> Tuple[
-    List[Tuple[int, Any, str, str, str]],
     List[Tuple[int, Any, str, str, str, str, str, str]],
     List[FrozenSet[str]],
 ]:
     """Build classifier-ready note tuples by replicating Check Logs' filter rules.
 
-    Splits entries by preset: CLAMP/CCT emit one legacy_notes entry per
-    distinct non-blank note text per moment (first-seen order); 3x3 emits one
-    three_notes entry per moment bundling Why1..Why4.  Blank-only 3x3 moments
-    are skipped; moments whose non-blank answers are all ignored are skipped.
+    Emits one note per moment, bundling Why1..Why4.  Blank-only moments are
+    skipped; moments whose non-blank answers are all ignored are skipped.
     Ignore is honoured only when the entry's ignore_text_hash matches the
     current ``why`` text — an edit that cleared the hash restores the entry to
     the queue.
-
-    For CLAMP/CCT, a text is skipped only when *every* copy of it across the
-    moment's category entries has an honoured ignore.  If any copy is
-    un-ignored the text is sent exactly once.
 
     Args:
         games: Iterable of game objects (GameData or compatible).
@@ -265,20 +192,15 @@ def build_notes(
             harness: ``ChessLogStorageService.load_resolved_paths``).
 
     Returns:
-        ``(legacy_notes, three_notes, three_ignored_sets)``.
-
-        ``legacy_notes``: 5-tuples ``(idx, game, path_key, preset, why)``
-        for CLAMP/CCT, one per emitted entry.  ``game`` is the GameData object
-        (identity-keyed; it is NOT a game_number integer).
+        ``(three_notes, three_ignored_sets)``.
 
         ``three_notes``: 8-tuples
         ``(idx, game, path_key, "3x3", why1, why2, why3, why4)``.
-        ``game`` is likewise the GameData object.
+        ``game`` is the GameData object (identity-keyed; it is NOT a game_number integer).
 
         ``three_ignored_sets``: parallel to ``three_notes``; each element is
         the set of ``cat`` strings whose Ignore was honoured for that moment.
     """
-    legacy_notes: List[Tuple[int, Any, str, str, str]] = []
     three_notes: List[Tuple[int, Any, str, str, str, str, str, str]] = []
     three_ignored_sets: List[FrozenSet[str]] = []
 
@@ -287,218 +209,41 @@ def build_notes(
         for path_key, entries in tags.items():
             if not entries:
                 continue
-            by_preset: Dict[str, list] = {}
-            for entry in entries:
-                p = entry.get("preset", "")
-                by_preset.setdefault(p, []).append(entry)
-            for preset, preset_entries in by_preset.items():
-                if preset == "3x3":
-                    why_map = {e.get("cat", ""): (e.get("why") or "").strip() for e in preset_entries}
-                    # Per-entry hash check: honour ignore only when hash matches current text.
-                    ignored_cats: Set[str] = set()
-                    for e in preset_entries:
-                        cat = e.get("cat", "")
-                        why = (e.get("why") or "").strip()
-                        ign = bool(e.get("ignore_shallow", False))
-                        h = e.get("ignore_text_hash")
-                        if ign:
-                            if h:
-                                if why and hashlib.sha256(why.encode("utf-8")).hexdigest() == h:
-                                    ignored_cats.add(cat)
-                                # hash mismatch → don't ignore (edit cleared it)
-                            else:
-                                ignored_cats.add(cat)  # legacy: no hash → honour
-                    why1 = why_map.get("Why1", "")
-                    why2 = why_map.get("Why2", "")
-                    why3 = why_map.get("Why3", "")
-                    why4 = why_map.get("Why4", "")
-                    # Skip moment if all four whys are empty.
-                    if not any([why1, why2, why3, why4]):
-                        continue
-                    # Skip moment if every non-blank answer is ignored.
-                    non_blank = {c for c, w in (("Why1", why1), ("Why2", why2), ("Why3", why3), ("Why4", why4)) if w}
-                    if non_blank and non_blank.issubset(ignored_cats):
-                        continue
-                    idx = len(three_notes)
-                    three_notes.append((idx, game, path_key, preset, why1, why2, why3, why4))
-                    three_ignored_sets.append(frozenset(ignored_cats))
-                else:
-                    # One entry per distinct non-blank note text, first-seen order.
-                    # A text is skipped only when every copy of it has an honoured ignore.
-                    why_all_ignored: Dict[str, bool] = {}
-                    for entry in preset_entries:
-                        why = (entry.get("why") or "").strip()
-                        if not why:
-                            continue
-                        ign = _is_ignore_honoured(entry)
-                        if why not in why_all_ignored:
-                            why_all_ignored[why] = ign
-                        elif not ign:
-                            why_all_ignored[why] = False
-                    for why, all_ignored in why_all_ignored.items():
-                        if not all_ignored:
-                            idx = len(legacy_notes)
-                            legacy_notes.append((idx, game, path_key, preset, why))
+            why_map = {e.get("cat", ""): (e.get("why") or "").strip() for e in entries}
+            # Per-entry hash check: honour ignore only when hash matches current text.
+            ignored_cats: Set[str] = set()
+            for e in entries:
+                cat = e.get("cat", "")
+                why = (e.get("why") or "").strip()
+                ign = bool(e.get("ignore_shallow", False))
+                h = e.get("ignore_text_hash")
+                if ign:
+                    if h:
+                        if why and hashlib.sha256(why.encode("utf-8")).hexdigest() == h:
+                            ignored_cats.add(cat)
+                        # hash mismatch → don't ignore (edit cleared it)
+                    else:
+                        ignored_cats.add(cat)  # legacy: no hash → honour
+            why1 = why_map.get("Why1", "")
+            why2 = why_map.get("Why2", "")
+            why3 = why_map.get("Why3", "")
+            why4 = why_map.get("Why4", "")
+            # Skip moment if all four whys are empty.
+            if not any([why1, why2, why3, why4]):
+                continue
+            # Skip moment if every non-blank answer is ignored.
+            non_blank = {c for c, w in (("Why1", why1), ("Why2", why2), ("Why3", why3), ("Why4", why4)) if w}
+            if non_blank and non_blank.issubset(ignored_cats):
+                continue
+            idx = len(three_notes)
+            three_notes.append((idx, game, path_key, "3x3", why1, why2, why3, why4))
+            three_ignored_sets.append(frozenset(ignored_cats))
 
-    return legacy_notes, three_notes, three_ignored_sets
+    return three_notes, three_ignored_sets
 
 
 # ---------------------------------------------------------------------------
-# Public API — CLAMP/CCT
-# ---------------------------------------------------------------------------
-
-def classify_notes(
-    notes: List[Tuple[int, int, str, str, str]],
-    provider: str,
-    model: str,
-    api_key: str,
-    base_url_override: Optional[str],
-    config: Optional[dict],
-    timeout_seconds: int,
-    *,
-    _is_retry: bool = False,
-) -> ShallowResult:
-    """Classify *notes* as SHALLOW or DEEP via the configured AI provider.
-
-    Args:
-        notes: List of ``(idx, game, path_key, preset, why)`` tuples where
-               ``game`` is the GameData object.  The ``idx`` values must be
-               0-based sequential integers matching list positions
-               (i.e. ``notes[i][0] == i``).
-        provider: ``"anthropic"``, ``"openai"``, or ``"custom"``.
-        model: Model ID string.
-        api_key: Provider API key.
-        base_url_override: Custom endpoint base URL; ``None`` for cloud providers.
-        config: Optional config dict forwarded to AIService.
-        timeout_seconds: Request timeout.
-
-    Returns:
-        A :class:`ShallowResult`.  On API failure ``success`` is ``False`` and
-        ``shallow_keys`` is empty.  On a successful call with partial parse
-        failures ``success`` is ``True``, ``shallow_keys`` holds the confirmed
-        SHALLOW entries, and ``unparsed_indices`` lists the uncovered indices.
-        ``vague_keys`` is always empty for CLAMP/CCT.
-    """
-    thinking = AIService.disable_thinking_for(model)
-    notes_text = "\n".join(f"{i}: {why}" for (i, _gn, _pk, _pr, why) in notes)
-    classifier_body = (config or {}).get("prompts", {}).get("chess_log", {}).get("classifier")
-    if not classifier_body:
-        return ShallowResult(
-            success=False,
-            shallow_keys=frozenset(),
-            error="Chess Log prompts are missing from config.json — reinstall or restore the file.",
-            usage=None,
-            model=model,
-            unparsed_indices=tuple(i for i, *_ in notes),
-        )
-    prompt = classifier_body + notes_text
-
-    token_limit = _classifier_token_limit(len(notes))
-    service = AIService(config=config)
-    LoggingService.get_instance().info(
-        "chess_log classifier: feature=check-logs-clamp, model=%s, thinking=%r, "
-        "notes=%d, max_tokens=%d, body_bytes=%d, timeout=%ds%s"
-        % (model, thinking, len(notes), token_limit,
-           len(prompt.encode("utf-8")), timeout_seconds,
-           ", IS_RETRY=True" if _is_retry else "")
-    )
-    _t0 = time.monotonic()
-    result = service.send_message(
-        provider=provider,
-        model=model,
-        api_key=api_key,
-        messages=[{"role": "user", "content": prompt}],
-        base_url_override=base_url_override,
-        timeout_seconds=timeout_seconds,
-        thinking=thinking,
-        token_limit=token_limit,
-    )
-    _elapsed = time.monotonic() - _t0
-    if result.success:
-        _outcome = "ok"
-    elif result.error and "timed out" in result.error.lower():
-        _outcome = "timeout"
-    else:
-        _outcome = "error"
-    _in_tok = result.usage.input_tokens if result.usage else None
-    _out_tok = result.usage.output_tokens if result.usage else None
-    _model_note = (f", replied_model={result.model!r}" if result.model != model else "")
-    LoggingService.get_instance().info(
-        "chess_log classifier done: feature=check-logs-clamp, model=%s, "
-        "elapsed=%.1fs, outcome=%s, input_tokens=%s, output_tokens=%s%s"
-        % (model, _elapsed, _outcome, _in_tok, _out_tok, _model_note)
-    )
-
-    if not result.success:
-        return ShallowResult(
-            success=False,
-            shallow_keys=frozenset(),
-            error=result.error or "Classification failed.",
-            usage=result.usage,
-            model=result.model,
-            unparsed_indices=tuple(range(len(notes))),
-        )
-
-    parsed = _parse_verdicts(result.text, len(notes))
-
-    shallow_keys: FrozenSet[Tuple[Any, str, str, str]] = frozenset(
-        (notes[i][1], notes[i][2], notes[i][3], "")
-        for i, verdict in parsed.items()
-        if verdict == "SHALLOW"
-    )
-    unparsed = tuple(i for i in range(len(notes)) if i not in parsed)
-
-    if unparsed:
-        all_failed = len(parsed) == 0 and len(notes) > 0
-        logger = LoggingService.get_instance()
-        log = logger.error if all_failed else logger.debug
-        log(
-            "chess_log classifier parsed %d of %d notes "
-            "(model=%s, stop_reason=%r, max_tokens=%s, "
-            "input_tokens=%s, output_tokens=%s, "
-            "block_count=%s, block_types=%s, reply_text=%r)"
-            % (
-                len(parsed), len(notes), result.model,
-                result.stop_reason, token_limit,
-                result.usage.input_tokens if result.usage else None,
-                result.usage.output_tokens if result.usage else None,
-                result.content_block_count,
-                result.content_block_types,
-                result.text[:4000],
-            )
-        )
-
-    # Retry once for unparsed notes (never on a retry call itself).
-    if unparsed and not _is_retry:
-        retry_notes = [
-            (j,) + notes[orig_i][1:]
-            for j, orig_i in enumerate(unparsed)
-        ]
-        LoggingService.get_instance().info(
-            "chess_log classifier retry: model=%s, %d of %d notes unparsed — retrying %d"
-            % (model, len(unparsed), len(notes), len(retry_notes))
-        )
-        retry_result = classify_notes(
-            retry_notes, provider, model, api_key, base_url_override,
-            config, timeout_seconds, _is_retry=True,
-        )
-        if retry_result.success:
-            shallow_keys = shallow_keys | retry_result.shallow_keys
-            still_unparsed = frozenset(retry_result.unparsed_indices)
-            unparsed = tuple(unparsed[j] for j in sorted(still_unparsed))
-
-    return ShallowResult(
-        success=True,
-        shallow_keys=shallow_keys,
-        error=None,
-        usage=result.usage,
-        model=result.model,
-        unparsed_indices=unparsed,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Public API — 3x3
+# Public API
 # ---------------------------------------------------------------------------
 
 def classify_notes_3x3(

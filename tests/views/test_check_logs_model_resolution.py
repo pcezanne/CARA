@@ -39,14 +39,14 @@ if _QT_AVAILABLE:
     from PyQt6.QtWidgets import QApplication
     _app = QApplication.instance() or QApplication(sys.argv)
 
-    from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+    from app.views.detail_chess_log_tab_view import DetailChessLogTabView
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt platform unavailable")
 class TestCheckLogsModelResolutionLog(unittest.TestCase):
     """Click-time model resolution: combo shows A, override is B → both in log line."""
 
-    @patch("app.views.detail_chess_log_charts_view.LoggingService")
+    @patch("app.views.detail_chess_log_tab_view.LoggingService")
     def test_combo_and_override_both_appear_when_they_differ(self, mock_logging_cls):
         mock_logger = MagicMock()
         mock_logging_cls.get_instance.return_value = mock_logger
@@ -66,7 +66,7 @@ class TestCheckLogsModelResolutionLog(unittest.TestCase):
         mock_ctrl.get_last_players.return_value = []
         mock_ctrl.has_player_selected.return_value = False
 
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(mock_ctrl)
 
         # Force the combo to display model A without triggering the model-changed signal,

@@ -53,21 +53,21 @@ def _norm(text: str) -> str:
 
 class TestMoveLabel(unittest.TestCase):
     def test_white_move_uses_dot(self):
-        out = _render({WHITE_PK: [_e("CLAMP", "C", "n")]}, "CLAMP", WHITE_PK)
+        out = _render({WHITE_PK: [_e("3x3", "Why1", "n")]}, "3x3", WHITE_PK)
         self.assertIn("2. Nf3", out.plain)
         self.assertNotIn("2… Nf3", out.plain)
 
     def test_black_move_uses_ellipsis(self):
-        out = _render({BLACK_PK: [_e("CLAMP", "C", "n")]}, "CLAMP", BLACK_PK)
+        out = _render({BLACK_PK: [_e("3x3", "Why1", "n")]}, "3x3", BLACK_PK)
         self.assertIn("2… Nc6", out.plain)
 
     def test_path_key_never_shown_for_located_move(self):
-        out = _render({BLACK_PK: [_e("CLAMP", "C", "n")]}, "CLAMP", BLACK_PK)
+        out = _render({BLACK_PK: [_e("3x3", "Why1", "n")]}, "3x3", BLACK_PK)
         self.assertNotRegex(out.plain, PATH_KEY_RE)
         self.assertNotRegex(_html_text(out.html), PATH_KEY_RE)
 
     def test_unlocatable_move_falls_back_without_path_key(self):
-        out = _render({"0.0.0.0.0.0": [_e("CLAMP", "C", "n")]}, "CLAMP", "0.0.0.0.0.0")
+        out = _render({"0.0.0.0.0.0": [_e("3x3", "Why1", "n")]}, "3x3", "0.0.0.0.0.0")
         self.assertIn("Unknown move", out.plain)
         self.assertNotRegex(out.plain, PATH_KEY_RE)
         self.assertNotRegex(_html_text(out.html), PATH_KEY_RE)
@@ -79,33 +79,33 @@ class TestMoveLabel(unittest.TestCase):
 
     def test_game_header_shown_once_per_game(self):
         game = _game()
-        tags = {WHITE_PK: [_e("CLAMP", "C", "a")], BLACK_PK: [_e("CLAMP", "L", "b")]}
+        tags = {WHITE_PK: [_e("3x3", "Why1", "a")], BLACK_PK: [_e("3x3", "Why2", "b")]}
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = tags
         out = ChessLogMomentRenderer(ctrl, {}).render(
-            [MomentRef(game, WHITE_PK, "CLAMP"), MomentRef(game, BLACK_PK, "CLAMP")]
+            [MomentRef(game, WHITE_PK, "3x3"), MomentRef(game, BLACK_PK, "3x3")]
         )
         self.assertEqual(out.plain.count("Alice - Bob"), 1)
 
 
-class TestMarkersClamp(unittest.TestCase):
+class TestMarkersOnASingleAnswer(unittest.TestCase):
     def test_shallow_marker_after_note(self):
-        out = _render({WHITE_PK: [_e("CLAMP", "C", "open the h-file", is_shallow=True)]}, "CLAMP", WHITE_PK)
+        out = _render({WHITE_PK: [_e("3x3", "Why1", "open the h-file", is_shallow=True)]}, "3x3", WHITE_PK)
         self.assertIn("open the h-file [Shallow]", out.plain)
 
     def test_vague_marker_after_note(self):
-        out = _render({WHITE_PK: [_e("CLAMP", "C", "be careful", is_vague=True)]}, "CLAMP", WHITE_PK)
+        out = _render({WHITE_PK: [_e("3x3", "Why1", "be careful", is_vague=True)]}, "3x3", WHITE_PK)
         self.assertIn("be careful [Vague]", out.plain)
 
     def test_both_markers_in_order(self):
         out = _render(
-            {WHITE_PK: [_e("CLAMP", "C", "stuff", is_shallow=True, is_vague=True)]}, "CLAMP", WHITE_PK
+            {WHITE_PK: [_e("3x3", "Why1", "stuff", is_shallow=True, is_vague=True)]}, "3x3", WHITE_PK
         )
         self.assertIn("stuff [Shallow] [Vague]", out.plain)
 
     def test_ignored_chip_is_unmarked(self):
         out = _render(
-            {WHITE_PK: [_e("CLAMP", "C", "stuff", is_shallow=True, ignore_shallow=True)]}, "CLAMP", WHITE_PK
+            {WHITE_PK: [_e("3x3", "Why1", "stuff", is_shallow=True, ignore_shallow=True)]}, "3x3", WHITE_PK
         )
         self.assertIn("stuff", out.plain)
         self.assertNotIn("[Shallow]", out.plain)
@@ -114,28 +114,26 @@ class TestMarkersClamp(unittest.TestCase):
     def test_ignore_is_dropped_when_text_changed_since(self):
         # Same staleness rule as the dialogs: Ignore only counts for the text it was set on.
         entry = _e(
-            "CLAMP", "C", "edited text", is_shallow=True, ignore_shallow=True,
+            "3x3", "Why1", "edited text", is_shallow=True, ignore_shallow=True,
             ignore_text_hash=ChessLogStorageService.compute_check_hash("old text"),
         )
-        out = _render({WHITE_PK: [entry]}, "CLAMP", WHITE_PK)
+        out = _render({WHITE_PK: [entry]}, "3x3", WHITE_PK)
         self.assertIn("[Shallow]", out.plain)
 
     def test_unsaved_verdict_is_unmarked(self):
         # The renderer takes no classifier keys: an entry without a saved flag is unmarked.
-        out = _render({WHITE_PK: [_e("CLAMP", "C", "stuff")]}, "CLAMP", WHITE_PK)
+        out = _render({WHITE_PK: [_e("3x3", "Why1", "stuff")]}, "3x3", WHITE_PK)
         self.assertNotIn("[", out.plain)
 
     def test_other_presets_at_same_path_are_not_rendered(self):
         out = _render(
-            {WHITE_PK: [_e("CLAMP", "C", "clamp note"), _e("CCT", "Checks", "cct note")]},
-            "CLAMP", WHITE_PK,
+            {WHITE_PK: [_e("3x3", "Why1", "3x3 note"), _e("CLAMP", "C", "old clamp note"),
+                        _e("CCT", "Checks", "old cct note")]},
+            "3x3", WHITE_PK,
         )
-        self.assertIn("clamp note", out.plain)
-        self.assertNotIn("cct note", out.plain)
-
-    def test_cct_moment(self):
-        out = _render({WHITE_PK: [_e("CCT", "Checks", "cct note", is_vague=True)]}, "CCT", WHITE_PK)
-        self.assertIn("cct note [Vague]", out.plain)
+        self.assertIn("3x3 note", out.plain)
+        self.assertNotIn("old clamp note", out.plain)
+        self.assertNotIn("old cct note", out.plain)
 
 
 class TestMarkers3x3(unittest.TestCase):
@@ -180,11 +178,11 @@ class TestPlyOrder(unittest.TestCase):
     def test_moments_listed_in_ply_order_within_a_game(self):
         game = _game()
         late, early, mid = "0.0.0.0", "0", "0.0.0"
-        tags = {late: [_e("CLAMP", "C", "late")], early: [_e("CLAMP", "C", "early")],
-                mid: [_e("CLAMP", "C", "mid")]}
+        tags = {late: [_e("3x3", "Why1", "late")], early: [_e("3x3", "Why1", "early")],
+                mid: [_e("3x3", "Why1", "mid")]}
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = tags
-        out = ChessLogMomentRenderer(ctrl, {}).render([MomentRef(game, pk, "CLAMP") for pk in (late, early, mid)])
+        out = ChessLogMomentRenderer(ctrl, {}).render([MomentRef(game, pk, "3x3") for pk in (late, early, mid)])
         self.assertEqual([w for w in re.findall(r"early|mid|late", out.plain)], ["early", "mid", "late"])
         self.assertEqual([w for w in re.findall(r"early|mid|late", out.html)], ["early", "mid", "late"])
 
@@ -192,9 +190,9 @@ class TestPlyOrder(unittest.TestCase):
         g1, g2 = _game(), _game()
         g1.white, g2.white = "First", "Second"
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {WHITE_PK: [_e("CLAMP", "C", "n")], "0": [_e("CLAMP", "C", "n")]}
+        ctrl.get_tags_for_game.return_value = {WHITE_PK: [_e("3x3", "Why1", "n")], "0": [_e("3x3", "Why1", "n")]}
         out = ChessLogMomentRenderer(ctrl, {}).render([
-            MomentRef(g1, WHITE_PK, "CLAMP"), MomentRef(g2, "0", "CLAMP"), MomentRef(g1, "0", "CLAMP"),
+            MomentRef(g1, WHITE_PK, "3x3"), MomentRef(g2, "0", "3x3"), MomentRef(g1, "0", "3x3"),
         ])
         self.assertLess(out.plain.index("First"), out.plain.index("Second"))
         self.assertEqual(out.plain.count("First"), 1)
@@ -204,10 +202,10 @@ class TestEntriesFor(unittest.TestCase):
     def test_entries_for_replaces_controller_entries(self):
         game = _game()
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {WHITE_PK: [_e("CLAMP", "C", "saved text")]}
-        ref = MomentRef(game, WHITE_PK, "CLAMP")
+        ctrl.get_tags_for_game.return_value = {WHITE_PK: [_e("3x3", "Why1", "saved text")]}
+        ref = MomentRef(game, WHITE_PK, "3x3")
         out = ChessLogMomentRenderer(ctrl, {}).render(
-            [ref], entries_for=lambda r: [_e("CLAMP", "C", "pending text", is_shallow=True)]
+            [ref], entries_for=lambda r: [_e("3x3", "Why1", "pending text", is_shallow=True)]
         )
         self.assertIn("pending text [Shallow]", out.plain)
         self.assertNotIn("saved text", out.plain)
@@ -227,15 +225,12 @@ class TestHtmlMatchesText(unittest.TestCase):
         self.assertIn("9a4400", out.html)   # Shallow chip
         self.assertIn("1d4ed8", out.html)   # Vague chip
 
-    def test_clamp(self):
+    def test_special_characters_are_escaped_in_html(self):
         out = self._same(
-            {WHITE_PK: [_e("CLAMP", "C", "stuff & <things>", is_shallow=True, is_vague=True)]},
-            "CLAMP", WHITE_PK,
+            {WHITE_PK: [_e("3x3", "Why1", "stuff & <things>", is_shallow=True, is_vague=True)]},
+            "3x3", WHITE_PK,
         )
         self.assertIn("&lt;things&gt;", out.html)
-
-    def test_cct(self):
-        self._same({WHITE_PK: [_e("CCT", "Checks", "note", is_vague=True)]}, "CCT", WHITE_PK)
 
     def test_blank_3x3_answers(self):
         self._same({WHITE_PK: [_e("3x3", "Why1", "a")]}, "3x3", WHITE_PK)
@@ -247,12 +242,12 @@ class TestHtmlMatchesText(unittest.TestCase):
 
 class TestRendererIsReadOnly(unittest.TestCase):
     def test_reads_through_controller_and_does_not_mutate_entries(self):
-        entry = _e("CLAMP", "C", "n", is_shallow=True)
+        entry = _e("3x3", "Why1", "n", is_shallow=True)
         before = dict(entry)
         game = _game()
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = {WHITE_PK: [entry]}
-        ChessLogMomentRenderer(ctrl, {}).render([MomentRef(game, WHITE_PK, "CLAMP")])
+        ChessLogMomentRenderer(ctrl, {}).render([MomentRef(game, WHITE_PK, "3x3")])
         self.assertEqual(entry, before)
         ctrl.get_tags_for_game.assert_called_with(game)
         self.assertEqual([c[0] for c in ctrl.method_calls], ["get_tags_for_game"])

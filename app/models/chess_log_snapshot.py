@@ -20,9 +20,7 @@ class TagRowSnapshot:
     show_ignore: bool
     best_move: Optional[chess.Move] = field(default=None)
     is_flipped: bool = field(default=False)
-    is_shallow: bool = field(default=False)
-    is_vague: bool = field(default=False)
-    # Per-category flag sets for 3x3 rows (empty for CLAMP/CCT).
+    # Per-category flag sets.
     # shallow_cats: which of Why1/Why2/Why3 are flagged GENERIC.
     # vague_cats: {"Why4"} when the lesson is FILLER, else empty.
     shallow_cats: FrozenSet[str] = field(default_factory=frozenset)

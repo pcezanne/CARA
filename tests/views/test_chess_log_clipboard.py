@@ -43,7 +43,7 @@ if _QT_OK:
 
     from app.models.chess_log_snapshot import TagRowSnapshot
     from app.models.database_model import GameData
-    from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+    from app.views.detail_chess_log_tab_view import DetailChessLogTabView
     from app.views.dialogs.show_tags_dialog import ShowTagsDialog
     from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
 
@@ -79,7 +79,7 @@ def _make_shallow_entry(preset, cat, why="no diagnosis", is_shallow=True):
 def _make_tags_controller(game, entries_by_path=None):
     ctrl = MagicMock()
     if entries_by_path is None:
-        entries_by_path = {"0": [_make_entry("CLAMP", "C", "a note")]}
+        entries_by_path = {"0": [_make_entry("3x3", "Why1", "a note")]}
     ctrl.get_tags_for_game.return_value = entries_by_path
     return ctrl
 
@@ -92,7 +92,7 @@ def _get_clipboard_text():
     return QApplication.clipboard().mimeData().text()
 
 
-def _make_charts_stub_controller():
+def _make_stub_controller():
     ctrl = MagicMock()
     ctrl.is_ai_configured.return_value = False
     ctrl.get_available_models.return_value = []
@@ -107,9 +107,8 @@ def _make_charts_stub_controller():
     ctrl.get_source_label.return_value = "Active Database"
     ctrl.get_source_description.return_value = "Active Database"
     ctrl.get_check_log_moments.return_value = []
-    ctrl.get_last_narrative_metadata.return_value = ("", "", 0, 0, 0, 0, False)
+    ctrl.get_last_narrative_metadata.return_value = ("", "", 0, 0, 0, 0)
     for sig in (
-        "charts_updated", "charts_unavailable", "charts_skipped", "charts_loading",
         "players_ready", "player_selection_cleared", "narrative_ready", "narrative_failed",
         "shallow_ready", "shallow_failed", "shallow_partial",
         "ai_configured_changed", "ai_model_changed", "results_invalidated",
@@ -122,14 +121,14 @@ def _make_charts_stub_controller():
 
 
 # ---------------------------------------------------------------------------
-# Test 1: Charts tab "Copy section" (narrative) — HTML + plain-text set
+# Test 1: Chess Log tab "Copy section" (narrative) — HTML + plain-text set
 # ---------------------------------------------------------------------------
 
 @requires_qt
-class TestChartsCopySection(unittest.TestCase):
+class TestTabCopySection(unittest.TestCase):
     def setUp(self):
-        self._view = DetailChessLogChartsView({})
-        self._ctrl = _make_charts_stub_controller()
+        self._view = DetailChessLogTabView({})
+        self._ctrl = _make_stub_controller()
         self._view.set_controller(self._ctrl)
         self._ctrl.get_last_narrative_result.return_value = ("## Heading\n\nSome body text.", [], None)
 
@@ -154,13 +153,6 @@ class TestChartsCopySection(unittest.TestCase):
         self.assertIn("## Heading", plain)
         self.assertNotIn("<h", plain)
 
-    def test_chart_section_puts_plain_text_only(self):
-        # Chart sections keep today's plain-text behavior
-        self._view._copy_section_to_clipboard("chart_CLAMP")
-        mime = QApplication.clipboard().mimeData()
-        # May or may not have HTML; text must have the placeholder
-        self.assertIn("CLAMP", mime.text())
-
     def test_html_and_plain_text_differ(self):
         self._ctrl.get_last_narrative_result.return_value = ("## Section\n\nParagraph text.", [], None)
         self._view._copy_section_to_clipboard("narrative")
@@ -171,14 +163,14 @@ class TestChartsCopySection(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Test 2: Charts tab "Copy log" — HTML + plain-text set
+# Test 2: Chess Log tab "Copy log" — HTML + plain-text set
 # ---------------------------------------------------------------------------
 
 @requires_qt
-class TestChartsCopyLog(unittest.TestCase):
+class TestTabCopyLog(unittest.TestCase):
     def setUp(self):
-        self._view = DetailChessLogChartsView({})
-        self._ctrl = _make_charts_stub_controller()
+        self._view = DetailChessLogTabView({})
+        self._ctrl = _make_stub_controller()
         self._ctrl.get_chess_log_controller.return_value = None
         self._ctrl.resolve_games.return_value = []
         self._view.set_controller(self._ctrl)
@@ -230,7 +222,7 @@ class TestShowTagsDialogCopyButton(unittest.TestCase):
         ctrl = _make_tags_controller(game)
         if has_rows:
             ctrl.get_tags_for_game.return_value = {
-                "0": [_make_entry("CLAMP", "C", "a note")]
+                "0": [_make_entry("3x3", "Why1", "a note")]
             }
         else:
             ctrl.get_tags_for_game.return_value = {}
@@ -308,11 +300,11 @@ class TestShowShallowTagsDialogCopyButton(unittest.TestCase):
         ctrl = MagicMock()
         shallow_keys: set = set()
         if has_rows:
-            e = _make_shallow_entry("CLAMP", "C", "shallow note")
+            e = _make_shallow_entry("3x3", "Why1", "shallow note")
             ctrl.get_tags_for_game.return_value = {
                 "0": [e]
             }
-            shallow_keys = {(game, "0", "CLAMP", "")}
+            shallow_keys = {(game, "0", "3x3", "Why1")}
         else:
             ctrl.get_tags_for_game.return_value = {}
         ctrl.count_unchecked_answers.return_value = 0
@@ -390,12 +382,12 @@ class TestShowShallowTagsDialogCopyButton(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Test 5: Copy log — CLAMP chip from a saved flag
+# Test 5: Copy log — Shallow chip from a saved flag, unflagged game absent
 # ---------------------------------------------------------------------------
 
 @requires_qt
-class TestCopyLogShallowChipCLAMP(unittest.TestCase):
-    """The Shallow chip appears on the flagged CLAMP moment and an unflagged
+class TestCopyLogShallowChipAndUnflaggedGame(unittest.TestCase):
+    """The Shallow chip appears on the flagged moment and an unflagged
     game is not shown at all in the HTML output."""
 
     def setUp(self):
@@ -403,21 +395,21 @@ class TestCopyLogShallowChipCLAMP(unittest.TestCase):
         self._game1 = GameData(game_number=1, white="White1", black="Black1")
         self._game2 = GameData(game_number=2, white="White2", black="Black2")
 
-        from app.controllers.chess_log_charts_controller import CheckLogMoment
+        from app.controllers.chess_log_tab_controller import CheckLogMoment
 
         # Only game1's moment carries a saved Shallow flag; the controller (the one
         # place that decides) therefore hands the exports only that moment.
-        flagged = {"preset": "CLAMP", "cat": "C", "why": "I attacked too early", "is_shallow": True}
-        self._view = DetailChessLogChartsView({})
-        ctrl = _make_charts_stub_controller()
+        flagged = {"preset": "3x3", "cat": "Why1", "why": "I attacked too early", "is_shallow": True}
+        self._view = DetailChessLogTabView({})
+        ctrl = _make_stub_controller()
         ctrl.get_check_log_moments.return_value = [
-            CheckLogMoment(self._game1, "0", "CLAMP", [flagged], is_shallow=True),
+            CheckLogMoment(self._game1, "0", "3x3", [flagged], shallow_cats=frozenset({"Why1"})),
         ]
         # The renderer reads the entries through the controller, not from the moment.
         ctrl.get_tags_for_game.side_effect = lambda g: {"0": [flagged]} if g is self._game1 else {}
         self._view.set_controller(ctrl)
 
-    def test_shallow_chip_appears_for_flagged_clamp_moment(self):
+    def test_shallow_chip_appears_for_flagged_moment(self):
         self._view._copy_log_to_clipboard()
         h = QApplication.clipboard().mimeData().html()
         self.assertIn("#9a4400", h)
@@ -438,7 +430,7 @@ class TestCopyLogShallowChip3x3(unittest.TestCase):
     """Why2 gets the Shallow chip and Why4 gets the Vague chip."""
 
     def setUp(self):
-        from app.controllers.chess_log_charts_controller import CheckLogMoment
+        from app.controllers.chess_log_tab_controller import CheckLogMoment
 
         self._game = GameData(game_number=1, white="W", black="B")
         entries = [
@@ -447,8 +439,8 @@ class TestCopyLogShallowChip3x3(unittest.TestCase):
             {"preset": "3x3", "cat": "Why3", "why": "Nf3 was better"},
             {"preset": "3x3", "cat": "Why4", "why": "Calculate next time", "is_vague": True},
         ]
-        self._view = DetailChessLogChartsView({})
-        ctrl = _make_charts_stub_controller()
+        self._view = DetailChessLogTabView({})
+        ctrl = _make_stub_controller()
         ctrl.get_check_log_moments.return_value = [CheckLogMoment(
             self._game, "0", "3x3", entries,
             shallow_cats=frozenset({"Why2"}), vague_cats=frozenset({"Why4"}),

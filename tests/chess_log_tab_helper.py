@@ -1,6 +1,6 @@
 """Test stand-in for the ChessLogController the charts controller requires.
 
-ChessLogChartsController.get_tags_for_game() needs an injected Chess Log
+ChessLogTabController.get_tags_for_game() needs an injected Chess Log
 controller (C5).  Tests that build a charts controller around real PGN games
 use ``StorageBackedChessLogController``, which answers from the games' PGNs.
 """

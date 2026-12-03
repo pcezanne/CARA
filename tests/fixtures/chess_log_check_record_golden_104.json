@@ -9,26 +9,26 @@
     "tags": {
      "0": [
       {
-       "cat": "C",
+       "cat": "Why1",
        "check_hash": "19976568c808c257",
        "is_shallow": true,
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "I blundered"
       }
      ],
      "0.0": [
       {
-       "cat": "L",
+       "cat": "Why1",
        "check_hash": "53f5f93076991ace",
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "A longer, deeper note about my plan"
       }
      ],
      "0.0.0": [
       {
-       "cat": "A",
+       "cat": "Why1",
        "check_hash": "ec6db24e4da311bf",
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "another note"
       }
      ]
@@ -42,15 +42,15 @@
     "tags": {
      "0": [
       {
-       "cat": "Checks",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       },
       {
-       "cat": "Captures",
+       "cat": "Why2",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       }
      ]
@@ -101,23 +101,23 @@
     "tags": {
      "0": [
       {
-       "cat": "C",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "I blundered"
       }
      ],
      "0.0": [
       {
-       "cat": "L",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "A longer, deeper note about my plan"
       }
      ],
      "0.0.0": [
       {
-       "cat": "A",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "another note"
       }
      ]
@@ -128,15 +128,15 @@
     "tags": {
      "0": [
       {
-       "cat": "Checks",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       },
       {
-       "cat": "Captures",
+       "cat": "Why2",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       }
      ]
@@ -171,8 +171,7 @@
      ]
     }
    }
-  ],
-  "marked_unsaved": true
+  ]
  },
  "live_partial": {
   "after": [
@@ -184,25 +183,25 @@
     "tags": {
      "0": [
       {
-       "cat": "C",
+       "cat": "Why1",
        "check_hash": "19976568c808c257",
        "is_shallow": true,
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "I blundered"
       }
      ],
      "0.0": [
       {
-       "cat": "L",
+       "cat": "Why1",
        "check_hash": "53f5f93076991ace",
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "A longer, deeper note about my plan"
       }
      ],
      "0.0.0": [
       {
-       "cat": "A",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "another note"
       }
      ]
@@ -216,15 +215,15 @@
     "tags": {
      "0": [
       {
-       "cat": "Checks",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       },
       {
-       "cat": "Captures",
+       "cat": "Why2",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       }
      ]
@@ -266,23 +265,23 @@
     "tags": {
      "0": [
       {
-       "cat": "C",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "I blundered"
       }
      ],
      "0.0": [
       {
-       "cat": "L",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "A longer, deeper note about my plan"
       }
      ],
      "0.0.0": [
       {
-       "cat": "A",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "another note"
       }
      ]
@@ -293,15 +292,15 @@
     "tags": {
      "0": [
       {
-       "cat": "Checks",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       },
       {
-       "cat": "Captures",
+       "cat": "Why2",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       }
      ]
@@ -336,8 +335,7 @@
      ]
     }
    }
-  ],
-  "marked_unsaved": true
+  ]
  },
  "saved": {
   "after": [
@@ -346,23 +344,23 @@
     "tags": {
      "0": [
       {
-       "cat": "C",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "I blundered"
       }
      ],
      "0.0": [
       {
-       "cat": "L",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "A longer, deeper note about my plan"
       }
      ],
      "0.0.0": [
       {
-       "cat": "A",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "another note"
       }
      ]
@@ -373,15 +371,14 @@
     "tags": {
      "0": [
       {
-       "cat": "Checks",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       },
       {
-       "cat": "Captures",
-       "is_shallow": true,
-       "preset": "CCT",
+       "cat": "Why2",
+       "preset": "3x3",
        "why": "forgot the check"
       }
      ]
@@ -425,23 +422,23 @@
     "tags": {
      "0": [
       {
-       "cat": "C",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CLAMP",
+       "preset": "3x3",
        "why": "I blundered"
       }
      ],
      "0.0": [
       {
-       "cat": "L",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "A longer, deeper note about my plan"
       }
      ],
      "0.0.0": [
       {
-       "cat": "A",
-       "preset": "CLAMP",
+       "cat": "Why1",
+       "preset": "3x3",
        "why": "another note"
       }
      ]
@@ -452,14 +449,14 @@
     "tags": {
      "0": [
       {
-       "cat": "Checks",
+       "cat": "Why1",
        "is_shallow": true,
-       "preset": "CCT",
+       "preset": "3x3",
        "why": "forgot the check"
       },
       {
-       "cat": "Captures",
-       "preset": "CCT",
+       "cat": "Why2",
+       "preset": "3x3",
        "why": "forgot the check"
       }
      ]
@@ -495,7 +492,6 @@
      ]
     }
    }
-  ],
-  "marked_unsaved": true
+  ]
  }
 }

@@ -1,4 +1,4 @@
-"""Tests for ChessLogChartsController.
+"""Tests for ChessLogTabController.
 
 Uses Qt (QThread / QObject) — requires an offscreen Qt platform or a running
 display.  Tests skip cleanly when Qt cannot start (same guard as test_moment_dialog).
@@ -41,17 +41,16 @@ if _QT_AVAILABLE:
 
     _app = QApplication.instance() or QApplication(sys.argv)
 
-    from app.controllers.chess_log_charts_controller import (
-        ChessLogChartsController as _RealChessLogChartsController,
-        ChessLogAggregationWorker,
+    from app.controllers.chess_log_tab_controller import (
+        ChessLogTabController as _RealChessLogTabController,
         ChessLogNarrativeThread,
         ChessLogPlayerDropdownWorker,
     )
     from app.models.database_model import DatabaseModel, GameData
     from app.services.chess_log_storage_service import ChessLogStorageService
-    from tests.chess_log_charts_helper import StorageBackedChessLogController
+    from tests.chess_log_tab_helper import StorageBackedChessLogController
 
-    class ChessLogChartsController(_RealChessLogChartsController):
+    class ChessLogTabController(_RealChessLogTabController):
         """Real controller with the required Chess Log controller injected (C5)."""
 
         def __init__(self, *args, **kwargs):
@@ -118,8 +117,14 @@ def _make_game(
     return game
 
 
-def _clamp(cat: str) -> dict:
-    return ChessLogStorageService.make_entry("CLAMP", cat)
+def _why(cat: str = "Why1") -> dict:
+    return ChessLogStorageService.make_entry("3x3", cat)
+
+
+def _note3(i: int, prefix: str = "note") -> tuple:
+    """A 3x3 note as the classifier receives it: (idx, game, path_key, preset, why1..why4)."""
+    return (i, _NOTE_GAMES[i], f"path/{i}", "3x3",
+            f"{prefix} {i} w1", f"{prefix} {i} w2", f"{prefix} {i} w3", f"{prefix} {i} w4")
 
 
 def _make_db_controller(games: list) -> MagicMock:
@@ -133,42 +138,31 @@ def _make_db_controller(games: list) -> MagicMock:
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerSourceSelection(unittest.TestCase):
+class TestChessLogTabControllerSourceSelection(unittest.TestCase):
 
-    def _make_controller(self, games=None) -> ChessLogChartsController:
+    def _make_controller(self, games=None) -> ChessLogTabController:
         games = games or []
         db_ctrl = _make_db_controller(games)
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._start_dropdown_worker = MagicMock()
         ctrl._cancel_dropdown_worker = MagicMock()
         return ctrl
 
-    def test_source_none_emits_charts_unavailable(self):
+    def test_source_none_starts_no_worker(self):
         ctrl = self._make_controller()
-        received = []
-        ctrl.charts_unavailable.connect(received.append)
         ctrl.set_source_selection(0)
-        self.assertIn("no_source", received)
-
-    def test_set_source_emits_no_player_not_agg_worker(self):
-        # Selecting a source without an explicit player must NOT start aggregation.
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
-        ctrl = self._make_controller(games=[game])
-        received = []
-        ctrl.charts_unavailable.connect(received.append)
-        ctrl.set_source_selection(1)
-        self.assertIsNone(ctrl._agg_worker)
-        self.assertIn("no_player", received)
+        ctrl._start_dropdown_worker.assert_not_called()
+        self.assertEqual(ctrl.get_last_players(), [])
 
     def test_set_source_resets_player_explicit_selected(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._player_explicit_selected = True
         ctrl.set_source_selection(1)
         self.assertFalse(ctrl._player_explicit_selected)
 
     def test_set_source_starts_dropdown_worker(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._start_dropdown_worker = MagicMock()
         ctrl.set_source_selection(1)
@@ -176,12 +170,12 @@ class TestChessLogChartsControllerSourceSelection(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerPlayerSelection(unittest.TestCase):
+class TestChessLogTabControllerPlayerSelection(unittest.TestCase):
 
-    def _make_controller(self, games=None) -> ChessLogChartsController:
+    def _make_controller(self, games=None) -> ChessLogTabController:
         games = games or []
         db_ctrl = _make_db_controller(games)
-        return ChessLogChartsController(config={}, database_controller=db_ctrl)
+        return ChessLogTabController(config={}, database_controller=db_ctrl)
 
     def test_set_player_sets_explicit_flag_and_stores_name(self):
         ctrl = self._make_controller()
@@ -196,26 +190,24 @@ class TestChessLogChartsControllerPlayerSelection(unittest.TestCase):
         self.assertTrue(ctrl._player_explicit_selected)
         self.assertEqual(ctrl._current_player, "")
 
-    def test_on_selection_debounced_without_explicit_player_emits_no_player(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+    def test_on_selection_debounced_without_explicit_player_does_nothing(self):
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._source_selection = 1
         # _player_explicit_selected is False by default
-        received = []
-        ctrl.charts_unavailable.connect(received.append)
+        ctrl._check_game_set_changed = MagicMock()
         ctrl._on_selection_debounced()
-        self.assertIn("no_player", received)
-        self.assertIsNone(ctrl._agg_worker)
+        ctrl._check_game_set_changed.assert_not_called()
 
-    def test_on_selection_debounced_with_explicit_player_starts_worker(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+    def test_on_selection_debounced_with_explicit_player_checks_the_game_set(self):
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
-        ctrl._schedule_charts_refresh = MagicMock()
+        ctrl._check_game_set_changed = MagicMock()
         ctrl._on_selection_debounced()
-        ctrl._schedule_charts_refresh.assert_called_once()
+        ctrl._check_game_set_changed.assert_called_once()
 
     def test_has_player_selected_starts_false(self):
         ctrl = self._make_controller()
@@ -235,10 +227,10 @@ class TestChessLogChartsControllerPlayerSelection(unittest.TestCase):
         self.assertFalse(ctrl.has_player_selected())
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerAIConfigured(unittest.TestCase):
+class TestChessLogTabControllerAIConfigured(unittest.TestCase):
 
-    def _make_controller(self) -> ChessLogChartsController:
-        return ChessLogChartsController(config={}, database_controller=MagicMock())
+    def _make_controller(self) -> ChessLogTabController:
+        return ChessLogTabController(config={}, database_controller=MagicMock())
 
     def test_no_settings_ai_not_configured(self):
         ctrl = self._make_controller()
@@ -270,12 +262,12 @@ class TestChessLogChartsControllerAIConfigured(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerNarrativeGate(unittest.TestCase):
+class TestChessLogTabControllerNarrativeGate(unittest.TestCase):
 
-    def _make_controller(self) -> ChessLogChartsController:
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+    def _make_controller(self) -> ChessLogTabController:
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         db_ctrl = _make_db_controller([game])
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
         return ctrl
 
@@ -293,7 +285,7 @@ class TestChessLogChartsControllerNarrativeGate(unittest.TestCase):
             "ai_models": {"openai": {"api_key": "sk-abc", "model": "gpt-4o"}}
         })
         with patch(
-            "app.controllers.chess_log_charts_controller.generate_narrative",
+            "app.controllers.chess_log_tab_controller.generate_narrative",
             return_value=(True, "Great work.", []),
         ):
             ctrl.request_narrative()
@@ -302,40 +294,40 @@ class TestChessLogChartsControllerNarrativeGate(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerSelectedGames(unittest.TestCase):
+class TestChessLogTabControllerSelectedGames(unittest.TestCase):
 
     def test_selected_games_callback_used_for_source_3(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
-        ctrl = ChessLogChartsController(config={}, database_controller=MagicMock())
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
+        ctrl = ChessLogTabController(config={}, database_controller=MagicMock())
         ctrl.set_get_selected_games_callback(lambda active_only: [game])
         ctrl._source_selection = 3
         games = ctrl._resolve_games()
         self.assertEqual(games, [game])
 
     def test_selected_games_callback_used_for_source_4(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
-        ctrl = ChessLogChartsController(config={}, database_controller=MagicMock())
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
+        ctrl = ChessLogTabController(config={}, database_controller=MagicMock())
         ctrl.set_get_selected_games_callback(lambda active_only: [game])
         ctrl._source_selection = 4
         games = ctrl._resolve_games()
         self.assertEqual(games, [game])
 
     def test_no_callback_returns_empty_for_source_3(self):
-        ctrl = ChessLogChartsController(config={}, database_controller=MagicMock())
+        ctrl = ChessLogTabController(config={}, database_controller=MagicMock())
         ctrl._source_selection = 3
         self.assertEqual(ctrl._resolve_games(), [])
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerActiveDatabaseChanged(unittest.TestCase):
+class TestChessLogTabControllerActiveDatabaseChanged(unittest.TestCase):
 
-    def _make_controller(self, games=None) -> ChessLogChartsController:
+    def _make_controller(self, games=None) -> ChessLogTabController:
         games = games or []
         db_ctrl = _make_db_controller(games)
-        return ChessLogChartsController(config={}, database_controller=db_ctrl)
+        return ChessLogTabController(config={}, database_controller=db_ctrl)
 
-    def _make_controller_with_source(self, source: int) -> ChessLogChartsController:
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+    def _make_controller_with_source(self, source: int) -> ChessLogTabController:
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._source_selection = source
         ctrl._player_explicit_selected = True
@@ -358,35 +350,18 @@ class TestChessLogChartsControllerActiveDatabaseChanged(unittest.TestCase):
         ctrl._on_active_database_changed(None)
         self.assertEqual(len(cleared), 1)
 
-    def test_active_db_changed_emits_no_player_for_source_1(self):
-        ctrl = self._make_controller_with_source(1)
-        received = []
-        ctrl.charts_unavailable.connect(received.append)
-        ctrl._on_active_database_changed(None)
-        self.assertIn("no_player", received)
-
     def test_active_db_changed_resets_player_flag_for_source_2(self):
         ctrl = self._make_controller_with_source(2)
         ctrl._on_active_database_changed(None)
         self.assertFalse(ctrl._player_explicit_selected)
 
-    def test_active_db_changed_emits_no_player_for_source_2(self):
-        ctrl = self._make_controller_with_source(2)
-        received = []
-        ctrl.charts_unavailable.connect(received.append)
-        ctrl._on_active_database_changed(None)
-        self.assertIn("no_player", received)
-
     def test_active_db_changed_no_reset_for_source_3(self):
         ctrl = self._make_controller_with_source(3)
         cleared = []
         ctrl.player_selection_cleared.connect(lambda: cleared.append(True))
-        received = []
-        ctrl.charts_unavailable.connect(received.append)
         ctrl._on_active_database_changed(None)
         self.assertTrue(ctrl._player_explicit_selected)
         self.assertEqual(cleared, [])
-        self.assertEqual(received, [])
 
     def test_active_db_changed_no_reset_for_source_4(self):
         ctrl = self._make_controller_with_source(4)
@@ -398,11 +373,9 @@ class TestChessLogChartsControllerActiveDatabaseChanged(unittest.TestCase):
 
     def test_active_db_changed_no_op_for_source_0(self):
         ctrl = self._make_controller_with_source(0)
-        received = []
-        ctrl.charts_unavailable.connect(received.append)
         ctrl._on_active_database_changed(None)
         self.assertTrue(ctrl._player_explicit_selected)
-        self.assertEqual(received, [])
+        ctrl._start_dropdown_worker.assert_not_called()
 
     def test_active_db_changed_starts_dropdown_worker_for_source_1(self):
         ctrl = self._make_controller_with_source(1)
@@ -410,17 +383,6 @@ class TestChessLogChartsControllerActiveDatabaseChanged(unittest.TestCase):
         # _start_dropdown_worker is mocked in _make_controller_with_source;
         # verify it was called rather than checking the live _dropdown_worker reference.
         ctrl._start_dropdown_worker.assert_called_once()
-
-    def test_active_db_changed_cancels_agg_worker(self):
-        ctrl = self._make_controller_with_source(1)
-        # Inject a mock agg worker (real QThread would crash on destroy)
-        mock_agg = MagicMock()
-        mock_agg.isRunning.return_value = True
-        mock_agg.finished = MagicMock()
-        ctrl._agg_worker = mock_agg
-        # Active DB change should cancel the agg worker
-        ctrl._on_active_database_changed(None)
-        self.assertIsNone(ctrl._agg_worker)
 
     def test_active_db_changed_cancels_in_flight_shallow_thread(self):
         """An in-flight shallow-notes thread from the previous DB must be
@@ -436,180 +398,16 @@ class TestChessLogChartsControllerActiveDatabaseChanged(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerChartSettings(unittest.TestCase):
-
-    def _ctrl(self) -> "ChessLogChartsController":
-        return ChessLogChartsController(config={}, database_controller=MagicMock())
-
-    # --- defaults ---
-
-    def test_default_target_bins_is_16(self):
-        self.assertEqual(self._ctrl().get_target_progression_bins(), 16)
-
-    def test_default_binning_mode_is_quantile(self):
-        self.assertEqual(self._ctrl().get_ordinal_fallback_mode(), "quantile")
-
-    def test_default_x_axis_layout_is_uniform_bins(self):
-        self.assertEqual(self._ctrl().get_progression_x_axis_mode(), "uniform_bins")
-
-    def test_default_max_gap_segment_days_is_28(self):
-        self.assertEqual(self._ctrl().get_compress_gap_max_segment_days(), 28)
-
-    def test_default_line_style_is_smooth(self):
-        self.assertEqual(self._ctrl().get_progression_line_style(), "smooth")
-
-    def test_default_smoothing_strength_is_1(self):
-        self.assertAlmostEqual(self._ctrl().get_progression_line_smooth_strength(), 1.0)
-
-    # --- setters accept valid values ---
-
-    def test_set_target_bins_valid(self):
-        ctrl = self._ctrl()
-        ctrl.set_target_progression_bins(24)
-        self.assertEqual(ctrl.get_target_progression_bins(), 24)
-
-    def test_set_binning_mode_equal_width(self):
-        ctrl = self._ctrl()
-        ctrl.set_ordinal_fallback_mode("equal_width")
-        self.assertEqual(ctrl.get_ordinal_fallback_mode(), "equal_width")
-
-    def test_set_x_axis_layout_gap_compressed(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_x_axis_mode("gap_compressed")
-        self.assertEqual(ctrl.get_progression_x_axis_mode(), "gap_compressed")
-
-    def test_set_max_gap_segment_days_14(self):
-        ctrl = self._ctrl()
-        ctrl.set_compress_gap_max_segment_days(14)
-        self.assertEqual(ctrl.get_compress_gap_max_segment_days(), 14)
-
-    def test_set_line_style_straight(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_line_style("straight")
-        self.assertEqual(ctrl.get_progression_line_style(), "straight")
-
-    def test_set_smoothing_strength_2(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_line_smooth_strength(2.0)
-        self.assertAlmostEqual(ctrl.get_progression_line_smooth_strength(), 2.0)
-
-    # --- setters reject invalid values ---
-
-    def test_set_target_bins_invalid_ignored(self):
-        ctrl = self._ctrl()
-        ctrl.set_target_progression_bins(13)
-        self.assertEqual(ctrl.get_target_progression_bins(), 16)
-
-    def test_set_binning_mode_invalid_ignored(self):
-        ctrl = self._ctrl()
-        ctrl.set_ordinal_fallback_mode("median")
-        self.assertEqual(ctrl.get_ordinal_fallback_mode(), "quantile")
-
-    def test_set_x_axis_layout_invalid_ignored(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_x_axis_mode("diagonal")
-        self.assertEqual(ctrl.get_progression_x_axis_mode(), "uniform_bins")
-
-    def test_set_max_gap_segment_days_invalid_ignored(self):
-        ctrl = self._ctrl()
-        ctrl.set_compress_gap_max_segment_days(30)
-        self.assertEqual(ctrl.get_compress_gap_max_segment_days(), 28)
-
-    def test_set_line_style_invalid_ignored(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_line_style("dotted")
-        self.assertEqual(ctrl.get_progression_line_style(), "smooth")
-
-    def test_set_smoothing_strength_invalid_ignored(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_line_smooth_strength(3.0)
-        self.assertAlmostEqual(ctrl.get_progression_line_smooth_strength(), 1.0)
-
-    # --- setters kick debounce ---
-
-    def test_set_target_bins_kicks_debounce(self):
-        ctrl = self._ctrl()
-        ctrl.set_target_progression_bins(8)
-        self.assertTrue(ctrl._selection_debounce.isActive())
-
-    def test_set_binning_mode_kicks_debounce(self):
-        ctrl = self._ctrl()
-        ctrl.set_ordinal_fallback_mode("equal_width")
-        self.assertTrue(ctrl._selection_debounce.isActive())
-
-    def test_set_x_axis_layout_kicks_debounce(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_x_axis_mode("gap_compressed")
-        self.assertTrue(ctrl._selection_debounce.isActive())
-
-    def test_set_max_gap_segment_days_kicks_debounce(self):
-        ctrl = self._ctrl()
-        ctrl.set_compress_gap_max_segment_days(14)
-        self.assertTrue(ctrl._selection_debounce.isActive())
-
-    def test_set_line_style_kicks_debounce(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_line_style("straight")
-        self.assertTrue(ctrl._selection_debounce.isActive())
-
-    def test_set_smoothing_strength_kicks_debounce(self):
-        ctrl = self._ctrl()
-        ctrl.set_progression_line_smooth_strength(2.0)
-        self.assertTrue(ctrl._selection_debounce.isActive())
-
-    # --- set_user_settings syncs live fields ---
-
-    def test_set_user_settings_syncs_target_bins(self):
-        ctrl = self._ctrl()
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"target_bins": 8}}})
-        self.assertEqual(ctrl.get_target_progression_bins(), 8)
-
-    def test_set_user_settings_syncs_binning_mode(self):
-        ctrl = self._ctrl()
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"binning_mode": "equal_width"}}})
-        self.assertEqual(ctrl.get_ordinal_fallback_mode(), "equal_width")
-
-    def test_set_user_settings_syncs_x_axis_layout(self):
-        ctrl = self._ctrl()
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"x_axis_layout": "calendar_linear"}}})
-        self.assertEqual(ctrl.get_progression_x_axis_mode(), "calendar_linear")
-
-    def test_set_user_settings_syncs_line_style(self):
-        ctrl = self._ctrl()
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"line_style": "straight"}}})
-        self.assertEqual(ctrl.get_progression_line_style(), "straight")
-
-    def test_set_user_settings_syncs_smoothing_strength(self):
-        ctrl = self._ctrl()
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"smoothing_strength": 2.0}}})
-        self.assertAlmostEqual(ctrl.get_progression_line_smooth_strength(), 2.0)
-
-    def test_set_user_settings_kicks_debounce_when_any_chart_field_changes(self):
-        ctrl = self._ctrl()
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"target_bins": 8}}})
-        self.assertTrue(ctrl._selection_debounce.isActive())
-
-    def test_set_user_settings_does_not_kick_debounce_when_settings_unchanged(self):
-        ctrl = self._ctrl()
-        # All defaults — no actual change.
-        _set_user_settings(ctrl, {"chess_log": {"charts": {
-            "target_bins": 16, "binning_mode": "quantile", "x_axis_layout": "uniform_bins",
-            "max_gap_segment_days": 28, "line_style": "smooth", "smoothing_strength": 1.0,
-        }}})
-        self.assertFalse(ctrl._selection_debounce.isActive())
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerFlagShallowNotes(unittest.TestCase):
+class TestChessLogTabControllerFlagShallowNotes(unittest.TestCase):
     """request_flag_shallow_notes() must skip entries with ignore_shallow=True."""
 
-    def _make_controller_with_note(self, ignore: bool) -> "ChessLogChartsController":
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "I blundered", ignore_shallow=ignore)
+    def _make_controller_with_note(self, ignore: bool) -> "ChessLogTabController":
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "I blundered", ignore_shallow=ignore)
         game = _make_game(entries_per_path={"0": [entry]})
         db_ctrl = _make_db_controller([game])
         # Ensure get_all_games() returns the game so _resolve_games() works for source 1
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
@@ -657,18 +455,18 @@ class TestChessLogChartsControllerFlagShallowNotes(unittest.TestCase):
                 pass
 
         with patch(
-            "app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+            "app.controllers.chess_log_tab_controller.ChessLogShallowThread",
             side_effect=FakeThread,
         ):
             ctrl.request_flag_shallow_notes()
 
         self.assertEqual(len(thread_kwargs), 1)
-        notes = thread_kwargs[0]["legacy_notes"]
+        notes = thread_kwargs[0]["three_notes"]
         self.assertTrue(any("I blundered" in n[4] for n in notes))
 
     def _make_controller_with_3x3(
         self, why1="", why2="", why3="", why4="", ignore=False
-    ) -> "ChessLogChartsController":
+    ) -> "ChessLogTabController":
         entries = []
         for cat, why in [("Why1", why1), ("Why2", why2), ("Why3", why3), ("Why4", why4)]:
             if why:
@@ -678,7 +476,7 @@ class TestChessLogChartsControllerFlagShallowNotes(unittest.TestCase):
         game = _make_game(entries_per_path={"0": entries})
         db_ctrl = _make_db_controller([game])
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
@@ -707,7 +505,7 @@ class TestChessLogChartsControllerFlagShallowNotes(unittest.TestCase):
                 pass
 
         with patch(
-            "app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+            "app.controllers.chess_log_tab_controller.ChessLogShallowThread",
             side_effect=FakeThread,
         ):
             ctrl.request_flag_shallow_notes()
@@ -770,77 +568,15 @@ class TestChessLogChartsControllerFlagShallowNotes(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerRefreshUsesLiveFields(unittest.TestCase):
-    """Regression: _schedule_charts_refresh must use live instance fields, not
-    re-read from stale _user_settings, so menu-driven changes take effect."""
-
-    def _make_controller_ready_to_refresh(self, games=None) -> "ChessLogChartsController":
-        games = games or [_make_game(entries_per_path={"0": [_clamp("C")]})]
-        db_ctrl = _make_db_controller(games)
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
-        ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
-        return ctrl
-
-    def _refresh_and_cancel(self, ctrl, games, assertion_fn):
-        """Start a real refresh, assert worker config, then wait for thread to exit
-        cleanly before releasing the reference (avoids QThread-on-GC crash)."""
-        ctrl._schedule_charts_refresh(games=games)
-        worker = ctrl._agg_worker
-        self.assertIsNotNone(worker)
-        assertion_fn(worker)
-        worker.cancel()
-        worker.wait()
-        ctrl._agg_worker = None
-
-    def test_refresh_uses_live_x_axis_layout_not_stale_settings(self):
-        ctrl = self._make_controller_ready_to_refresh()
-        ctrl.set_progression_x_axis_mode("gap_compressed")
-        games = [_make_game(entries_per_path={"0": [_clamp("C")]})]
-        self._refresh_and_cancel(
-            ctrl, games,
-            lambda w: self.assertEqual(w._progression_x_axis_mode, "gap_compressed"),
-        )
-
-    def test_refresh_uses_live_target_bins_not_stale_settings(self):
-        ctrl = self._make_controller_ready_to_refresh()
-        ctrl.set_target_progression_bins(24)
-        games = [_make_game(entries_per_path={"0": [_clamp("C")]})]
-        self._refresh_and_cancel(
-            ctrl, games,
-            lambda w: self.assertEqual(w._chart_cfg["target_progression_bins"], 24),
-        )
-
-    def test_refresh_uses_live_binning_mode_via_chart_cfg(self):
-        ctrl = self._make_controller_ready_to_refresh()
-        ctrl.set_ordinal_fallback_mode("equal_width")
-        games = [_make_game(entries_per_path={"0": [_clamp("C")]})]
-        self._refresh_and_cancel(
-            ctrl, games,
-            lambda w: self.assertEqual(w._chart_cfg.get("ordinal_fallback_mode"), "equal_width"),
-        )
-
-    def test_refresh_stamps_line_style_on_worker(self):
-        ctrl = self._make_controller_ready_to_refresh()
-        ctrl.set_progression_line_style("straight")
-        games = [_make_game(entries_per_path={"0": [_clamp("C")]})]
-        self._refresh_and_cancel(
-            ctrl, games,
-            lambda w: self.assertEqual(w._progression_line_style, "straight"),
-        )
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
 class TestChessLogChangedRefresh(unittest.TestCase):
     """A chess_log_changed emit from the owner, or a game-set change in an open
-    database, schedules one debounced dropdown + charts refresh (#92)."""
+    database, schedules one debounced dropdown + game-set refresh (#92)."""
 
-    def _make_controller(self, games=None, player=True) -> "ChessLogChartsController":
+    def _make_controller(self, games=None, player=True) -> "ChessLogTabController":
         db_ctrl = _make_db_controller(games or [])
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._start_dropdown_worker = MagicMock()
-        ctrl._schedule_charts_refresh = MagicMock()
+        ctrl._check_game_set_changed = MagicMock()
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = player
         ctrl._current_player = "W" if player else ""
@@ -851,36 +587,24 @@ class TestChessLogChangedRefresh(unittest.TestCase):
         ctrl._source_selection = 0
         ctrl._on_data_changed_debounced()
         ctrl._start_dropdown_worker.assert_not_called()
-        ctrl._schedule_charts_refresh.assert_not_called()
+        ctrl._check_game_set_changed.assert_not_called()
 
-    def test_player_selected_refreshes_dropdown_and_charts_with_fresh_snapshot(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+    def test_player_selected_refreshes_dropdown_and_game_set_with_fresh_snapshot(self):
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._resolve_games = lambda: [game]
         ctrl._on_data_changed_debounced()
         ctrl._start_dropdown_worker.assert_called_once()
-        ctrl._schedule_charts_refresh.assert_called_once()
-        snapshot = ctrl._schedule_charts_refresh.call_args.kwargs["snapshot"]
+        ctrl._check_game_set_changed.assert_called_once()
+        snapshot = ctrl._start_dropdown_worker.call_args.kwargs["snapshot"]
         self.assertEqual(snapshot[id(game)], ctrl.get_tags_for_game(game))
 
     def test_no_player_selected_refreshes_dropdown_only(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game], player=False)
         ctrl._on_data_changed_debounced()
         ctrl._start_dropdown_worker.assert_called_once()
-        ctrl._schedule_charts_refresh.assert_not_called()
-
-    def test_late_result_from_cancelled_worker_is_not_forwarded(self):
-        """A worker superseded/cancelled by clear_player_selection must not draw."""
-        ctrl = self._make_controller()
-        received = []
-        ctrl.charts_updated.connect(received.append)
-        stale, current = MagicMock(), MagicMock()
-        ctrl._agg_worker = current
-        ctrl._forward_if_current(stale, ctrl.charts_updated, {"CLAMP": 1})
-        self.assertEqual(received, [])
-        ctrl._forward_if_current(current, ctrl.charts_updated, {"CLAMP": 2})
-        self.assertEqual(received, [{"CLAMP": 2}])
+        ctrl._check_game_set_changed.assert_not_called()
 
     def test_burst_of_emits_yields_one_refresh(self):
         ctrl = self._make_controller()
@@ -889,10 +613,10 @@ class TestChessLogChangedRefresh(unittest.TestCase):
         for _ in range(5):
             owner.chess_log_changed.emit(None)
         deadline = time.time() + 2
-        while ctrl._schedule_charts_refresh.call_count == 0 and time.time() < deadline:
+        while ctrl._check_game_set_changed.call_count == 0 and time.time() < deadline:
             _app.processEvents()
         _app.processEvents()
-        ctrl._schedule_charts_refresh.assert_called_once()
+        ctrl._check_game_set_changed.assert_called_once()
         ctrl._start_dropdown_worker.assert_called_once()
 
     def test_replacing_owner_disconnects_the_old_one(self):
@@ -912,16 +636,16 @@ class TestChessLogChangedRefresh(unittest.TestCase):
         ctrl._watch_database_models()
         ctrl._watch_database_models()  # idempotent: no double connection
         ctrl._data_changed_debounce_ms = 1
-        db.add_game(_make_game(entries_per_path={"0": [_clamp("C")]}), tags=[])
+        db.add_game(_make_game(entries_per_path={"0": [_why("Why1")]}), tags=[])
         deadline = time.time() + 2
-        while ctrl._schedule_charts_refresh.call_count == 0 and time.time() < deadline:
+        while ctrl._check_game_set_changed.call_count == 0 and time.time() < deadline:
             _app.processEvents()
         _app.processEvents()
-        ctrl._schedule_charts_refresh.assert_called_once()
+        ctrl._check_game_set_changed.assert_called_once()
 
     def test_database_game_removal_schedules_refresh(self):
         db = DatabaseModel()
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         db.add_game(game, tags=[])
         ctrl = self._make_controller()
         ctrl._database_controller.get_panel_model.return_value = MagicMock(
@@ -931,10 +655,10 @@ class TestChessLogChangedRefresh(unittest.TestCase):
         ctrl._data_changed_debounce_ms = 1
         db.remove_games([game])
         deadline = time.time() + 2
-        while ctrl._schedule_charts_refresh.call_count == 0 and time.time() < deadline:
+        while ctrl._check_game_set_changed.call_count == 0 and time.time() < deadline:
             _app.processEvents()
         _app.processEvents()
-        ctrl._schedule_charts_refresh.assert_called_once()
+        ctrl._check_game_set_changed.assert_called_once()
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
@@ -942,7 +666,7 @@ class TestChessLogNarrativeThreadExceptionHandling(unittest.TestCase):
     """Exception inside run() must emit narrative_failed, not die silently."""
 
     def test_exception_in_work_emits_narrative_failed(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
         thread = ChessLogNarrativeThread(
             games=[game],
             provider="openai",
@@ -957,7 +681,7 @@ class TestChessLogNarrativeThreadExceptionHandling(unittest.TestCase):
         thread.narrative_failed.connect(failed.append)
         # run() directly so the test is synchronous
         with patch(
-            "app.controllers.chess_log_charts_controller.generate_narrative",
+            "app.controllers.chess_log_tab_controller.generate_narrative",
             side_effect=KeyError("narrative_preamble"),
         ):
             thread.run()
@@ -970,8 +694,8 @@ class TestChessLogShallowThreadExceptionHandling(unittest.TestCase):
     """Exception inside run() must emit shallow_failed, not die silently."""
 
     def test_exception_in_work_emits_shallow_failed(self):
-        from app.controllers.chess_log_charts_controller import ChessLogShallowThread
-        notes = [(0, _NOTE_GAMES[0], "path/0", "CLAMP", "I missed a tactic")]
+        from app.controllers.chess_log_tab_controller import ChessLogShallowThread
+        notes = [_note3(0)]
         thread = ChessLogShallowThread(
             games=[],
             provider="openai",
@@ -980,14 +704,13 @@ class TestChessLogShallowThreadExceptionHandling(unittest.TestCase):
             base_url_override=None,
             config={},
             timeout_seconds=30,
-            legacy_notes=notes,
-            three_notes=[],
+            three_notes=notes,
         )
         failed: list = []
         thread.shallow_failed.connect(failed.append)
-        # classify_notes is imported inside run() from the service module
+        # classify_notes_3x3 is imported inside run() from the service module
         with patch(
-            "app.services.chess_log_shallow_service.classify_notes",
+            "app.services.chess_log_shallow_service.classify_notes_3x3",
             side_effect=KeyError("classifier"),
         ):
             thread.run()
@@ -1022,9 +745,9 @@ def _shallow_config():
 
 
 def _make_shallow_thread(notes=None, config=None):
-    from app.controllers.chess_log_charts_controller import ChessLogShallowThread
+    from app.controllers.chess_log_tab_controller import ChessLogShallowThread
     if notes is None:
-        notes = [(i, _NOTE_GAMES[i], f"path/{i}", "CLAMP", f"note {i}") for i in range(3)]
+        notes = [_note3(i) for i in range(3)]
     return ChessLogShallowThread(
         games=[],
         provider="anthropic",
@@ -1033,8 +756,7 @@ def _make_shallow_thread(notes=None, config=None):
         base_url_override=None,
         config=config if config is not None else _shallow_config(),
         timeout_seconds=30,
-        legacy_notes=notes,
-        three_notes=[],
+        three_notes=notes,
     )
 
 
@@ -1062,7 +784,7 @@ class TestChessLogShallowThreadSignalShape(unittest.TestCase):
         thread.shallow_partial.connect(partial.append)
         thread.shallow_ready.connect(lambda k, vk, ck, u: ready.append(k))
         with patch(
-            "app.services.chess_log_shallow_service.classify_notes",
+            "app.services.chess_log_shallow_service.classify_notes_3x3",
             return_value=result,
         ):
             thread.run()
@@ -1079,9 +801,9 @@ class TestChessLogShallowThreadSignalShape(unittest.TestCase):
 
     def test_partial_unparsed_emits_partial_then_ready(self):
         """Some unparsed, some classified → shallow_partial then shallow_ready."""
-        notes = [(i, _NOTE_GAMES[i], f"path/{i}", "CLAMP", f"note {i}") for i in range(3)]
+        notes = [_note3(i) for i in range(3)]
         result = _shallow_result(
-            shallow_keys=[(_NOTE_GAMES[2], "path/2", "CLAMP", "")],
+            shallow_keys=[(_NOTE_GAMES[2], "path/2", "3x3", "Why1")],
             unparsed_indices=(0,),
         )
         failed, partial, ready = self._run_thread(result, notes=notes)
@@ -1101,9 +823,9 @@ class TestChessLogShallowThreadSignalShape(unittest.TestCase):
 
     def test_all_parsed_some_flagged_emits_ready_only(self):
         """All parsed, some SHALLOW → shallow_ready(keys) only; no partial."""
-        notes = [(i, _NOTE_GAMES[i], f"path/{i}", "CLAMP", f"note {i}") for i in range(3)]
+        notes = [_note3(i) for i in range(3)]
         result = _shallow_result(
-            shallow_keys=[(_NOTE_GAMES[0], "path/1", "CLAMP", ""), (_NOTE_GAMES[2], "path/2", "CLAMP", "")],
+            shallow_keys=[(_NOTE_GAMES[0], "path/1", "3x3", "Why1"), (_NOTE_GAMES[2], "path/2", "3x3", "Why1")],
             unparsed_indices=(),
         )
         failed, partial, ready = self._run_thread(result, notes=notes)
@@ -1114,7 +836,7 @@ class TestChessLogShallowThreadSignalShape(unittest.TestCase):
 
 
 def _five_notes():
-    return [(i, _NOTE_GAMES[i], f"path/{i}", "CLAMP", f"note {i}") for i in range(5)]
+    return [_note3(i) for i in range(5)]
 
 
 def _real_shallow_config():
@@ -1137,7 +859,7 @@ class TestShallowThreadMessagePlurals(unittest.TestCase):
         thread.shallow_failed.connect(failed.append)
         thread.shallow_partial.connect(partial.append)
         with patch(
-            "app.services.chess_log_shallow_service.classify_notes",
+            "app.services.chess_log_shallow_service.classify_notes_3x3",
             return_value=_shallow_result(shallow_keys=[], unparsed_indices=unparsed),
         ):
             thread.run()
@@ -1173,19 +895,19 @@ class TestShallowThreadMessagePlurals(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogChartsControllerGetAvailableModels(unittest.TestCase):
+class TestChessLogTabControllerGetAvailableModels(unittest.TestCase):
     """Characterisation tests for get_available_models() — pin behaviour before extraction.
 
     get_available_models() returns plain model IDs (no provider prefix) for the
     active provider, applying the same exclusivity rule as resolve_default_provider.
     """
 
-    def _make_controller(self) -> "ChessLogChartsController":
+    def _make_controller(self) -> "ChessLogTabController":
         db_ctrl = _make_db_controller([])
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         return ctrl
 
-    def _with_settings(self, settings: dict) -> "ChessLogChartsController":
+    def _with_settings(self, settings: dict) -> "ChessLogTabController":
         ctrl = self._make_controller()
         _apply_settings(settings)
         return ctrl
@@ -1319,10 +1041,10 @@ class TestShallowIterationOrphanExclusion(unittest.TestCase):
 
     def _make_controller_with_resolvable_and_orphan(self):
         resolvable_entry = ChessLogStorageService.make_entry(
-            "CLAMP", "C", "real note", ignore_shallow=False
+            "3x3", "Why1", "real note", ignore_shallow=False
         )
         orphan_entry = ChessLogStorageService.make_entry(
-            "CLAMP", "M", "ghost note", ignore_shallow=False
+            "3x3", "Why4", "ghost note", ignore_shallow=False
         )
         # Store both keys in the PGN (guard off — no original_paths arg).
         game = _make_game(entries_per_path={
@@ -1331,7 +1053,7 @@ class TestShallowIterationOrphanExclusion(unittest.TestCase):
         })
         db_ctrl = _make_db_controller([game])
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
@@ -1363,13 +1085,13 @@ class TestShallowIterationOrphanExclusion(unittest.TestCase):
                 pass
 
         with patch(
-            "app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+            "app.controllers.chess_log_tab_controller.ChessLogShallowThread",
             side_effect=FakeThread,
         ):
             ctrl.request_flag_shallow_notes()
 
         self.assertEqual(len(thread_kwargs), 1)
-        notes = thread_kwargs[0]["legacy_notes"]
+        notes = thread_kwargs[0]["three_notes"]
         why_texts = [n[4] for n in notes]
         self.assertTrue(any("real note" in w for w in why_texts),
                         "resolvable why-note missing from notes list")
@@ -1385,11 +1107,11 @@ class TestShallowThreadReadyNoWrite(unittest.TestCase):
         """_on_shallow_thread_ready passes payload through; replace_entries_at_path_for_game
         must NOT be called — writing is deferred to the dialog's Save."""
         game = _make_game(entries_per_path={"0": [
-            ChessLogStorageService.make_entry("CLAMP", "C", "I blundered")
+            ChessLogStorageService.make_entry("3x3", "Why1", "I blundered")
         ]})
         db_ctrl = _make_db_controller([game])
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
 
         mock_cl_ctrl = MagicMock()
         ctrl._chess_log_controller = mock_cl_ctrl
@@ -1397,8 +1119,8 @@ class TestShallowThreadReadyNoWrite(unittest.TestCase):
         received = []
         ctrl.shallow_ready.connect(lambda k, vk, ck, u: received.append((k, vk, ck, u)))
 
-        shallow_keys = frozenset([(_NOTE_GAMES[0], "0", "CLAMP", "")])
-        classified_keys = frozenset([(_NOTE_GAMES[0], "0", "CLAMP", "")])
+        shallow_keys = frozenset([(_NOTE_GAMES[0], "0", "3x3", "Why1")])
+        classified_keys = frozenset([(_NOTE_GAMES[0], "0", "3x3", "Why1")])
         usage = None
         ctrl._on_shallow_thread_ready(shallow_keys, frozenset(), classified_keys, usage)
 
@@ -1414,211 +1136,77 @@ class TestShallowThreadClassifiedKeysPayload(unittest.TestCase):
     def test_shallow_thread_ready_payload_includes_classified_keys(self):
         """3 notes, index 1 in unparsed_indices → classified_keys has keys for
         notes 0 and 2 only (not note 1)."""
-        notes = [(i, _NOTE_GAMES[i], f"path/{i}", "CLAMP", f"note {i}") for i in range(3)]
+        notes = [_note3(i) for i in range(3)]
         thread = _make_shallow_thread(notes=notes)
         result = _shallow_result(
-            shallow_keys=[(_NOTE_GAMES[0], "path/0", "CLAMP", "")],
+            shallow_keys=[(_NOTE_GAMES[0], "path/0", "3x3", "Why1")],
             unparsed_indices=(1,),
         )
         received = []
         thread.shallow_ready.connect(lambda k, vk, ck, u: received.append((k, vk, ck, u)))
         with patch(
-            "app.services.chess_log_shallow_service.classify_notes",
+            "app.services.chess_log_shallow_service.classify_notes_3x3",
             return_value=result,
         ):
             thread.run()
         self.assertEqual(len(received), 1, "shallow_ready must fire once")
         _, _, classified_keys, _ = received[0]
         # note 1 (_NOTE_GAMES[1], path_key="path/1") — must be absent (unparsed)
-        self.assertNotIn((_NOTE_GAMES[1], "path/1", "CLAMP", ""), classified_keys)
+        self.assertNotIn((_NOTE_GAMES[1], "path/1", "3x3", "Why1"), classified_keys)
         # notes 0 and 2 must be present
-        self.assertIn((_NOTE_GAMES[0], "path/0", "CLAMP", ""), classified_keys)
-        self.assertIn((_NOTE_GAMES[2], "path/2", "CLAMP", ""), classified_keys)
-        self.assertEqual(len(classified_keys), 2)
+        self.assertIn((_NOTE_GAMES[0], "path/0", "3x3", "Why1"), classified_keys)
+        self.assertIn((_NOTE_GAMES[2], "path/2", "3x3", "Why1"), classified_keys)
+        # Each parsed note classifies its four answers.
+        self.assertEqual(len(classified_keys), 8)
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestShallowThreadMixedCallFailure(unittest.TestCase):
-    """B1: A failed API call must not contaminate classified_keys."""
+class TestShallowThreadTokenUsage(unittest.TestCase):
+    """The classifier call's token usage and verdicts reach shallow_ready unchanged."""
 
-    def _make_mixed_thread(self, legacy_notes=None, three_notes=None, config=None):
-        from app.controllers.chess_log_charts_controller import ChessLogShallowThread
-        if legacy_notes is None:
-            legacy_notes = [(i, _NOTE_GAMES[i], f"path/{i}", "CLAMP", f"note {i}") for i in range(2)]
-        if three_notes is None:
-            three_notes = [(i, _3X3_NOTE_GAMES[i], f"path3/{i}", "3x3", "w1", "w2", "w3", "w4") for i in range(2)]
-        return ChessLogShallowThread(
-            games=[],
-            provider="anthropic",
-            model="claude-sonnet-4-6",
-            api_key="sk-test",
-            base_url_override=None,
-            config=config if config is not None else _shallow_config(),
-            timeout_seconds=30,
-            legacy_notes=legacy_notes,
-            three_notes=three_notes,
-        )
-
-    def _shallow_result_3x3(self, success=True, error=None, shallow_keys=None, vague_keys=None, unparsed=None, n_notes=2):
+    def _run(self, usage):
+        from app.controllers.chess_log_tab_controller import ChessLogShallowThread
         from app.services.chess_log_shallow_service import ShallowResult
-        from app.services.ai_service import TokenUsage
-        # On failure the real service sets unparsed_indices=tuple(range(len(notes))).
-        if unparsed is None:
-            unparsed = () if success else tuple(range(n_notes))
-        return ShallowResult(
-            success=success,
-            shallow_keys=frozenset(shallow_keys or []),
-            vague_keys=frozenset(vague_keys or []),
-            error=error,
-            usage=TokenUsage(input_tokens=5, output_tokens=3, reasoning_tokens=None, reported=True),
-            model="claude-sonnet-4-6",
-            unparsed_indices=tuple(unparsed),
-        )
-
-    def _run(self, legacy_result, three_result):
-        thread = self._make_mixed_thread()
-        failed, partial, ready = [], [], []
-        thread.shallow_failed.connect(failed.append)
-        thread.shallow_partial.connect(partial.append)
-        thread.shallow_ready.connect(lambda sk, vk, ck, u: ready.append((sk, vk, ck, u)))
-        with patch("app.services.chess_log_shallow_service.classify_notes", return_value=legacy_result), \
-             patch("app.services.chess_log_shallow_service.classify_notes_3x3", return_value=three_result):
-            thread.run()
-        return failed, partial, ready
-
-    def test_legacy_fails_three_succeeds_legacy_notes_absent_from_classified(self):
-        """When legacy call fails and 3x3 succeeds, legacy notes must not be in classified_keys."""
-        # Real classify_notes sets unparsed_indices=tuple(range(len(notes))) on failure.
-        legacy_fail = _shallow_result(success=False, error="API timeout", unparsed_indices=(0, 1))
-        three_ok = self._shallow_result_3x3(
-            success=True,
-            shallow_keys=[(_3X3_NOTE_GAMES[0], "path3/0", "3x3", "Why1")],
-        )
-        failed, partial, ready = self._run(legacy_fail, three_ok)
-        # Must not be a hard failure (3x3 call succeeded)
-        self.assertEqual(len(failed), 0, "should not hard-fail when one call succeeds")
-        # Must emit ready eventually
-        self.assertEqual(len(ready), 1)
-        _, _, classified_keys, _ = ready[0]
-        # Legacy notes (_NOTE_GAMES[0], [1]) must NOT be in classified_keys
-        self.assertNotIn((_NOTE_GAMES[0], "path/0", "CLAMP", ""), classified_keys)
-        self.assertNotIn((_NOTE_GAMES[1], "path/1", "CLAMP", ""), classified_keys)
-        # 3x3 notes (_3X3_NOTE_GAMES[0], [1]) must be in classified_keys — check one cat each
-        self.assertIn((_3X3_NOTE_GAMES[0], "path3/0", "3x3", "Why1"), classified_keys)
-        self.assertIn((_3X3_NOTE_GAMES[1], "path3/1", "3x3", "Why1"), classified_keys)
-
-    def test_three_fails_legacy_succeeds_three_notes_absent_from_classified(self):
-        """When 3x3 call fails and legacy succeeds, 3x3 notes must not be in classified_keys."""
-        legacy_ok = _shallow_result(
-            success=True,
-            shallow_keys=[(_NOTE_GAMES[0], "path/0", "CLAMP", "")],
-        )
-        three_fail = self._shallow_result_3x3(success=False, error="API timeout")
-        failed, partial, ready = self._run(legacy_ok, three_fail)
-        self.assertEqual(len(failed), 0, "should not hard-fail when one call succeeds")
-        self.assertEqual(len(ready), 1)
-        _, _, classified_keys, _ = ready[0]
-        # 3x3 notes must NOT be in classified_keys
-        self.assertNotIn((_3X3_NOTE_GAMES[0], "path3/0", "3x3", "Why1"), classified_keys)
-        self.assertNotIn((_3X3_NOTE_GAMES[1], "path3/1", "3x3", "Why1"), classified_keys)
-        # Legacy notes must be in classified_keys
-        self.assertIn((_NOTE_GAMES[0], "path/0", "CLAMP", ""), classified_keys)
-        self.assertIn((_NOTE_GAMES[1], "path/1", "CLAMP", ""), classified_keys)
-
-    def test_partial_message_names_failed_note_count(self):
-        """The partial message must account for notes from the failed call."""
-        legacy_fail = _shallow_result(success=False, error="API timeout", unparsed_indices=(0, 1))
-        three_ok = self._shallow_result_3x3(
-            success=True,
-            shallow_keys=[(_3X3_NOTE_GAMES[0], "path3/0", "3x3", "Why1")],
-        )
-        failed, partial, ready = self._run(legacy_fail, three_ok)
-        # Partial message must mention the 2 legacy notes that couldn't be classified
-        self.assertEqual(len(partial), 1, "shallow_partial must fire")
-        self.assertIn("2", partial[0])
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestShallowThreadTokenUsageMerge(unittest.TestCase):
-    """B2: Both calls succeed — token usage is summed correctly, including reasoning_tokens."""
-
-    def _run_both_succeed(self, legacy_usage, three_usage):
-        from app.controllers.chess_log_charts_controller import ChessLogShallowThread
-        from app.services.chess_log_shallow_service import ShallowResult
-        legacy_notes = [(i, _NOTE_GAMES[i], f"path/{i}", "CLAMP", f"note {i}") for i in range(2)]
         three_notes = [(i, _3X3_NOTE_GAMES[i], f"path3/{i}", "3x3", "w1", "w2", "w3", "w4") for i in range(2)]
         thread = ChessLogShallowThread(
             games=[], provider="anthropic", model="claude-sonnet-4-6",
             api_key="sk-test", base_url_override=None,
             config=_shallow_config(), timeout_seconds=30,
-            legacy_notes=legacy_notes, three_notes=three_notes,
+            three_notes=three_notes,
         )
-        legacy_result = ShallowResult(
+        result = ShallowResult(
             success=True,
-            shallow_keys=frozenset([(_NOTE_GAMES[0], "path/0", "CLAMP", "")]),
-            vague_keys=frozenset(),
-            error=None,
-            usage=legacy_usage,
-            model="claude-sonnet-4-6",
-            unparsed_indices=(),
-        )
-        three_result = ShallowResult(
-            success=True,
-            shallow_keys=frozenset(),
+            shallow_keys=frozenset([(_3X3_NOTE_GAMES[1], "path3/1", "3x3", "Why1")]),
             vague_keys=frozenset([(_3X3_NOTE_GAMES[0], "path3/0", "3x3", "Why4")]),
             error=None,
-            usage=three_usage,
+            usage=usage,
             model="claude-sonnet-4-6",
             unparsed_indices=(),
         )
         ready = []
-        thread.shallow_ready.connect(lambda sk, vk, ck, u: ready.append((sk, vk, ck, u)))
-        with patch("app.services.chess_log_shallow_service.classify_notes", return_value=legacy_result), \
-             patch("app.services.chess_log_shallow_service.classify_notes_3x3", return_value=three_result):
+        thread.shallow_ready.connect(lambda sk, vk, ck, u, label: ready.append((sk, vk, ck, u, label)))
+        with patch("app.services.chess_log_shallow_service.classify_notes_3x3", return_value=result):
             thread.run()
         return ready
 
-    def test_usage_tokens_are_summed(self):
-        """input and output tokens from both calls are summed."""
+    def test_usage_is_passed_through(self):
         from app.services.ai_service import TokenUsage
-        legacy_u = TokenUsage(input_tokens=100, output_tokens=50, reasoning_tokens=None, reported=True)
-        three_u = TokenUsage(input_tokens=80, output_tokens=40, reasoning_tokens=None, reported=True)
-        ready = self._run_both_succeed(legacy_u, three_u)
+        usage = TokenUsage(input_tokens=100, output_tokens=50, reasoning_tokens=200, reported=True)
+        ready = self._run(usage)
         self.assertEqual(len(ready), 1)
-        _, _, _, usage = ready[0]
-        self.assertIsNotNone(usage)
-        self.assertEqual(usage.input_tokens, 180)
-        self.assertEqual(usage.output_tokens, 90)
+        self.assertIs(ready[0][3], usage)
 
-    def test_reasoning_tokens_summed_when_both_present(self):
-        """reasoning_tokens from both calls are summed when non-None."""
-        from app.services.ai_service import TokenUsage
-        legacy_u = TokenUsage(input_tokens=100, output_tokens=50, reasoning_tokens=200, reported=True)
-        three_u = TokenUsage(input_tokens=80, output_tokens=40, reasoning_tokens=150, reported=True)
-        ready = self._run_both_succeed(legacy_u, three_u)
-        self.assertEqual(len(ready), 1)
-        _, _, _, usage = ready[0]
-        self.assertIsNotNone(usage)
-        self.assertEqual(usage.reasoning_tokens, 350)
+    def test_missing_usage_stays_none(self):
+        self.assertIsNone(self._run(None)[0][3])
 
-    def test_reasoning_tokens_none_when_neither_present(self):
-        """reasoning_tokens stays None when neither call has it."""
+    def test_shallow_and_vague_keys_are_passed_through(self):
         from app.services.ai_service import TokenUsage
-        legacy_u = TokenUsage(input_tokens=100, output_tokens=50, reasoning_tokens=None, reported=True)
-        three_u = TokenUsage(input_tokens=80, output_tokens=40, reasoning_tokens=None, reported=True)
-        ready = self._run_both_succeed(legacy_u, three_u)
-        _, _, _, usage = ready[0]
-        self.assertIsNone(usage.reasoning_tokens)
-
-    def test_merged_shallow_and_vague_contain_both_calls_results(self):
-        """shallow_keys and vague_keys each include results from both calls."""
-        from app.services.ai_service import TokenUsage
-        u = TokenUsage(input_tokens=10, output_tokens=5, reasoning_tokens=None, reported=True)
-        ready = self._run_both_succeed(u, u)
-        self.assertEqual(len(ready), 1)
-        shallow_keys, vague_keys, _, _ = ready[0]
-        self.assertIn((_NOTE_GAMES[0], "path/0", "CLAMP", ""), shallow_keys)
-        self.assertIn((_3X3_NOTE_GAMES[0], "path3/0", "3x3", "Why4"), vague_keys)
+        ready = self._run(TokenUsage(input_tokens=1, output_tokens=1, reasoning_tokens=None, reported=True))
+        shallow_keys, vague_keys, classified, _, label = ready[0]
+        self.assertEqual(shallow_keys, frozenset([(_3X3_NOTE_GAMES[1], "path3/1", "3x3", "Why1")]))
+        self.assertEqual(vague_keys, frozenset([(_3X3_NOTE_GAMES[0], "path3/0", "3x3", "Why4")]))
+        self.assertEqual(len(classified), 8)  # two notes x four answers
+        self.assertEqual(label, "Anthropic claude-sonnet-4-6")
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
@@ -1635,7 +1223,7 @@ class TestShallowThread3x3IgnoreHonouredByHash(unittest.TestCase):
         game = _make_game(entries_per_path={"0": [entry]})
         db_ctrl = _make_db_controller([game])
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
@@ -1667,7 +1255,7 @@ class TestShallowThread3x3IgnoreClearedOnEdit(unittest.TestCase):
         game = _make_game(entries_per_path={"0": [entry]})
         db_ctrl = _make_db_controller([game])
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
@@ -1686,7 +1274,7 @@ class TestShallowThread3x3IgnoreClearedOnEdit(unittest.TestCase):
 
             def start(self): pass
 
-        with patch("app.controllers.chess_log_charts_controller.ChessLogShallowThread", side_effect=FakeThread):
+        with patch("app.controllers.chess_log_tab_controller.ChessLogShallowThread", side_effect=FakeThread):
             ctrl.request_flag_shallow_notes()
 
         self.assertEqual(len(thread_kwargs), 1, "thread must have been started (moment not skipped)")
@@ -1712,7 +1300,7 @@ class TestShallowThread3x3AllAnswersIgnored(unittest.TestCase):
         game = _make_game(entries_per_path={"0": entries})
         db_ctrl = _make_db_controller([game])
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
@@ -1733,7 +1321,7 @@ class TestShallowThread3x3PartialIgnore(unittest.TestCase):
     """Why1 ignored, Why4 not — moment is sent; Why1 verdict discarded, Why4 kept."""
 
     def test_partial_ignore_discards_only_ignored_answers(self):
-        from app.controllers.chess_log_charts_controller import ChessLogShallowThread
+        from app.controllers.chess_log_tab_controller import ChessLogShallowThread
         from app.services.chess_log_shallow_service import ShallowResult
         from app.services.ai_service import TokenUsage
 
@@ -1747,7 +1335,7 @@ class TestShallowThread3x3PartialIgnore(unittest.TestCase):
             games=[], provider="anthropic", model="claude-sonnet-4-6",
             api_key="sk-test", base_url_override=None,
             config=_shallow_config(), timeout_seconds=30,
-            legacy_notes=[], three_notes=three_notes,
+            three_notes=three_notes,
             three_ignored_sets=three_ignored_sets,
         )
 
@@ -1782,7 +1370,7 @@ class TestShallowThread3x3EmptyWhyRow(unittest.TestCase):
     """Blank Why1 + populated Why4 → no Why1 key in shallow_keys."""
 
     def test_blank_why1_not_in_shallow_keys(self):
-        from app.controllers.chess_log_charts_controller import ChessLogShallowThread
+        from app.controllers.chess_log_tab_controller import ChessLogShallowThread
         from app.services.chess_log_shallow_service import ShallowResult
         from app.services.ai_service import TokenUsage
 
@@ -1791,7 +1379,7 @@ class TestShallowThread3x3EmptyWhyRow(unittest.TestCase):
             games=[], provider="anthropic", model="claude-sonnet-4-6",
             api_key="sk-test", base_url_override=None,
             config=_shallow_config(), timeout_seconds=30,
-            legacy_notes=[], three_notes=three_notes,
+            three_notes=three_notes,
         )
 
         three_ok = ShallowResult(
@@ -1822,20 +1410,17 @@ class TestShallowThreadFailedResultBypassesUnparsedIndices(unittest.TestCase):
     """B11: success=False → all notes unjudged regardless of unparsed_indices value."""
 
     def test_failed_result_with_empty_unparsed_produces_no_classified_keys(self):
-        from app.controllers.chess_log_charts_controller import ChessLogShallowThread
+        from app.controllers.chess_log_tab_controller import ChessLogShallowThread
         from app.services.chess_log_shallow_service import ShallowResult
         from app.services.ai_service import TokenUsage
 
-        legacy_notes = [(i, i + 1, f"path/{i}", "CLAMP", f"note {i}") for i in range(2)]
-        three_notes = [(0, 10, "path3/0", "3x3", "w1", "w2", "w3", "w4")]
-
+        three_notes = [(0, _3X3_NOTE_GAMES[0], "path3/0", "3x3", "w1", "w2", "w3", "w4")]
         thread = ChessLogShallowThread(
             games=[], provider="anthropic", model="claude-sonnet-4-6",
             api_key="sk-test", base_url_override=None,
             config=_shallow_config(), timeout_seconds=30,
-            legacy_notes=legacy_notes, three_notes=three_notes,
+            three_notes=three_notes,
         )
-
         three_fail = ShallowResult(
             success=False,
             shallow_keys=frozenset(),
@@ -1845,29 +1430,17 @@ class TestShallowThreadFailedResultBypassesUnparsedIndices(unittest.TestCase):
             model="claude-sonnet-4-6",
             unparsed_indices=(),  # empty — must NOT be trusted since success=False
         )
-        legacy_ok = ShallowResult(
-            success=True,
-            shallow_keys=frozenset([(1, "path/0", "CLAMP", "")]),
-            vague_keys=frozenset(),
-            error=None,
-            usage=TokenUsage(input_tokens=5, output_tokens=3, reasoning_tokens=None, reported=True),
-            model="claude-sonnet-4-6",
-            unparsed_indices=(),
-        )
+        ready, failed, salvaged = [], [], []
+        thread.shallow_ready.connect(lambda sk, vk, ck, u, label: ready.append(ck))
+        thread.shallow_failed.connect(failed.append)
+        thread.shallow_salvaged.connect(lambda sk, vk, ck, u, label: salvaged.append(ck))
 
-        received = []
-        thread.shallow_ready.connect(lambda sk, vk, ck, u: received.append((sk, vk, ck, u)))
-
-        with patch("app.services.chess_log_shallow_service.classify_notes", return_value=legacy_ok), \
-             patch("app.services.chess_log_shallow_service.classify_notes_3x3", return_value=three_fail):
+        with patch("app.services.chess_log_shallow_service.classify_notes_3x3", return_value=three_fail):
             thread.run()
 
-        self.assertEqual(len(received), 1)
-        _, _, ck, _ = received[0]
-        # 3x3 notes must NOT be in classified_keys (success=False overrides empty unparsed_indices)
-        self.assertNotIn((10, "path3/0", "3x3", "Why1"), ck)
-        # Legacy notes should still be in classified_keys
-        self.assertIn((1, "path/0", "CLAMP", ""), ck)
+        self.assertEqual(failed, ["API timeout"])
+        self.assertEqual(ready, [], "a failed call classified nothing")
+        self.assertEqual(salvaged, [])
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
@@ -1879,18 +1452,17 @@ class TestNarrativeMetadataCache(unittest.TestCase):
         db_ctrl = MagicMock()
         db_ctrl.get_active_database.return_value = None
         db_ctrl.get_panel_model.return_value = None
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._start_dropdown_worker = MagicMock()
         ctrl._cancel_dropdown_worker = MagicMock()
         return ctrl
 
     def test_metadata_cleared_initially(self):
         ctrl = self._make_controller()
-        generated_at, model_label, n, g, m, s, has_3x3 = ctrl.get_last_narrative_metadata()
+        generated_at, model_label, n, g, m, s = ctrl.get_last_narrative_metadata()
         self.assertEqual(generated_at, "")
         self.assertEqual(model_label, "")
         self.assertEqual((n, g, m, s), (0, 0, 0, 0))
-        self.assertFalse(has_3x3)
 
     def test_metadata_captured_on_narrative_ready(self):
         from unittest.mock import patch
@@ -1902,15 +1474,14 @@ class TestNarrativeMetadataCache(unittest.TestCase):
         ctrl._resolve_games = MagicMock(return_value=[])
 
         with patch(
-            "app.controllers.chess_log_charts_controller.compute_narrative_counts",
-            return_value=(5, 3, 8, 4, False),
+            "app.controllers.chess_log_tab_controller.compute_narrative_counts",
+            return_value=(5, 3, 8, 4),
         ):
             ctrl._on_narrative_thread_ready("Narrative text", [], None)
 
-        _, model_label, n, g, m, s, has_3x3 = ctrl.get_last_narrative_metadata()
+        _, model_label, n, g, m, s = ctrl.get_last_narrative_metadata()
         self.assertEqual(model_label, "Anthropic claude-opus-4-7")
         self.assertEqual((n, g, m, s), (5, 3, 8, 4))
-        self.assertFalse(has_3x3)
 
     def test_metadata_generated_at_is_set(self):
         from unittest.mock import patch
@@ -1920,12 +1491,12 @@ class TestNarrativeMetadataCache(unittest.TestCase):
         ctrl._resolve_games = MagicMock(return_value=[])
 
         with patch(
-            "app.controllers.chess_log_charts_controller.compute_narrative_counts",
-            return_value=(0, 0, 0, 0, False),
+            "app.controllers.chess_log_tab_controller.compute_narrative_counts",
+            return_value=(0, 0, 0, 0),
         ):
             ctrl._on_narrative_thread_ready("text", [], None)
 
-        generated_at, _, _, _, _, _, _ = ctrl.get_last_narrative_metadata()
+        generated_at, _, _, _, _, _ = ctrl.get_last_narrative_metadata()
         self.assertRegex(generated_at, r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
 
     def test_metadata_unchanged_after_resolve_games_changes(self):
@@ -1936,14 +1507,14 @@ class TestNarrativeMetadataCache(unittest.TestCase):
         ctrl._resolve_games = MagicMock(return_value=[])
 
         with patch(
-            "app.controllers.chess_log_charts_controller.compute_narrative_counts",
-            return_value=(6, 5, 5, 3, False),
+            "app.controllers.chess_log_tab_controller.compute_narrative_counts",
+            return_value=(6, 5, 5, 3),
         ):
             ctrl._on_narrative_thread_ready("text", [], None)
 
         # Now change what _resolve_games would return — shouldn't affect cached counts.
         ctrl._resolve_games = MagicMock(return_value=["extra_game"])
-        _, _, n, g, m, s, _ = ctrl.get_last_narrative_metadata()
+        _, _, n, g, m, s = ctrl.get_last_narrative_metadata()
         self.assertEqual((n, g, m, s), (6, 5, 5, 3))
 
     def test_metadata_cleared_on_failed_narrative(self):
@@ -1954,18 +1525,17 @@ class TestNarrativeMetadataCache(unittest.TestCase):
 
         # First, set some values.
         with patch(
-            "app.controllers.chess_log_charts_controller.compute_narrative_counts",
-            return_value=(3, 2, 4, 1, False),
+            "app.controllers.chess_log_tab_controller.compute_narrative_counts",
+            return_value=(3, 2, 4, 1),
         ):
             ctrl._on_narrative_thread_ready("text", [], None)
 
         # Now fail.
         ctrl._on_narrative_thread_failed("error")
-        generated_at, model_label, n, g, m, s, has_3x3 = ctrl.get_last_narrative_metadata()
+        generated_at, model_label, n, g, m, s = ctrl.get_last_narrative_metadata()
         self.assertEqual(generated_at, "")
         self.assertEqual(model_label, "")
         self.assertEqual((n, g, m, s), (0, 0, 0, 0))
-        self.assertFalse(has_3x3)
 
     def test_metadata_cleared_on_source_change(self):
         from unittest.mock import patch
@@ -1974,24 +1544,23 @@ class TestNarrativeMetadataCache(unittest.TestCase):
         ctrl._resolve_games = MagicMock(return_value=[])
 
         with patch(
-            "app.controllers.chess_log_charts_controller.compute_narrative_counts",
-            return_value=(3, 2, 4, 1, False),
+            "app.controllers.chess_log_tab_controller.compute_narrative_counts",
+            return_value=(3, 2, 4, 1),
         ):
             ctrl._on_narrative_thread_ready("text", [], None)
 
         ctrl.set_source_selection(0)
-        _, _, n, g, m, s, has_3x3 = ctrl.get_last_narrative_metadata()
+        _, _, n, g, m, s = ctrl.get_last_narrative_metadata()
         self.assertEqual((n, g, m, s), (0, 0, 0, 0))
-        self.assertFalse(has_3x3)
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
 class TestInFlightGuard(unittest.TestCase):
     """#77: narrative/shallow results arriving after game-set change must be discarded."""
 
-    def _make_controller(self) -> "ChessLogChartsController":
+    def _make_controller(self) -> "ChessLogTabController":
         db_ctrl = _make_db_controller([])
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._start_dropdown_worker = MagicMock()
         ctrl._cancel_dropdown_worker = MagicMock()
         return ctrl
@@ -2011,8 +1580,8 @@ class TestInFlightGuard(unittest.TestCase):
         ctrl._clear_result_cache()  # game set changed; gen advances past launch_gen
 
         with patch(
-            "app.controllers.chess_log_charts_controller.compute_narrative_counts",
-            return_value=(0, 0, 0, 0, False),
+            "app.controllers.chess_log_tab_controller.compute_narrative_counts",
+            return_value=(0, 0, 0, 0),
         ):
             ctrl._on_narrative_thread_ready("Stale narrative", [], None)
 
@@ -2031,8 +1600,8 @@ class TestInFlightGuard(unittest.TestCase):
         ctrl._narrative_launch_gen = ctrl._game_set_generation  # same generation
 
         with patch(
-            "app.controllers.chess_log_charts_controller.compute_narrative_counts",
-            return_value=(0, 0, 0, 0, False),
+            "app.controllers.chess_log_tab_controller.compute_narrative_counts",
+            return_value=(0, 0, 0, 0),
         ):
             ctrl._on_narrative_thread_ready("Fresh narrative", [], None)
 
@@ -2054,7 +1623,7 @@ class TestInFlightGuard(unittest.TestCase):
 
         game = GameData(game_number=1)
         ctrl._on_shallow_thread_ready(
-            frozenset([(game, "k", "CLAMP", "")]), frozenset(), frozenset(), None
+            frozenset([(game, "k", "3x3", "Why1")]), frozenset(), frozenset(), None
         )
 
         self.assertEqual(received, [], "stale shallow result must not be emitted")
@@ -2070,7 +1639,7 @@ class TestInFlightGuard(unittest.TestCase):
         ctrl._shallow_launch_gen = ctrl._game_set_generation  # same generation
 
         game = GameData(game_number=1)
-        shallow_keys = frozenset([(game, "k", "CLAMP", "")])
+        shallow_keys = frozenset([(game, "k", "3x3", "Why1")])
         ctrl._on_shallow_thread_ready(shallow_keys, frozenset(), frozenset(), None)
 
         self.assertEqual(len(received), 1)
@@ -2098,9 +1667,9 @@ class TestInFlightGuardViaRealStartPaths(unittest.TestCase):
 
     _PROVIDER_TUPLE = ("anthropic", "claude-opus-4-5", "fake-key", None)
 
-    def _make_controller(self) -> "ChessLogChartsController":
+    def _make_controller(self) -> "ChessLogTabController":
         db_ctrl = _make_db_controller([_make_game()])
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._start_dropdown_worker = MagicMock()
         ctrl._cancel_dropdown_worker = MagicMock()
         ctrl._source_selection = 1
@@ -2124,15 +1693,15 @@ class TestInFlightGuardViaRealStartPaths(unittest.TestCase):
         received = []
         ctrl.narrative_ready.connect(lambda n, f, u: received.append(n))
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogNarrativeThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogNarrativeThread",
                    return_value=fake_thread):
             ctrl.request_narrative()  # stamp: launch_gen = 1
 
         # No further game-set change — result must be accepted
-        with patch("app.controllers.chess_log_charts_controller.compute_narrative_counts",
-                   return_value=(0, 0, 0, 0, False)):
+        with patch("app.controllers.chess_log_tab_controller.compute_narrative_counts",
+                   return_value=(0, 0, 0, 0)):
             fake_thread.narrative_ready.emit("Fresh", [], None)
 
         self.assertEqual(len(received), 1,
@@ -2146,17 +1715,17 @@ class TestInFlightGuardViaRealStartPaths(unittest.TestCase):
         received = []
         ctrl.narrative_ready.connect(lambda n, f, u: received.append(n))
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogNarrativeThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogNarrativeThread",
                    return_value=fake_thread):
             ctrl.request_narrative()
 
         # Game set changes while thread is "running"
         ctrl._clear_result_cache()
 
-        with patch("app.controllers.chess_log_charts_controller.compute_narrative_counts",
-                   return_value=(0, 0, 0, 0, False)):
+        with patch("app.controllers.chess_log_tab_controller.compute_narrative_counts",
+                   return_value=(0, 0, 0, 0)):
             fake_thread.narrative_ready.emit("Stale", [], None)
 
         self.assertEqual(received, [], "stale narrative from real start path must be dropped")
@@ -2176,19 +1745,19 @@ class TestInFlightGuardViaRealStartPaths(unittest.TestCase):
         received = []
         ctrl.shallow_ready.connect(lambda k, vk, ck, u: received.append(k))
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogShallowThread",
                    return_value=fake_thread), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogChartsController"
+             patch("app.controllers.chess_log_tab_controller.ChessLogTabController"
                    ".get_tags_for_game", return_value={}), \
              patch("app.services.chess_log_shallow_service.build_notes",
-                   return_value=([("n",)], [], [])):
+                   return_value=([("n",)], [])):
             ctrl.request_flag_shallow_notes()  # stamp: launch_gen = 1
 
         # No further game-set change — result must be accepted
         game = GameData(game_number=1)
-        shallow_keys = frozenset([(game, "k", "CLAMP", "")])
+        shallow_keys = frozenset([(game, "k", "3x3", "Why1")])
         fake_thread.shallow_ready.emit(shallow_keys, frozenset(), frozenset(), None, "")
 
         self.assertEqual(len(received), 1,
@@ -2202,21 +1771,21 @@ class TestInFlightGuardViaRealStartPaths(unittest.TestCase):
         received = []
         ctrl.shallow_ready.connect(lambda k, vk, ck, u: received.append(k))
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogShallowThread",
                    return_value=fake_thread), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogChartsController"
+             patch("app.controllers.chess_log_tab_controller.ChessLogTabController"
                    ".get_tags_for_game", return_value={}), \
              patch("app.services.chess_log_shallow_service.build_notes",
-                   return_value=([("n",)], [], [])):
+                   return_value=([("n",)], [])):
             ctrl.request_flag_shallow_notes()
 
         # Game set changes while thread is "running"
         ctrl._clear_result_cache()
 
         game = GameData(game_number=1)
-        fake_thread.shallow_ready.emit(frozenset([(game, "k", "CLAMP", "")]), frozenset(), frozenset(), None, "")
+        fake_thread.shallow_ready.emit(frozenset([(game, "k", "3x3", "Why1")]), frozenset(), frozenset(), None, "")
 
         self.assertEqual(received, [], "stale shallow result from real start path must be dropped")
 
@@ -2229,14 +1798,14 @@ class TestInFlightGuardViaRealStartPaths(unittest.TestCase):
         received = []
         ctrl.shallow_partial.connect(received.append)
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogShallowThread",
                    return_value=fake_thread), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogChartsController"
+             patch("app.controllers.chess_log_tab_controller.ChessLogTabController"
                    ".get_tags_for_game", return_value={}), \
              patch("app.services.chess_log_shallow_service.build_notes",
-                   return_value=([("n",)], [], [])):
+                   return_value=([("n",)], [])):
             ctrl.request_flag_shallow_notes()
 
         ctrl._clear_result_cache()
@@ -2244,37 +1813,30 @@ class TestInFlightGuardViaRealStartPaths(unittest.TestCase):
 
         self.assertEqual(received, [], "stale shallow_partial must be dropped by _on_shallow_thread_partial")
 
-    # --- positive control: chart option change does not block a fresh narrative ---
+    # --- positive control: a settings change does not block a fresh narrative ---
 
-    def test_positive_control_chart_option_does_not_block_narrative(self):
-        """A chart option change via the real set_user_settings path must not advance the generation.
-
-        Real path: menu action → ChessLogChartsMenuController._apply()
-        → UserSettingsService.update_chess_log_charts_settings()
-        → chess_log_charts_changed signal → set_user_settings() → _selection_debounce.start()
-        (no _clear_result_cache call anywhere in that chain).
-        """
+    def test_positive_control_settings_change_does_not_block_narrative(self):
+        """A settings reload via set_user_settings must not advance the generation
+        (no _clear_result_cache call anywhere in that path)."""
         ctrl = self._make_controller()
         fake_thread = _FakeNarrativeThread()
         received = []
         ctrl.narrative_ready.connect(lambda n, f, u: received.append(n))
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogNarrativeThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogNarrativeThread",
                    return_value=fake_thread):
             ctrl.request_narrative()
 
-        # Real chart option path: set_user_settings with a changed chart setting
-        # Default x_axis_mode is "uniform_bins"; switching to "calendar_linear" changes it.
         # resolve_default_provider({...}) returns None (no AI key) — harmless for this test.
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"progression_x_axis_mode": "calendar_linear"}}})
+        _set_user_settings(ctrl, {})
 
-        with patch("app.controllers.chess_log_charts_controller.compute_narrative_counts",
-                   return_value=(0, 0, 0, 0, False)):
+        with patch("app.controllers.chess_log_tab_controller.compute_narrative_counts",
+                   return_value=(0, 0, 0, 0)):
             fake_thread.narrative_ready.emit("Fresh", [], None)
 
-        self.assertEqual(len(received), 1, "narrative after chart option change must not be blocked")
+        self.assertEqual(len(received), 1, "narrative after a settings change must not be blocked")
         self.assertEqual(received[0], "Fresh")
 
 
@@ -2284,9 +1846,9 @@ class TestStaleFailureGuard(unittest.TestCase):
 
     _PROVIDER_TUPLE = ("anthropic", "claude-opus-4-5", "fake-key", None)
 
-    def _make_controller(self) -> "ChessLogChartsController":
+    def _make_controller(self) -> "ChessLogTabController":
         db_ctrl = _make_db_controller([_make_game()])
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._start_dropdown_worker = MagicMock()
         ctrl._cancel_dropdown_worker = MagicMock()
         ctrl._source_selection = 1
@@ -2303,9 +1865,9 @@ class TestStaleFailureGuard(unittest.TestCase):
         received = []
         ctrl.narrative_failed.connect(received.append)
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogNarrativeThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogNarrativeThread",
                    return_value=fake_thread):
             ctrl.request_narrative()
 
@@ -2321,9 +1883,9 @@ class TestStaleFailureGuard(unittest.TestCase):
         received = []
         ctrl.narrative_failed.connect(received.append)
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogNarrativeThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogNarrativeThread",
                    return_value=fake_thread):
             ctrl.request_narrative()
 
@@ -2341,14 +1903,14 @@ class TestStaleFailureGuard(unittest.TestCase):
         received = []
         ctrl.shallow_failed.connect(received.append)
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogShallowThread",
                    return_value=fake_thread), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogChartsController"
+             patch("app.controllers.chess_log_tab_controller.ChessLogTabController"
                    ".get_tags_for_game", return_value={}), \
              patch("app.services.chess_log_shallow_service.build_notes",
-                   return_value=([("n",)], [], [])):
+                   return_value=([("n",)], [])):
             ctrl.request_flag_shallow_notes()
 
         ctrl.set_player_selection("Bob")  # game-set change via real public path
@@ -2363,14 +1925,14 @@ class TestStaleFailureGuard(unittest.TestCase):
         received = []
         ctrl.shallow_failed.connect(received.append)
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogShallowThread",
                    return_value=fake_thread), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogChartsController"
+             patch("app.controllers.chess_log_tab_controller.ChessLogTabController"
                    ".get_tags_for_game", return_value={}), \
              patch("app.services.chess_log_shallow_service.build_notes",
-                   return_value=([("n",)], [], [])):
+                   return_value=([("n",)], [])):
             ctrl.request_flag_shallow_notes()
 
         fake_thread.shallow_failed.emit("API error")
@@ -2385,9 +1947,9 @@ class TestStaleFailureGuard(unittest.TestCase):
         ctrl = self._make_controller()
         fake_thread = _FakeNarrativeThread()
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogNarrativeThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogNarrativeThread",
                    return_value=fake_thread):
             ctrl.request_narrative()
 
@@ -2404,14 +1966,14 @@ class TestStaleFailureGuard(unittest.TestCase):
         ctrl = self._make_controller()
         fake_thread = _FakeShallowThread()
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=self._PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogShallowThread",
                    return_value=fake_thread), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogChartsController"
+             patch("app.controllers.chess_log_tab_controller.ChessLogTabController"
                    ".get_tags_for_game", return_value={}), \
              patch("app.services.chess_log_shallow_service.build_notes",
-                   return_value=([("n",)], [], [])):
+                   return_value=([("n",)], [])):
             ctrl.request_flag_shallow_notes()
 
         self.assertIsNotNone(ctrl._shallow_thread)
@@ -2425,25 +1987,21 @@ class TestStaleFailureGuard(unittest.TestCase):
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
 class TestGameSetKeyInvalidation(unittest.TestCase):
-    """#77 Part B: _schedule_charts_refresh auto-clears results when the resolved game set changes."""
+    """#77 Part B: _check_game_set_changed auto-clears results when the resolved game set changes."""
 
-    def _make_controller(self) -> "ChessLogChartsController":
+    def _make_controller(self) -> "ChessLogTabController":
         db_ctrl = _make_db_controller([])
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._start_dropdown_worker = MagicMock()
         ctrl._cancel_dropdown_worker = MagicMock()
-        ctrl._cancel_agg_worker = MagicMock()
         ctrl._source_selection = 1
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
         return ctrl
 
     def _run_schedule(self, ctrl, games):
-        """Call _schedule_charts_refresh with given games, mocking the agg worker."""
-        with patch("app.controllers.chess_log_charts_controller.ChessLogAggregationWorker") as MockWorker:
-            mock_w = MagicMock()
-            MockWorker.return_value = mock_w
-            ctrl._schedule_charts_refresh(games=games)
+        """Call _check_game_set_changed with the given games."""
+        ctrl._check_game_set_changed(games=games)
 
     # --- different game set clears (source 1 as representative) ---
 
@@ -2555,7 +2113,7 @@ class TestGameSetKeyInvalidation(unittest.TestCase):
     # --- first refresh never clears (no prior key) ---
 
     def test_first_refresh_never_clears(self):
-        """Initial chart load must not emit results_invalidated (no prior key)."""
+        """The first game-set check must not emit results_invalidated (no prior key)."""
         ctrl = self._make_controller()
         ctrl._cached_narrative = "Cached from prior session"
         games = [_make_game(white="Alice")]
@@ -2566,10 +2124,10 @@ class TestGameSetKeyInvalidation(unittest.TestCase):
 
         self.assertEqual(invalidated, [], "first load must not invalidate")
 
-    # --- positive control: chart option change keeps results ---
+    # --- positive control: a settings change keeps results ---
 
-    def test_chart_option_change_keeps_results(self):
-        """A chart option change (set_user_settings real path) must not invalidate results."""
+    def test_settings_change_keeps_results(self):
+        """Reloading settings (set_user_settings) must not invalidate results."""
         ctrl = self._make_controller()
         games = [_make_game(white="Alice")]
 
@@ -2579,7 +2137,7 @@ class TestGameSetKeyInvalidation(unittest.TestCase):
 
         invalidated = []
         ctrl.results_invalidated.connect(lambda: invalidated.append(True))
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"progression_x_axis_mode": "calendar_linear"}}})
+        _set_user_settings(ctrl, {})
 
         self.assertEqual(ctrl._cached_narrative, "Result to keep")
         self.assertEqual(ctrl._game_set_generation, gen0)
@@ -2588,7 +2146,7 @@ class TestGameSetKeyInvalidation(unittest.TestCase):
     # --- mid-run: narrative started on game set A, game set changes → result dropped ---
 
     def test_mid_run_narrative_dropped_when_game_set_key_changes(self):
-        """Narrative started on game set A is dropped when _schedule_charts_refresh detects B."""
+        """Narrative started on game set A is dropped when _check_game_set_changed detects B."""
         _PROVIDER_TUPLE = ("anthropic", "claude-opus-4-5", "fake-key", None)
         ctrl = self._make_controller()
         games1 = [_make_game(white="Alice")]
@@ -2599,17 +2157,17 @@ class TestGameSetKeyInvalidation(unittest.TestCase):
         received = []
         ctrl.narrative_ready.connect(lambda n, f, u: received.append(n))
 
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=_PROVIDER_TUPLE), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogNarrativeThread",
+             patch("app.controllers.chess_log_tab_controller.ChessLogNarrativeThread",
                    return_value=fake_thread):
             ctrl.request_narrative()
 
-        # Game set changes mid-run via _schedule_charts_refresh detecting different objects
+        # Game set changes mid-run via _check_game_set_changed detecting different objects
         self._run_schedule(ctrl, games2)
 
-        with patch("app.controllers.chess_log_charts_controller.compute_narrative_counts",
-                   return_value=(0, 0, 0, 0, False)):
+        with patch("app.controllers.chess_log_tab_controller.compute_narrative_counts",
+                   return_value=(0, 0, 0, 0)):
             fake_thread.narrative_ready.emit("Stale from old set", [], None)
 
         self.assertEqual(received, [], "narrative from old game set must be dropped")
@@ -2621,7 +2179,7 @@ class TestGameSetKeyStability(unittest.TestCase):
 
     Validates that frozenset(id(g) for g in games) is a stable key for each source:
     the key must equal itself across calls when nothing changed, so that
-    _schedule_charts_refresh does not falsely detect a game-set change and
+    _check_game_set_changed does not falsely detect a game-set change and
     clear cached results.
     """
 
@@ -2633,7 +2191,7 @@ class TestGameSetKeyStability(unittest.TestCase):
         db._games = [game1, game2]
         return db, [game1, game2]
 
-    def _make_ctrl(self, source: int) -> "ChessLogChartsController":
+    def _make_ctrl(self, source: int) -> "ChessLogTabController":
         """Controller backed by a real DatabaseModel; sources 3/4 use a fixed callback."""
         db, games = self._make_db_with_games()
         panel = MagicMock()
@@ -2641,10 +2199,9 @@ class TestGameSetKeyStability(unittest.TestCase):
         db_ctrl = MagicMock()
         db_ctrl.get_active_database.return_value = db
         db_ctrl.get_panel_model.return_value = panel
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._start_dropdown_worker = MagicMock()
         ctrl._cancel_dropdown_worker = MagicMock()
-        ctrl._cancel_agg_worker = MagicMock()
         ctrl._source_selection = source
         ctrl._player_explicit_selected = True
         ctrl._current_player = "Alice"
@@ -2695,17 +2252,15 @@ class TestGameSetKeyStability(unittest.TestCase):
                          "source 4: GameData object identities must be stable across calls")
 
     # ------------------------------------------------------------------
-    # Debounce actually fires: same game set after chart option → no clear
+    # Debounce actually fires: same game set after a settings change → no clear
     # ------------------------------------------------------------------
 
     def _fire_debounce_with_patched_worker(self, ctrl):
-        """Invoke _on_selection_debounced() with ChessLogAggregationWorker mocked out."""
-        with patch("app.controllers.chess_log_charts_controller.ChessLogAggregationWorker") as MockWorker:
-            MockWorker.return_value = MagicMock()
-            ctrl._on_selection_debounced()
+        """Invoke _on_selection_debounced() (the dropdown worker is mocked in _make_ctrl)."""
+        ctrl._on_selection_debounced()
 
     def _run_debounce_test(self, source: int):
-        """Set up, fire debounce once to seed key, cache narrative, change chart option,
+        """Set up, fire debounce once to seed key, cache narrative, reload settings,
         fire debounce again, return (ctrl, gen_before, invalidated_list)."""
         ctrl = self._make_ctrl(source)
 
@@ -2717,8 +2272,8 @@ class TestGameSetKeyStability(unittest.TestCase):
         invalidated = []
         ctrl.results_invalidated.connect(lambda: invalidated.append(True))
 
-        # Chart option change via real set_user_settings path (starts debounce timer)
-        _set_user_settings(ctrl, {"chess_log": {"charts": {"progression_x_axis_mode": "calendar_linear"}}})
+        # Settings reload via the real set_user_settings path
+        _set_user_settings(ctrl, {})
 
         # Fire debounce slot directly — same game objects, key must match
         self._fire_debounce_with_patched_worker(ctrl)
@@ -2726,7 +2281,7 @@ class TestGameSetKeyStability(unittest.TestCase):
         return ctrl, gen0, invalidated
 
     def test_source3_debounce_fires_keeps_narrative(self):
-        """Source 3: debounce fires after chart option change with unchanged games → narrative kept."""
+        """Source 3: debounce fires after a settings reload with unchanged games → narrative kept."""
         ctrl, gen0, invalidated = self._run_debounce_test(3)
         self.assertEqual(ctrl._cached_narrative, "Cached narrative",
                          "narrative must be preserved when game set unchanged")
@@ -2736,7 +2291,7 @@ class TestGameSetKeyStability(unittest.TestCase):
                          "results_invalidated must not fire when game set unchanged")
 
     def test_source1_debounce_fires_keeps_narrative(self):
-        """Source 1: debounce fires after chart option change with unchanged games → narrative kept."""
+        """Source 1: debounce fires after a settings reload with unchanged games → narrative kept."""
         ctrl, gen0, invalidated = self._run_debounce_test(1)
         self.assertEqual(ctrl._cached_narrative, "Cached narrative",
                          "narrative must be preserved when game set unchanged")
@@ -2747,122 +2302,14 @@ class TestGameSetKeyStability(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogAggregationWorkerReasonCodes(unittest.TestCase):
-    """Worker emits the correct reason strings for each empty-result scenario."""
-
-    def _run_worker(self, games, player="Alice"):
-        """Run ChessLogAggregationWorker synchronously; return (reason, skipped)."""
-        from PyQt6.QtCore import QEventLoop
-        reasons = []
-        skipped = []
-        snapshot = {id(g): ChessLogStorageService.load_resolved_paths(g) for g in games}
-        worker = ChessLogAggregationWorker(
-            games=games, player=player, color_filter="both", chart_cfg={},
-            snapshot=snapshot,
-        )
-        worker.charts_unavailable.connect(reasons.append)
-        worker.charts_skipped.connect(skipped.append)
-        loop = QEventLoop()
-        worker.finished.connect(loop.quit)
-        worker.start()
-        loop.exec()
-        return reasons, skipped
-
-    def _dated_clamp_game(self):
-        return _make_game(entries_per_path={"0": [_clamp(cat="C")]})
-
-    def _undated_clamp_game(self):
-        pgn = (
-            '[Event "Test"]\n[Site "?"]\n[Date "????.??.??"]\n'
-            '[Round "?"]\n[White "Alice"]\n[Black "Bob"]\n'
-            '[Result "*"]\n\n1. e4 *\n'
-        )
-        game = GameData(game_number=1, pgn=pgn, white="Alice", black="Bob", date="????.??.??")
-        ChessLogStorageService.store_tags(game, {"0": [ChessLogStorageService.make_entry("CLAMP", "C")]})
-        return game
-
-    def test_no_games_emits_no_data(self):
-        reasons, _ = self._run_worker([])
-        self.assertEqual(reasons, ["no_data"])
-
-    def test_all_undated_clamp_emits_no_dated_reason(self):
-        games = [self._undated_clamp_game() for _ in range(4)]
-        reasons, _ = self._run_worker(games)
-        self.assertEqual(len(reasons), 1)
-        self.assertTrue(reasons[0].startswith("no_dated_clamp_cct:"))
-
-    def test_all_undated_clamp_reason_encodes_count(self):
-        games = [self._undated_clamp_game() for _ in range(4)]
-        reasons, _ = self._run_worker(games)
-        parts = reasons[0].split(":")
-        self.assertEqual(parts[1], "4")
-
-    def test_dated_games_emit_charts_updated_and_skipped(self):
-        from PyQt6.QtCore import QEventLoop
-        updated = []
-        skipped = []
-        games = [self._dated_clamp_game()]
-        snapshot = {id(g): ChessLogStorageService.load_resolved_paths(g) for g in games}
-        worker = ChessLogAggregationWorker(
-            games=games, player="Alice", color_filter="both", chart_cfg={},
-            snapshot=snapshot,
-        )
-        worker.charts_updated.connect(updated.append)
-        worker.charts_skipped.connect(skipped.append)
-        loop = QEventLoop()
-        worker.finished.connect(loop.quit)
-        worker.start()
-        loop.exec()
-        self.assertEqual(len(updated), 1)
-        self.assertEqual(skipped, [0])
-
-    def test_mixed_dated_and_undated_emits_skipped_count(self):
-        from PyQt6.QtCore import QEventLoop
-        skipped = []
-        games = [self._dated_clamp_game(), self._undated_clamp_game(), self._undated_clamp_game()]
-        snapshot = {id(g): ChessLogStorageService.load_resolved_paths(g) for g in games}
-        worker = ChessLogAggregationWorker(
-            games=games, player="Alice", color_filter="both", chart_cfg={},
-            snapshot=snapshot,
-        )
-        worker.charts_skipped.connect(skipped.append)
-        loop = QEventLoop()
-        worker.finished.connect(loop.quit)
-        worker.start()
-        loop.exec()
-        self.assertEqual(skipped, [2])
-
-    def test_cancelled_worker_emits_no_signals(self):
-        from PyQt6.QtCore import QEventLoop
-        updated = []
-        reasons = []
-        skipped = []
-        worker = ChessLogAggregationWorker(
-            games=[self._dated_clamp_game()], player="Alice", color_filter="both", chart_cfg={}
-        )
-        worker.charts_updated.connect(updated.append)
-        worker.charts_unavailable.connect(reasons.append)
-        worker.charts_skipped.connect(skipped.append)
-        loop = QEventLoop()
-        worker.finished.connect(loop.quit)
-        worker.cancel()
-        worker.start()
-        loop.exec()
-        self.assertEqual(updated, [], "cancelled worker must not emit charts_updated")
-        self.assertEqual(reasons, [], "cancelled worker must not emit charts_unavailable")
-        self.assertEqual(skipped, [], "cancelled worker must not emit charts_skipped")
-
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
 class TestColorFilterInvalidatesResults(unittest.TestCase):
     """set_color_filter clears cached results and tells the view (C5)."""
 
     def test_set_color_filter_clears_cache_and_emits_results_invalidated(self):
-        ctrl = ChessLogChartsController(config={}, database_controller=_make_db_controller([]))
+        ctrl = ChessLogTabController(config={}, database_controller=_make_db_controller([]))
         ctrl._kick_debounce = MagicMock()
         ctrl._cached_narrative = "old narrative"
-        ctrl._cached_shallow_keys = frozenset([("g", "0", "CLAMP", "")])
+        ctrl._cached_shallow_keys = frozenset([("g", "0", "3x3", "Why1")])
         received = []
         ctrl.results_invalidated.connect(lambda: received.append(True))
         generation = ctrl._game_set_generation
@@ -2880,14 +2327,14 @@ class TestGetTagsForGameRequiresController(unittest.TestCase):
     """get_tags_for_game has no storage fallback: the injected controller is required (C5)."""
 
     def test_raises_without_injected_controller(self):
-        ctrl = _RealChessLogChartsController(
+        ctrl = _RealChessLogTabController(
             config={}, database_controller=_make_db_controller([])
         )
         with self.assertRaises(RuntimeError):
             ctrl.get_tags_for_game(_make_game())
 
     def test_delegates_to_injected_controller(self):
-        ctrl = _RealChessLogChartsController(
+        ctrl = _RealChessLogTabController(
             config={}, database_controller=_make_db_controller([])
         )
         cl = MagicMock()
@@ -2922,7 +2369,7 @@ class TestNarrativeCountsFromRequestSnapshot(unittest.TestCase):
                 pass
 
         with patch(
-            "app.controllers.chess_log_charts_controller.ChessLogNarrativeThread",
+            "app.controllers.chess_log_tab_controller.ChessLogNarrativeThread",
             side_effect=FakeThread,
         ):
             ctrl.request_narrative()
@@ -2930,11 +2377,11 @@ class TestNarrativeCountsFromRequestSnapshot(unittest.TestCase):
     def test_counts_match_request_time_snapshot_after_live_edit(self):
         game = _make_game()
         game.has_chess_log_tags = True
-        unflagged = ChessLogStorageService.make_entry("CLAMP", "C", "a note")
+        unflagged = ChessLogStorageService.make_entry("3x3", "Why1", "a note")
         flagged = dict(unflagged, is_shallow=True)
         live = self._LiveTags({"0": [unflagged]})
 
-        ctrl = ChessLogChartsController(config={}, database_controller=_make_db_controller([game]))
+        ctrl = ChessLogTabController(config={}, database_controller=_make_db_controller([game]))
         ctrl.set_chess_log_controller(live)
         ctrl._source_selection = 1
         ctrl._current_player = "Alice"
@@ -2949,7 +2396,7 @@ class TestNarrativeCountsFromRequestSnapshot(unittest.TestCase):
         live.tags = {"0": [flagged]}
         ctrl._on_narrative_thread_ready("text", [], None)
 
-        _, _, n, g, m, s, _ = ctrl.get_last_narrative_metadata()
+        _, _, n, g, m, s = ctrl.get_last_narrative_metadata()
         self.assertEqual((n, g, m, s), (1, 1, 1, 0))
         # Control: the live accessor now says 1 flagged, so the old code would differ.
         from app.services.chess_log_stats_service import compute_narrative_counts

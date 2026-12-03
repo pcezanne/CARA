@@ -122,7 +122,7 @@ class TestB1MovesListIconStaleAfterShowTagsSave(unittest.TestCase):
 
         game = _make_game()
         path_key = "0"
-        entry = _make_entry("CLAMP", "C", "my note")
+        entry = _make_entry("3x3", "Why1", "my note")
         with patch.object(ChessLogStorageService, "store_tags", return_value=True), \
                 patch.object(ChessLogStorageService, "clear_tags", return_value=True), \
                 patch.object(ChessLogStorageService, "load_tags",
@@ -149,7 +149,7 @@ class TestB1MovesListIconStaleAfterShowTagsSave(unittest.TestCase):
 
         game = _make_game()
         path_key = "0"
-        entry = _make_entry("CLAMP", "C", "my note")
+        entry = _make_entry("3x3", "Why1", "my note")
         with patch.object(ChessLogStorageService, "store_tags", return_value=True), \
                 patch.object(ChessLogStorageService, "clear_tags", return_value=True) as clear, \
                 patch.object(ChessLogStorageService, "load_tags",
@@ -178,8 +178,8 @@ class TestB1MovesListIconStaleAfterShowTagsSave(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 def _charts_controller():
-    from app.controllers.chess_log_charts_controller import ChessLogChartsController
-    return ChessLogChartsController({}, MagicMock())
+    from app.controllers.chess_log_tab_controller import ChessLogTabController
+    return ChessLogTabController({}, MagicMock())
 
 
 @requires_qt
@@ -192,7 +192,7 @@ class TestB2ChartsNotRefreshedOnSave(unittest.TestCase):
     schedules a chart refresh (not just a dropdown refresh).
     """
 
-    def test_owner_change_reaggregates_charts(self):
+    def test_owner_change_rechecks_the_game_set(self):
         from app.controllers.chess_log_controller import ChessLogController
 
         ctrl = _charts_controller()
@@ -206,8 +206,8 @@ class TestB2ChartsNotRefreshedOnSave(unittest.TestCase):
         game = _make_game()
         with patch.object(ctrl, "_start_dropdown_worker"), \
                 patch.object(ctrl, "_resolve_games", return_value=[]), \
-                patch.object(ctrl, "_schedule_charts_refresh") as refresh:
-            owner._write_store(game, id(game), {"0": [_make_entry("CLAMP", "C")]})
+                patch.object(ctrl, "_check_game_set_changed") as refresh:
+            owner._write_store(game, id(game), {"0": [_make_entry("3x3", "Why1")]})
             ctrl._data_changed_debounce.stop()
             ctrl._on_data_changed_debounced()
         refresh.assert_called_once()
@@ -218,10 +218,10 @@ class TestB3PlayerComboSilentClear(unittest.TestCase):
     """B3: _on_players_ready blanks the player combo with signals blocked."""
 
     def test_vanished_player_clears_results_and_controller_selection(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
 
         ctrl = _charts_controller()
-        view = DetailChessLogChartsView({})
+        view = DetailChessLogTabView({})
         view.set_controller(ctrl)
         view._on_players_ready([("X", 1)])
         view._player_combo.setCurrentIndex(0)      # user picks X
@@ -235,8 +235,8 @@ class TestB3PlayerComboSilentClear(unittest.TestCase):
         self.assertEqual(view._narrative_text(), "")
 
     def _selected_view(self, ctrl):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-        view = DetailChessLogChartsView({})
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+        view = DetailChessLogTabView({})
         view.set_controller(ctrl)
         view._on_players_ready([("X", 1), ("Y", 2)])
         view._player_combo.setCurrentIndex(0)
@@ -282,12 +282,12 @@ class TestB4EmptyNotesPathLeavesControllerCacheStale(unittest.TestCase):
     def test_empty_check_logs_run_clears_controller_cache(self):
         ctrl = _charts_controller()
         g = _make_game()
-        ctrl._cached_shallow_keys = frozenset({(g, "0", "CLAMP", "")})
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        ctrl._cached_shallow_keys = frozenset({(g, "0", "3x3", "Why1")})
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=("openai", "m", "k", None)), \
                 patch.object(ctrl, "_resolve_games", return_value=[g]), \
                 patch("app.services.chess_log_shallow_service.build_notes",
-                      return_value=({}, {}, {})):
+                      return_value=([], [])):
             ctrl.request_flag_shallow_notes()
         # The run reported "nothing to classify"; the cached result of the
         # previous run must not survive to be restored onto a rebuilt view.
@@ -300,8 +300,8 @@ class TestB5VagueOnlyExport(unittest.TestCase):
     """B5 (fixed by #91): a saved vague-only Check Logs result is exported."""
 
     def test_vague_only_result_is_exported(self):
-        from app.controllers.chess_log_charts_controller import CheckLogMoment
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.controllers.chess_log_tab_controller import CheckLogMoment
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
 
         game = _make_game()
         entry = _make_entry("3x3", "Why4", "vague lesson")
@@ -311,7 +311,7 @@ class TestB5VagueOnlyExport(unittest.TestCase):
             game, "0", "3x3", [entry], vague_cats=frozenset({"Why4"}),
         )]
 
-        view = DetailChessLogChartsView({})
+        view = DetailChessLogTabView({})
         view._controller = charts
         groups = view._build_check_log_tag_groups()
         self.assertEqual(len(groups), 1, "vague-only Check Logs result missing from export")
@@ -324,21 +324,21 @@ class TestB6TokensSpinNotRestored(unittest.TestCase):
     """B6: a rebuilt view shows the default token limit, the controller uses another."""
 
     def test_tokens_spin_reflects_controller_limit(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
 
         ctrl = _charts_controller()
         ctrl.set_narrative_token_limit(20000)
-        view = DetailChessLogChartsView({})          # what MainWindow.apply_theme() does
+        view = DetailChessLogTabView({})          # what MainWindow.apply_theme() does
         view.set_controller(ctrl)
         self.assertEqual(view._tokens_spin.value(), ctrl._narrative_token_limit)
         self.assertEqual(ctrl.get_narrative_token_limit(), 20000)   # restoring did not write back
 
     def test_restore_does_not_write_back_to_controller(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
 
         ctrl = _charts_controller()
         ctrl.set_narrative_token_limit(20000)
-        view = DetailChessLogChartsView({})
+        view = DetailChessLogTabView({})
         with patch.object(ctrl, "set_narrative_token_limit") as setter:
             view.set_controller(ctrl)
         setter.assert_not_called()
@@ -346,7 +346,7 @@ class TestB6TokensSpinNotRestored(unittest.TestCase):
     def test_default_limit_literal_defined_once(self):
         import re
         from pathlib import Path
-        from app.controllers.chess_log_charts_controller import DEFAULT_NARRATIVE_TOKEN_LIMIT
+        from app.controllers.chess_log_tab_controller import DEFAULT_NARRATIVE_TOKEN_LIMIT
 
         self.assertEqual(DEFAULT_NARRATIVE_TOKEN_LIMIT, 12000)
         hits = []
@@ -356,7 +356,7 @@ class TestB6TokensSpinNotRestored(unittest.TestCase):
             for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if re.search(r"\b12000\b", line):
                     hits.append((path.name, line.strip().split("  #")[0]))
-        self.assertEqual(hits, [("chess_log_charts_controller.py", "DEFAULT_NARRATIVE_TOKEN_LIMIT = 12000")])
+        self.assertEqual(hits, [("chess_log_tab_controller.py", "DEFAULT_NARRATIVE_TOKEN_LIMIT = 12000")])
 
 
 @requires_qt
@@ -422,7 +422,7 @@ class TestB7AISettingsSnapshotStale(unittest.TestCase):
         ctrl = _charts_controller()
         self.assertFalse(hasattr(ctrl, "_user_settings"))
         import inspect
-        from app.controllers import chess_log_charts_controller as mod
+        from app.controllers import chess_log_tab_controller as mod
         self.assertNotIn("_user_settings", inspect.getsource(mod).replace("set_user_settings", ""))
 
 

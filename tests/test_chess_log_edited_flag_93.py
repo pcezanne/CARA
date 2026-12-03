@@ -44,9 +44,9 @@ class TestEditedFlaggedAnswer(unittest.TestCase):
         text, _html = _clipboard()
         return rows, text
 
-    def _clamp(self):
+    def _single(self):
         from tests.test_chess_log_exports_91 import _entry
-        return {"0": [_entry("CLAMP", "C", OLD, is_shallow=True)]}
+        return {"0": [_entry("3x3", "Why1", OLD, is_shallow=True)]}
 
     def _3x3(self):
         from tests.test_chess_log_exports_91 import _entry
@@ -54,8 +54,8 @@ class TestEditedFlaggedAnswer(unittest.TestCase):
                       _entry("3x3", "Why4", "still vague", is_vague=True)]}
 
     def test_a_unsaved_edit_pdf_and_copy_keep_the_saved_text_and_flag(self):
-        for tags, key in ((self._clamp(), "why"), (self._3x3(), "Why1")):
-            with self.subTest(preset=next(iter(tags.values()))[0]["preset"]):
+        for tags, key in ((self._single(), "Why1"), (self._3x3(), "Why1")):
+            with self.subTest(answers=len(next(iter(tags.values())))):
                 dlg = self._open(tags)
                 dlg._widget_for_row[0]._why_texts[key].setPlainText(NEW)
                 rows, text = self._outputs()
@@ -66,14 +66,13 @@ class TestEditedFlaggedAnswer(unittest.TestCase):
                 self.h.close()
 
     def test_b_saved_edit_new_text_is_never_marked_shallow(self):
-        for tags, key in ((self._clamp(), "why"), (self._3x3(), "Why1")):
-            with self.subTest(preset=next(iter(tags.values()))[0]["preset"]):
+        for tags, key in ((self._single(), "Why1"), (self._3x3(), "Why1")):
+            with self.subTest(answers=len(next(iter(tags.values())))):
                 dlg = self._open(tags)
                 dlg._widget_for_row[0]._why_texts[key].setPlainText(NEW)
                 dlg._on_save()
                 rows, text = self._outputs()
                 for r in rows:                       # PDF rows: no Shallow on the new text
-                    self.assertFalse(r.is_shallow)
                     self.assertNotIn("Why1", r.shallow_cats)
                     self.assertFalse(any(e["why"] == NEW and e.get("is_shallow") for e in r.entries))
                 for line in text.splitlines():       # tab copy: no marker on the new text

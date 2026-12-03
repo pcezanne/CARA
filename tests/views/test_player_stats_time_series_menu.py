@@ -2,7 +2,7 @@
 
 Requires a working Qt platform (CI: QT_QPA_PLATFORM=offscreen).
 Uses UserSettingsService directly — same as the production code path.
-Mirrors the structure of test_chess_log_charts_menu.py.
+Mirrors the structure of the other radio-menu tests.
 """
 
 from __future__ import annotations

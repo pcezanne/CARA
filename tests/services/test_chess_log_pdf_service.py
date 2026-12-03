@@ -39,7 +39,7 @@ if _QT_OK:
     from app.services.chess_log_pdf_service import (
         ChessLogPDFService,
         TagRowSnapshot,
-        default_chess_log_charts_pdf_filename,
+        default_chess_log_report_pdf_filename,
         default_chess_log_narrative_pdf_filename,
         default_chess_log_tags_pdf_filename,
     )
@@ -55,15 +55,15 @@ class TestFilenameHelpers(unittest.TestCase):
         self.assertIn("CheckLogs", name)
 
     def test_charts_filename_has_pdf_extension(self):
-        name = default_chess_log_charts_pdf_filename()
+        name = default_chess_log_report_pdf_filename()
         self.assertTrue(name.endswith(".pdf"), name)
 
     def test_charts_filename_includes_player_name(self):
-        name = default_chess_log_charts_pdf_filename("Alice")
+        name = default_chess_log_report_pdf_filename("Alice")
         self.assertIn("Alice", name)
 
     def test_charts_filename_sanitizes_spaces(self):
-        name = default_chess_log_charts_pdf_filename("Paul Morphy")
+        name = default_chess_log_report_pdf_filename("Paul Morphy")
         self.assertTrue(name.endswith(".pdf"), name)
         self.assertNotIn(" ", name)
 
@@ -130,7 +130,7 @@ class TestExportNarrativeReport(unittest.TestCase):
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    def test_has_3x3_produces_shallow_vague_in_narrative_pdf(self):
+    def test_flagged_count_uses_shallow_vague_label_in_narrative_pdf(self):
         try:
             import pypdf as _pypdf
         except ImportError:
@@ -142,7 +142,7 @@ class TestExportNarrativeReport(unittest.TestCase):
             svc.export_narrative_report(
                 tmp_path,
                 player_name="Alice",
-                source_label="CLAMP + 3x3",
+                source_label="my-library",
                 narrative_text="## Summary\n\nText.",
                 model_label="claude-sonnet-4-6",
                 generated_at="2026-11-01 10:00",
@@ -150,7 +150,6 @@ class TestExportNarrativeReport(unittest.TestCase):
                 g_games=8,
                 m_moments=25,
                 s_flagged=5,
-                has_3x3=True,
             )
             reader = _pypdf.PdfReader(str(tmp_path))
             text = " ".join(p.extract_text() or "" for p in reader.pages)
@@ -168,8 +167,8 @@ class TestExportTagsSmoke(unittest.TestCase):
     def _make_minimal_snapshot(self) -> TagRowSnapshot:
         return TagRowSnapshot(
             move_label="1. e4",
-            preset="CLAMP",
-            entries=[{"preset": "CLAMP", "cat": "C", "why": "test note"}],
+            preset="3x3",
+            entries=[{"preset": "3x3", "cat": "Why1", "why": "test note"}],
             fen=None,
             played_move=None,
             show_ignore=False,
@@ -212,23 +211,19 @@ class TestExportTagsSmoke(unittest.TestCase):
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    def test_export_charts_report_creates_file(self):
-        from PyQt6.QtGui import QPixmap
+    def test_export_report_creates_file(self):
         svc = ChessLogPDFService(self._MINIMAL_CONFIG)
-        pixmap = QPixmap(400, 200)
-        pixmap.fill()
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
             tmp_path = Path(tmp.name)
         try:
-            result = svc.export_charts_report(
+            result = svc.export_report(
                 tmp_path,
                 player_name="Alice",
                 source_label="Active Database",
-                chart_pixmaps=[("CLAMP", pixmap)],
                 narrative_text="Test narrative text.",
                 shallow_rows=[],
             )
-            self.assertTrue(result, "export_charts_report returned False")
+            self.assertTrue(result, "export_report returned False")
             self.assertGreater(tmp_path.stat().st_size, 0)
         finally:
             tmp_path.unlink(missing_ok=True)
@@ -596,14 +591,11 @@ class TestDrawNarrativePaginatedTableDetection(unittest.TestCase):
 
 
 @requires_qt
-class TestExportChartsReportWithTable(unittest.TestCase):
-    """Smoke test: export_charts_report handles a three-section narrative with a pipe table."""
+class TestExportReportWithTable(unittest.TestCase):
+    """Smoke test: export_report handles a three-section narrative with a pipe table."""
 
     def test_export_creates_nonempty_pdf_with_table_narrative(self):
-        from PyQt6.QtGui import QPixmap
         svc = ChessLogPDFService({})
-        pixmap = QPixmap(400, 200)
-        pixmap.fill()
         narrative = (
             "## Patterns & Recurrent Themes\n\n"
             "You tend to rush in the middlegame.\n\n"
@@ -618,15 +610,14 @@ class TestExportChartsReportWithTable(unittest.TestCase):
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
             tmp_path = Path(tmp.name)
         try:
-            result = svc.export_charts_report(
+            result = svc.export_report(
                 tmp_path,
                 player_name="Alice",
                 source_label="Active Database",
-                chart_pixmaps=[("CLAMP", pixmap)],
                 narrative_text=narrative,
                 shallow_rows=[],
             )
-            self.assertTrue(result, "export_charts_report returned False")
+            self.assertTrue(result, "export_report returned False")
             self.assertGreater(tmp_path.stat().st_size, 0, "PDF file is empty")
         finally:
             tmp_path.unlink(missing_ok=True)
@@ -865,7 +856,7 @@ class TestTagRowSnapshotBestMove(unittest.TestCase):
         from app.services.chess_log_pdf_service import TagRowSnapshot
         snap = TagRowSnapshot(
             move_label="1. e4",
-            preset="CLAMP",
+            preset="3x3",
             entries=[],
             fen=None,
             played_move=None,
@@ -879,7 +870,7 @@ class TestTagRowSnapshotBestMove(unittest.TestCase):
         best = chess.Move.from_uci("d2d4")
         snap = TagRowSnapshot(
             move_label="1. e4",
-            preset="CLAMP",
+            preset="3x3",
             entries=[],
             fen=None,
             played_move=chess.Move.from_uci("e2e4"),
@@ -924,6 +915,22 @@ class TestRenderBoardPassesBestMove(unittest.TestCase):
         self.assertEqual(len(captured_calls), 1)
         self.assertEqual(captured_calls[0], (played, best))
 
+    def test_render_board_returns_a_non_null_pixmap(self):
+        """A render failure is swallowed (logged) and returns None, so the PDF silently
+        loses its mini boards; the pixmap itself must be checked."""
+        import chess
+        from app.config.config_loader import ConfigLoader
+        from app.services.chess_log_pdf_service import ChessLogPDFService
+
+        svc = ChessLogPDFService(ConfigLoader().load())
+        for flipped in (False, True):
+            pix = svc._render_board(
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                chess.Move.from_uci("e2e4"), chess.Move.from_uci("d2d4"), is_flipped=flipped)
+            self.assertIsNotNone(pix)
+            self.assertFalse(pix.isNull())
+            self.assertGreater(pix.width(), 0)
+
 
 @requires_qt
 class TestNarrativeSanitizationInPDF(unittest.TestCase):
@@ -946,7 +953,7 @@ class TestNarrativeSanitizationInPDF(unittest.TestCase):
 
         try:
             # Monkey-patch drawText to capture what would be drawn.
-            original_export = ChessLogPDFService.export_charts_report
+            original_export = ChessLogPDFService.export_report
 
             def _patched_export(self_inner, path, chart_widgets, narrative_text, source_label="", player="", shallow_rows=None):
                 # Write a minimal PDF but intercept the painter's drawText calls.
@@ -973,11 +980,11 @@ class TestNarrativeSanitizationInPDF(unittest.TestCase):
                     painter.end()
                 return True
 
-            ChessLogPDFService.export_charts_report = _patched_export
+            ChessLogPDFService.export_report = _patched_export
             try:
-                svc.export_charts_report(tmp_path, [], narrative, source_label="Test")
+                svc.export_report(tmp_path, [], narrative, source_label="Test")
             finally:
-                ChessLogPDFService.export_charts_report = original_export
+                ChessLogPDFService.export_report = original_export
 
             dash_only = [t for t in drawn_texts if t.strip() and all(c == "-" for c in t.strip())]
             self.assertEqual(dash_only, [], f"Bare dash text was drawn: {dash_only}")
@@ -987,7 +994,7 @@ class TestNarrativeSanitizationInPDF(unittest.TestCase):
 
 @requires_qt
 class TestPDFPrintTheme(unittest.TestCase):
-    """Phase 6: ChessLogPDFService merges chess_log_charts.pdf_report over ui.pdf."""
+    """Phase 6: ChessLogPDFService merges chess_log_tab.pdf_report over ui.pdf."""
 
     def _make_config(self, ui_pdf_text, report_text, warn_fill=None, warn_outline=None) -> dict:
         cfg: dict = {
@@ -995,7 +1002,7 @@ class TestPDFPrintTheme(unittest.TestCase):
                 "pdf": {"colors": {"text": ui_pdf_text}},
                 "panels": {
                     "detail": {
-                        "chess_log_charts": {
+                        "chess_log_tab": {
                             "pdf_report": {
                                 "colors": {
                                     "text": report_text,
@@ -1007,13 +1014,13 @@ class TestPDFPrintTheme(unittest.TestCase):
             }
         }
         if warn_fill is not None:
-            cfg["ui"]["panels"]["detail"]["chess_log_charts"]["pdf_report"]["colors"]["warning_fill"] = warn_fill
+            cfg["ui"]["panels"]["detail"]["chess_log_tab"]["pdf_report"]["colors"]["warning_fill"] = warn_fill
         if warn_outline is not None:
-            cfg["ui"]["panels"]["detail"]["chess_log_charts"]["pdf_report"]["colors"]["warning_outline"] = warn_outline
+            cfg["ui"]["panels"]["detail"]["chess_log_tab"]["pdf_report"]["colors"]["warning_outline"] = warn_outline
         return cfg
 
     def test_report_specific_text_color_overrides_ui_pdf(self):
-        """chess_log_charts.pdf_report.colors.text must win over ui.pdf.colors.text."""
+        """chess_log_tab.pdf_report.colors.text must win over ui.pdf.colors.text."""
         cfg = self._make_config(ui_pdf_text=[255, 255, 255], report_text=[30, 30, 35])
         svc = ChessLogPDFService(cfg)
         from PyQt6.QtGui import QColor
@@ -1053,7 +1060,7 @@ class TestPDFPrintTheme(unittest.TestCase):
             "ui": {
                 "panels": {
                     "detail": {
-                        "chess_log_charts": {
+                        "chess_log_tab": {
                             "pdf_report": {
                                 "table_col_widths_pct": [25, 50, 25],
                             }
@@ -1127,85 +1134,6 @@ class TestPDFPrintTheme(unittest.TestCase):
             )
 
 
-@requires_qt
-class TestCLAMPCheckboxVectorDrawing(unittest.TestCase):
-    """Verify CLAMP/CCT checkboxes use vector QPainter shapes, not Unicode glyphs."""
-
-    def _run_draw_tag_row(self, entries, preset="CLAMP"):
-        from unittest.mock import MagicMock, patch
-        from PyQt6.QtCore import QRectF
-        svc = ChessLogPDFService({})
-        row = TagRowSnapshot(
-            move_label="1. e4",
-            preset=preset,
-            entries=entries,
-            fen=None,
-            played_move=None,
-            show_ignore=False,
-        )
-        painter = MagicMock()
-        painter.boundingRect.return_value = QRectF(0, 0, 100, 12.0)
-        writer = MagicMock()
-        content = QRectF(0, 0, 500, 700)
-        with patch.object(svc, "_ensure_space", return_value=(0.0, False)):
-            svc._draw_tag_row(painter, writer, content, 0.0, row)
-        draw_rect_calls = painter.drawRect.call_args_list
-        draw_path_calls = painter.drawPath.call_args_list
-        drawn_strings = [
-            a for call in painter.drawText.call_args_list
-            for a in call.args if isinstance(a, str)
-        ]
-        return draw_rect_calls, draw_path_calls, drawn_strings
-
-    def test_no_glyph_checkboxes_in_draw_text(self):
-        """No Unicode checkbox glyphs should reach drawText for CLAMP rows."""
-        entries = [
-            {"preset": "CLAMP", "cat": "C", "why": ""},
-            {"preset": "CLAMP", "cat": "L", "why": "I attacked early"},
-        ]
-        _, _, drawn_strings = self._run_draw_tag_row(entries)
-        glyph_calls = [s for s in drawn_strings if "☐" in s or "☑" in s]
-        self.assertEqual(glyph_calls, [], f"Glyph characters reached drawText: {glyph_calls}")
-
-    def test_draw_rect_called_once_per_cat(self):
-        """One drawRect call per CLAMP category (5 total for CLAMP)."""
-        entries = [{"preset": "CLAMP", "cat": "C", "why": ""}]
-        from app.utils.chess_log_preset_order import CLAMP_ORDER
-        draw_rect_calls, _, _ = self._run_draw_tag_row(entries)
-        self.assertEqual(len(draw_rect_calls), len(CLAMP_ORDER),
-                         f"Expected {len(CLAMP_ORDER)} drawRect calls, got {len(draw_rect_calls)}")
-
-    def test_draw_path_only_for_checked_cats(self):
-        """drawPath (checkmark) called only for selected categories."""
-        entries = [
-            {"preset": "CLAMP", "cat": "C", "why": "too aggressive"},
-            {"preset": "CLAMP", "cat": "A", "why": ""},
-        ]
-        _, draw_path_calls, _ = self._run_draw_tag_row(entries)
-        self.assertEqual(len(draw_path_calls), 2,
-                         f"Expected 2 drawPath calls (C and A checked), got {len(draw_path_calls)}")
-
-    def test_draw_path_absent_when_no_selection(self):
-        """No drawPath calls when no categories are checked."""
-        entries = []
-        _, draw_path_calls, _ = self._run_draw_tag_row(entries)
-        self.assertEqual(len(draw_path_calls), 0,
-                         f"Expected 0 drawPath calls with empty selection, got {len(draw_path_calls)}")
-
-    def test_all_checkbox_rects_same_size(self):
-        """All checkbox squares must be drawn at identical width and height."""
-        entries = [
-            {"preset": "CLAMP", "cat": "C", "why": ""},
-            {"preset": "CLAMP", "cat": "L", "why": ""},
-        ]
-        draw_rect_calls, _, _ = self._run_draw_tag_row(entries)
-        self.assertGreaterEqual(len(draw_rect_calls), 2)
-        sizes = {(round(c.args[0].width(), 2), round(c.args[0].height(), 2))
-                 for c in draw_rect_calls}
-        self.assertEqual(len(sizes), 1,
-                         f"All checkbox rects must be the same size, got: {sizes}")
-
-
 try:
     import pypdf as _pypdf
     _HAS_PYPDF = True
@@ -1219,18 +1147,14 @@ class TestNarrativeTokenLabelAbsentFromPDF(unittest.TestCase):
     """Prove the token-usage QLabel never leaks into the exported PDF."""
 
     def test_tokens_label_text_absent_from_pdf(self):
-        from PyQt6.QtGui import QPixmap
         svc = ChessLogPDFService({})
-        pixmap = QPixmap(100, 100)
-        pixmap.fill()
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
             tmp_path = Path(tmp.name)
         try:
-            svc.export_charts_report(
+            svc.export_report(
                 tmp_path,
                 player_name="Alice",
                 source_label="Test DB",
-                chart_pixmaps=[("CLAMP", pixmap)],
                 narrative_text="Here is the narrative text.",
                 shallow_rows=[],
             )
@@ -1250,7 +1174,7 @@ class TestNarrativeTokenLabelAbsentFromPDF(unittest.TestCase):
 @requires_qt
 class TestThreeByThreeIgnorePerChip(unittest.TestCase):
     """B6 fix: 3x3 header has no triangle; per-chip Ignore text appears on answer row;
-    CLAMP rows are unaffected."""
+"""
 
     def _run_draw(self, row):
         from unittest.mock import MagicMock, patch
@@ -1312,32 +1236,13 @@ class TestThreeByThreeIgnorePerChip(unittest.TestCase):
         self.assertGreaterEqual(len(ignore_texts), 1, f"Expected 'Ignore: ...' drawn; got: {all_drawn}")
         self.assertIn("Ignore: Yes", ignore_texts, f"Expect honoured entry → 'Ignore: Yes'; got: {ignore_texts}")
 
-    def test_clamp_show_ignore_no_triangle(self):
-        """CLAMP rows with show_ignore=True must NOT draw the header warning triangle."""
-        row = TagRowSnapshot(
-            move_label="2. Nf3",
-            preset="CLAMP",
-            entries=[{"preset": "CLAMP", "cat": "C", "why": "Improving piece",
-                      "ignore_shallow": True, "is_shallow": True}],
-            fen=None,
-            played_move=None,
-            show_ignore=True,
-            is_shallow=True,
-        )
-        painter = self._run_draw(row)
-        self.assertEqual(
-            painter.drawPolygon.call_count, 0,
-            "CLAMP header warning triangle must not be drawn when show_ignore=True",
-        )
-
-
 @requires_qt
 class TestCheckLogsPDFMetadataLines(unittest.TestCase):
     """B7: Check Logs PDF (is_shallow_only=True) shows Source, Generated and AI model lines;
     narrative summary PDF is unchanged; locked-model behaviour."""
 
-    _MINIMAL_CLAMP = [
-        {"preset": "CLAMP", "cat": "C", "why": "test note"},
+    _MINIMAL_ROW_ENTRIES = [
+        {"preset": "3x3", "cat": "Why1", "why": "test note"},
     ]
 
     def _export_and_extract(
@@ -1367,8 +1272,8 @@ class TestCheckLogsPDFMetadataLines(unittest.TestCase):
         svc = ChessLogPDFService({})
         snap = TagRowSnapshot(
             move_label="1. e4",
-            preset="CLAMP",
-            entries=self._MINIMAL_CLAMP,
+            preset="3x3",
+            entries=self._MINIMAL_ROW_ENTRIES,
             fen=None,
             played_move=None,
             show_ignore=False,
@@ -1380,11 +1285,10 @@ class TestCheckLogsPDFMetadataLines(unittest.TestCase):
             with patch("app.services.chess_log_pdf_service.datetime") as mock_dt:
                 mock_dt.now.return_value = _fixed_dt
                 if export_charts:
-                    svc.export_charts_report(
+                    svc.export_report(
                         tmp_path,
                         player_name="Alice",
                         source_label=source_label,
-                        chart_pixmaps=[],
                         narrative_text="",
                         shallow_rows=[snap] if charts_model_label else [],
                         model_label=charts_model_label,
@@ -1434,7 +1338,7 @@ class TestCheckLogsPDFMetadataLines(unittest.TestCase):
         self.assertNotIn("claude", text.lower())
 
     def test_charts_report_without_narrative_header(self):
-        """export_charts_report with no narrative: Player, Source, Generated present; no Exported/AI model."""
+        """export_report with no narrative: Player, Source, Generated present; no Exported/AI model."""
         text = self._export_and_extract(
             is_shallow_only=False,
             source_label="Active Database: MyDB",
@@ -1449,16 +1353,32 @@ class TestCheckLogsPDFMetadataLines(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Directive 15b: Charts PDF report header — narrative metadata
+# Directive 15b: Chess Log report header — narrative metadata
 # ---------------------------------------------------------------------------
+
+class TestReportPdfFilename(unittest.TestCase):
+    """No pypdf needed: only the file name is checked."""
+
+    def test_filename(self):
+        """The report file is CARA-ChessLog-Report-<player>-<timestamp>.pdf."""
+        name = default_chess_log_report_pdf_filename("Alice")
+        self.assertTrue(name.startswith("CARA-ChessLog-Report-Alice-"), name)
+        self.assertNotIn("Charts", name)
+        self.assertTrue(name.endswith(".pdf"))
+
+    def test_filename_without_player(self):
+        name = default_chess_log_report_pdf_filename("")
+        self.assertTrue(name.startswith("CARA-ChessLog-Report-"), name)
+        self.assertTrue(name.endswith(".pdf"))
+
 
 @requires_qt
 @unittest.skipUnless(_HAS_PYPDF, "pypdf not installed")
-class TestChartsReportHeaderMetadata(unittest.TestCase):
-    """15b: export_charts_report header shows narrative counts/Generated/AI model when
+class TestReportHeaderMetadata(unittest.TestCase):
+    """15b: export_report header shows narrative counts/Generated/AI model when
     narrative is present; shows only Player/Source/Exported when narrative is absent."""
 
-    def _export_charts_and_extract(
+    def _export_report_and_extract(
         self,
         *,
         player_name: str = "Alice",
@@ -1470,7 +1390,6 @@ class TestChartsReportHeaderMetadata(unittest.TestCase):
         g_games: int = 0,
         m_moments: int = 0,
         s_flagged: int = 0,
-        has_3x3: bool = False,
     ) -> str:
         import pypdf as _pypdf
         import tempfile
@@ -1484,11 +1403,10 @@ class TestChartsReportHeaderMetadata(unittest.TestCase):
         try:
             with patch("app.services.chess_log_pdf_service.datetime") as mock_dt:
                 mock_dt.now.return_value = _fixed_dt
-                svc.export_charts_report(
+                svc.export_report(
                     tmp_path,
                     player_name=player_name,
                     source_label=source_label,
-                    chart_pixmaps=[],
                     narrative_text=narrative_text,
                     shallow_rows=[],
                     model_label=model_label,
@@ -1497,7 +1415,6 @@ class TestChartsReportHeaderMetadata(unittest.TestCase):
                     g_games=g_games,
                     m_moments=m_moments,
                     s_flagged=s_flagged,
-                    has_3x3=has_3x3,
                 )
             reader = _pypdf.PdfReader(str(tmp_path))
             return " ".join(p.extract_text() or "" for p in reader.pages)
@@ -1506,7 +1423,7 @@ class TestChartsReportHeaderMetadata(unittest.TestCase):
 
     def test_with_narrative_shows_counts_generated_ai_model(self):
         """When narrative is present, counts/Generated/AI model appear; no Exported line."""
-        text = self._export_charts_and_extract(
+        text = self._export_report_and_extract(
             player_name="Alice",
             source_label="Active Database: DB.pgn",
             narrative_text="This is the narrative.",
@@ -1522,7 +1439,7 @@ class TestChartsReportHeaderMetadata(unittest.TestCase):
         self.assertIn("12 games", text)
         self.assertIn("8 with logged moments", text)
         self.assertIn("20 moments", text)
-        self.assertIn("15 Shallow", text)
+        self.assertIn("15 Shallow/Vague", text)
         self.assertNotIn("not flagged", text)
         self.assertIn("Generated: 2026-05-10 09:15", text)
         self.assertIn("AI model: Anthropic claude-opus-4-7", text)
@@ -1530,7 +1447,7 @@ class TestChartsReportHeaderMetadata(unittest.TestCase):
 
     def test_without_narrative_shows_player_source_generated(self):
         """When no narrative, Player, Source, and Generated (export time) appear; no counts/AI model."""
-        text = self._export_charts_and_extract(
+        text = self._export_report_and_extract(
             player_name="Alice",
             source_label="Active Database: DB.pgn",
             narrative_text="",
@@ -1549,35 +1466,28 @@ class TestChartsReportHeaderMetadata(unittest.TestCase):
         self.assertNotIn("not flagged", text)
         self.assertNotIn("Shallow", text)
 
-    def test_title_unchanged(self):
-        """Title must remain 'Chess Log Charts — {player}'."""
-        text = self._export_charts_and_extract(player_name="Alice", narrative_text="")
-        self.assertIn("Chess Log Charts", text)
-
-    def test_filename_unchanged(self):
-        """default_chess_log_charts_pdf_filename is unaffected by Directive 15b."""
-        name = default_chess_log_charts_pdf_filename("Alice")
-        self.assertIn("ChessLogCharts", name)
-        self.assertIn("Alice", name)
-        self.assertTrue(name.endswith(".pdf"))
+    def test_title_names_the_player_not_charts(self):
+        """Title is 'Chess Log — {player}'."""
+        text = self._export_report_and_extract(player_name="Alice", narrative_text="")
+        self.assertIn("Chess Log \u2014 Alice", text)
+        self.assertNotIn("Charts", text)
 
     def test_with_narrative_generated_uses_captured_time_not_now(self):
         """With narrative, Generated: shows the captured generation time, not datetime.now()."""
-        text = self._export_charts_and_extract(
+        text = self._export_report_and_extract(
             narrative_text="Some narrative.",
             generated_at="2025-01-01 08:00",
         )
         self.assertIn("Generated: 2025-01-01 08:00", text)
         self.assertNotIn("Exported:", text)
 
-    def test_has_3x3_produces_shallow_vague_in_charts_pdf(self):
-        text = self._export_charts_and_extract(
+    def test_flagged_count_uses_shallow_vague_label_in_report_pdf(self):
+        text = self._export_report_and_extract(
             narrative_text="## Summary\n\nText.",
             n_games=10,
             g_games=8,
             m_moments=25,
             s_flagged=5,
-            has_3x3=True,
         )
         self.assertIn("5 Shallow/Vague", text)
 
@@ -1684,19 +1594,19 @@ class TestThreeByThreePDFLayout(unittest.TestCase):
             f"Why2 prompt must be drawn even for blank answer. Drawn: {all_drawn[:10]}"
         )
 
-    def test_clamp_row_measure_unchanged(self):
-        """CLAMP rows must still measure consistently (no regression)."""
+    def test_single_answer_row_measure_matches_draw(self):
+        """A row with one answer measures the same height it draws."""
         row_clamp = TagRowSnapshot(
             move_label="1. e4",
-            preset="CLAMP",
-            entries=[{"preset": "CLAMP", "cat": "C", "why": "Rushed move"}],
+            preset="3x3",
+            entries=[{"preset": "3x3", "cat": "Why1", "why": "Rushed move"}],
             fen=None,
             played_move=None,
             show_ignore=False,
         )
         measured, drawn = self._measure_and_draw_height(row_clamp)
         self.assertAlmostEqual(measured, drawn, places=1,
-            msg=f"CLAMP measure/draw must still agree: Measure={measured} Draw={drawn}")
+            msg=f"measure/draw must agree: Measure={measured} Draw={drawn}")
 
     def test_chip_not_drawn_on_question_line(self):
         """For 3x3 with a chip, drawText must NOT be called with both prompt and chip text on same call."""
@@ -1842,31 +1752,6 @@ class TestThreeByThreePDFLayout(unittest.TestCase):
         self.assertAlmostEqual(measured, drawn, places=1,
             msg=f"Measure={measured} Draw={drawn} must agree when chip col taller than q+a")
 
-    def test_measure_equals_draw_clamp_with_chip_and_ignore(self):
-        """CLAMP row with Shallow chip and show_ignore=True: measure and draw agree."""
-        from app.models.chess_log_snapshot import TagRowSnapshot
-        row = TagRowSnapshot(
-            move_label="1. e4", preset="CLAMP",
-            entries=[{"preset": "CLAMP", "cat": "C", "why": "Rushed move"}],
-            fen=None, played_move=None, show_ignore=True, is_shallow=True,
-        )
-        measured, drawn = self._measure_and_draw_height(row)
-        self.assertAlmostEqual(measured, drawn, places=1,
-            msg=f"CLAMP chip+ignore: Measure={measured} Draw={drawn} must agree")
-
-    def test_measure_equals_draw_cct_with_chip_and_ignore(self):
-        """CCT row with Shallow chip and show_ignore=True: measure and draw agree."""
-        from app.models.chess_log_snapshot import TagRowSnapshot
-        row = TagRowSnapshot(
-            move_label="1. e4", preset="CCT",
-            entries=[{"preset": "CCT", "cat": "Checks", "why": "Missed check"}],
-            fen=None, played_move=None, show_ignore=True, is_shallow=True,
-        )
-        measured, drawn = self._measure_and_draw_height(row)
-        self.assertAlmostEqual(measured, drawn, places=1,
-            msg=f"CCT chip+ignore: Measure={measured} Draw={drawn} must agree")
-
-
 # ---------------------------------------------------------------------------
 # 3x3 chip column top-aligns with question line (#58)
 # ---------------------------------------------------------------------------
@@ -1978,15 +1863,6 @@ class TestPDFChipHeight(unittest.TestCase):
             shallow_cats=frozenset({"Why1"}),
         )
 
-    def _make_clamp_row(self):
-        from app.models.chess_log_snapshot import TagRowSnapshot
-        entries = [{"preset": "CLAMP", "cat": "C", "why": "note"}]
-        return TagRowSnapshot(
-            move_label="1. e4", preset="CLAMP", entries=entries,
-            fen=None, played_move=None, show_ignore=True,
-            is_shallow=True,
-        )
-
     def _draw_row(self, svc, row):
         from unittest.mock import MagicMock, patch
         from PyQt6.QtCore import QRectF
@@ -2032,42 +1908,6 @@ class TestPDFChipHeight(unittest.TestCase):
                 f"3x3 chip text alignment {call.args[1]} must be AlignCenter "
                 f"({int(Qt.AlignmentFlag.AlignCenter)})",
             )
-
-    def test_clamp_header_chip_rect_height_equals_bold_line_h_plus_4(self):
-        """CLAMP header chip drawRoundedRect height must be bold_line_h + 4.0."""
-        from PyQt6.QtGui import QFontMetrics
-        svc = self._make_svc()
-        row = self._make_clamp_row()
-        painter = self._draw_row(svc, row)
-        bold_line_h = float(QFontMetrics(svc._font_body_bold).height())
-        expected_h = bold_line_h + 4.0
-        chip_rects = [c.args[0] for c in painter.drawRoundedRect.call_args_list
-                      if c.args and c.args[0].width() < 400]
-        self.assertGreater(len(chip_rects), 0, "Expected at least one CLAMP header chip rect")
-        for rect in chip_rects:
-            self.assertAlmostEqual(
-                rect.height(), expected_h, places=1,
-                msg=f"CLAMP chip rect height {rect.height()} must equal bold_line_h+4 ({expected_h})",
-            )
-
-    def test_clamp_header_chip_text_alignment_is_center(self):
-        """drawText for CLAMP header chip must use AlignCenter."""
-        from PyQt6.QtCore import Qt
-        svc = self._make_svc()
-        row = self._make_clamp_row()
-        painter = self._draw_row(svc, row)
-        chip_calls = [
-            c for c in painter.drawText.call_args_list
-            if c.args and len(c.args) >= 3 and c.args[-1] == "Shallow"
-        ]
-        self.assertGreater(len(chip_calls), 0, "Expected drawText for 'Shallow' CLAMP header chip")
-        for call in chip_calls:
-            self.assertEqual(
-                call.args[1], int(Qt.AlignmentFlag.AlignCenter),
-                f"CLAMP chip text alignment {call.args[1]} must be AlignCenter "
-                f"({int(Qt.AlignmentFlag.AlignCenter)})",
-            )
-
 
 if __name__ == "__main__":
     unittest.main()

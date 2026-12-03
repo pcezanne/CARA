@@ -1,8 +1,8 @@
 """HTML and plain-text generators for Chess Log clipboard copy actions (#73).
 
 Produces the HTML and plain-text clipboard flavors for:
-  - Narrative Summary (Charts tab "Copy section" on the narrative frame)
-  - Charts log (Charts tab "Copy log to clipboard")
+  - Narrative Summary (Chess Log tab "Copy section" on the narrative frame)
+  - Chess Log report (Chess Log tab "Copy log to clipboard")
   - Show Logged Moments (ShowTagsDialog "Copy to clipboard")
   - Show Shallow/Vague Logs (ShowShallowTagsDialog "Copy to clipboard")
 
@@ -17,9 +17,8 @@ import html
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services.chess_log_stats_service import shallow_flag_label
+from app.services.chess_log_stats_service import SHALLOW_FLAG_LABEL
 from app.utils.chess_log_prompts import THREE_BY_THREE_PROMPTS
-from app.utils.chess_log_preset_order import order_categories
 from app.utils.markdown_to_html import markdown_to_html
 
 
@@ -82,13 +81,12 @@ class ChessLogHTMLService:
         g_games: int = 0,
         m_moments: int = 0,
         s_flagged: int = 0,
-        has_3x3: bool = False,
         generated_at: str = "",
         model_label: str = "",
     ) -> str:
         parts = [
             self._narrative_header_html(
-                player_name, source_label, n_games, g_games, m_moments, s_flagged, has_3x3,
+                player_name, source_label, n_games, g_games, m_moments, s_flagged,
                 generated_at, model_label,
             )
         ]
@@ -97,14 +95,13 @@ class ChessLogHTMLService:
         return _wrap_html_document("".join(parts))
 
     # ------------------------------------------------------------------
-    # Public: Charts log
+    # Public: Chess Log report (the tab's "Copy log to clipboard")
     # ------------------------------------------------------------------
 
-    def charts_log_html(
+    def report_html(
         self,
         player_name: str,
         source_label: str,
-        chart_preset_names: List[str],
         narrative_text: str,
         check_log_groups: List[Dict],
         *,
@@ -112,23 +109,17 @@ class ChessLogHTMLService:
         g_games: int = 0,
         m_moments: int = 0,
         s_flagged: int = 0,
-        has_3x3: bool = False,
         generated_at: str = "",
         model_label: str = "",
         moments_html: Optional[str] = None,
     ) -> str:
         """*moments_html* (from ChessLogMomentRenderer) replaces *check_log_groups*."""
         parts = [
-            self._charts_header_html(
-                player_name, source_label, n_games, g_games, m_moments, s_flagged, has_3x3,
+            self._report_header_html(
+                player_name, source_label, n_games, g_games, m_moments, s_flagged,
                 generated_at, model_label, bool(narrative_text),
             )
         ]
-        for preset in chart_preset_names:
-            parts.append(
-                f"<p>Category chart — {html.escape(preset, quote=False)}: "
-                f"see Chess Log tab in CARA.</p>"
-            )
         if narrative_text:
             parts.append(_narrative_body_html(narrative_text))
         if moments_html is not None:
@@ -210,7 +201,6 @@ class ChessLogHTMLService:
         g_games: int,
         m_moments: int,
         s_flagged: int,
-        has_3x3: bool,
         generated_at: str,
         model_label: str,
     ) -> str:
@@ -221,7 +211,7 @@ class ChessLogHTMLService:
             parts.append(f"<p>Source: {html.escape(source_label, quote=False)}</p>")
         counts = (
             f"{n_games} games · {g_games} with logged moments "
-            f"· {m_moments} moments · {s_flagged} {shallow_flag_label(has_3x3)}"
+            f"· {m_moments} moments · {s_flagged} {SHALLOW_FLAG_LABEL}"
         )
         parts.append(f"<p>{html.escape(counts, quote=False)}</p>")
         if generated_at:
@@ -231,7 +221,7 @@ class ChessLogHTMLService:
         parts.append("<hr>")
         return "".join(parts)
 
-    def _charts_header_html(
+    def _report_header_html(
         self,
         player_name: str,
         source_label: str,
@@ -239,13 +229,12 @@ class ChessLogHTMLService:
         g_games: int,
         m_moments: int,
         s_flagged: int,
-        has_3x3: bool,
         generated_at: str,
         model_label: str,
         has_narrative: bool,
     ) -> str:
         display_name = player_name or "Chess Log"
-        parts = [f"<h2>Chess Log Charts — {html.escape(display_name, quote=False)}</h2>"]
+        parts = [f"<h2>Chess Log — {html.escape(display_name, quote=False)}</h2>"]
         if player_name:
             parts.append(f"<p>Player: {html.escape(player_name, quote=False)}</p>")
         if source_label:
@@ -253,7 +242,7 @@ class ChessLogHTMLService:
         if has_narrative:
             counts = (
                 f"{n_games} games · {g_games} with logged moments "
-                f"· {m_moments} moments · {s_flagged} {shallow_flag_label(has_3x3)}"
+                f"· {m_moments} moments · {s_flagged} {SHALLOW_FLAG_LABEL}"
             )
             parts.append(f"<p>{html.escape(counts, quote=False)}</p>")
         if generated_at:
@@ -317,23 +306,13 @@ class ChessLogHTMLService:
 
     def _row_html(self, row: Any) -> str:
         move_label = row.move_label or ""
-        preset = row.preset or ""
         entries = row.entries or []
-        if preset == "3x3":
-            return self._row_3x3_html(
-                move_label, entries, row.shallow_cats, row.vague_cats
-            )
-        return self._row_clamp_cct_html(
-            move_label, preset, entries, row.is_shallow, row.is_vague
-        )
+        return self._row_3x3_html(move_label, entries, row.shallow_cats, row.vague_cats)
 
     def _row_plain(self, row: Any) -> str:
         move_label = row.move_label or ""
-        preset = row.preset or ""
         entries = row.entries or []
-        if preset == "3x3":
-            return self._row_3x3_plain(move_label, entries)
-        return self._row_clamp_cct_plain(move_label, entries)
+        return self._row_3x3_plain(move_label, entries)
 
     def _row_3x3_html(
         self,
@@ -359,33 +338,6 @@ class ChessLogHTMLService:
                 parts.append(f"<p>{_encode_text(answer)}</p>")
         return "".join(parts)
 
-    def _row_clamp_cct_html(
-        self,
-        move_label: str,
-        preset: str,
-        entries: List[Dict],
-        is_shallow: bool,
-        is_vague: bool,
-    ) -> str:
-        present_cats = [e.get("cat", "") for e in entries if e.get("cat")]
-        ordered = order_categories(preset, present_cats)
-        cats_str = " ".join(ordered) if ordered else ""
-        chip_html = ""
-        if is_shallow:
-            chip_html = f"&nbsp;{self._chip_span(self._shallow_label, _SHALLOW_BG)}"
-        elif is_vague:
-            chip_html = f"&nbsp;{self._chip_span(self._vague_label, _VAGUE_BG)}"
-        move_part = f"<strong>{html.escape(move_label, quote=False)}</strong>"
-        cats_part = f"&nbsp;<strong>{html.escape(cats_str, quote=False)}</strong>" if cats_str else ""
-        parts = [f"<p>{move_part}{cats_part}{chip_html}</p>"]
-        note = next(
-            (e.get("why", "").strip() for e in entries if e.get("why", "").strip()),
-            "",
-        )
-        if note:
-            parts.append(f"<p>{_encode_text(note)}</p>")
-        return "".join(parts)
-
     def _row_3x3_plain(self, move_label: str, entries: List[Dict]) -> str:
         why_map = {e.get("cat", ""): e.get("why", "") for e in entries}
         lines = [move_label]
@@ -394,16 +346,6 @@ class ChessLogHTMLService:
             answer = why_map.get(key, "").strip()
             lines.append(f"  {question} {answer}".rstrip())
         return "\n".join(lines)
-
-    def _row_clamp_cct_plain(self, move_label: str, entries: List[Dict]) -> str:
-        present_cats = [e.get("cat", "") for e in entries if e.get("cat")]
-        note = next(
-            (e.get("why", "").strip() for e in entries if e.get("why", "").strip()),
-            "",
-        )
-        cats_str = " ".join(present_cats) if present_cats else ""
-        note_part = f": {note}" if note else ""
-        return f"{move_label} — {cats_str}{note_part}"
 
     # ------------------------------------------------------------------
     # Chip helper

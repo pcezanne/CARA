@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from io import StringIO
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 
 import chess.pgn
 from PyQt6.QtCore import QObject, pyqtSignal
@@ -93,36 +93,8 @@ class ChessLogController(QObject):
     # Public API
     # ------------------------------------------------------------------
 
-    def get_active_preset(self) -> str:
-        """Return the currently active Chess Log preset name (e.g. 'CLAMP')."""
-        if self._user_settings_service is None:
-            return "3x3"
-        preset = self._user_settings_service.get_chess_log().get("active_preset", "3x3")
-        return preset if preset in {"CLAMP", "CCT", "3x3"} else "3x3"
-
-    def preset_for_logging(self) -> str:
-        """Return the preset to use when opening MomentDialog at the active path.
-
-        1. Active path has entries → most-common preset among them.
-        2. Game has entries but not at this path → most-common across the game.
-        3. No entries → active-preset setting.
-        Tie-break: prefer the setting; otherwise alphabetically first.
-        """
-        setting = self.get_active_preset()
-        game = self._game_controller.get_game_model().active_game
-        if game is None:
-            return setting
-        path_key = encode_path(self._game_controller.get_game_model().get_active_path())
-        tags = self.get_tags_for_game(game)
-        path_entries = tags.get(path_key, [])
-        if path_entries:
-            return _pick_preset(path_entries, setting)
-        if tags:
-            return _pick_preset_in_game(tags, setting)
-        return setting
-
     def get_tags_for_current_game(self) -> Dict[str, List[Dict[str, Any]]]:
-        """Return in-memory moments for the active game (orphan-filtered copy)."""
+        """Return in-memory 3x3 moments for the active game (orphan-filtered copy)."""
         game = self._game_controller.get_game_model().active_game
         if game is None:
             return {}
@@ -145,7 +117,7 @@ class ChessLogController(QObject):
 
         Args:
             entries: One or more {preset, cat, why, ...} dicts, all for the same
-                     moment.  CCT with two letters = two entries, still one moment.
+                     moment (a 3x3 moment has one entry per Why answered).
             parent_widget: Unused; kept for signature compatibility.
 
         Returns:
@@ -177,7 +149,8 @@ class ChessLogController(QObject):
         return self._save_single_game(game)
 
     def clear_tags_for_current_game(self) -> bool:
-        """Remove all moments from the active game and write that into the game.
+        """Remove all moments from the active game, including ones of other presets
+        that are otherwise hidden, and write that into the game.
 
         Callers ask the user to confirm first.  Returns False when there is no
         active game or the write failed (the moments are then restored from the game).
@@ -189,12 +162,12 @@ class ChessLogController(QObject):
         return self._save_single_game(game)
 
     def game_has_any_tags(self) -> bool:
-        """Return True if the current game has any tagged entries across any preset."""
+        """Return True if the current game has any 3x3 moment."""
         data = self.get_tags_for_current_game()
         return any(data.values())
 
     def get_tags_for_game(self, game) -> Dict[str, List[Dict[str, Any]]]:
-        """Return moments for any game (orphan-filtered copy).
+        """Return the 3x3 moments of any game (orphan-filtered copy).
 
         Checks the multi-cache first; falls back to disk.  The active game's
         moments are always read from the single-game cache to stay coherent with
@@ -289,27 +262,21 @@ class ChessLogController(QObject):
     def get_shallow_vague_keys(self, games) -> Tuple[FrozenSet, FrozenSet]:
         """Return (shallow_keys, vague_keys) from stored is_shallow/is_vague flags.
 
-        Keys are 4-tuples (game, path_key, preset, cat) keyed by game object.
-        CLAMP/CCT entries use cat="" ; 3x3 entries use the actual cat string.
+        Keys are 4-tuples (game, path_key, "3x3", cat) keyed by game object.
         """
         shallow: set = set()
         vague: set = set()
         for game in games:
             tags = self.get_tags_for_game(game)
             for path_key, entries in tags.items():
-                by_preset: Dict[str, list] = {}
                 for e in entries:
-                    by_preset.setdefault(e.get("preset", ""), []).append(e)
-                for preset, preset_entries in by_preset.items():
-                    for e in preset_entries:
-                        if not ChessLogStorageService.entry_has_flag(e):
-                            continue
-                        cat = e.get("cat", "")
-                        key = (game, path_key, preset, cat if preset == "3x3" else "")
-                        if e.get("is_shallow"):
-                            shallow.add(key)
-                        if e.get("is_vague"):
-                            vague.add(key)
+                    if not ChessLogStorageService.entry_has_flag(e):
+                        continue
+                    key = (game, path_key, ChessLogStorageService.PRESET, e.get("cat", ""))
+                    if e.get("is_shallow"):
+                        shallow.add(key)
+                    if e.get("is_vague"):
+                        vague.add(key)
         return frozenset(shallow), frozenset(vague)
 
     def has_any_checked_answer(self, games) -> bool:
@@ -327,40 +294,15 @@ class ChessLogController(QObject):
         return False
 
     def count_unchecked_answers(self, games) -> int:
-        """Count non-blank answers that have not been checked by Check Logs yet.
-
-        CLAMP/CCT: counted per distinct note text per moment (same unit the
-        classifier receives — one note may have multiple entries with different cats
-        but only one is counted).  3x3: counted per Why answer independently.
-        """
+        """Count non-blank Why answers that have not been checked by Check Logs yet."""
         count = 0
         for game in games:
             tags = self.get_tags_for_game(game)
             for entries in tags.values():
-                by_preset: Dict[str, list] = {}
                 for e in entries:
-                    by_preset.setdefault(e.get("preset", ""), []).append(e)
-                for preset, preset_entries in by_preset.items():
-                    if preset == "3x3":
-                        for e in preset_entries:
-                            why = (e.get("why") or "").strip()
-                            if why and not ChessLogStorageService.is_entry_checked(e):
-                                count += 1
-                    else:
-                        # Per distinct note text per moment.
-                        seen: Dict[str, bool] = {}  # why_text → is_checked
-                        for e in preset_entries:
-                            why = (e.get("why") or "").strip()
-                            if not why:
-                                continue
-                            chk = ChessLogStorageService.is_entry_checked(e)
-                            if why not in seen:
-                                seen[why] = chk
-                            elif chk:
-                                seen[why] = True
-                        for chk in seen.values():
-                            if not chk:
-                                count += 1
+                    why = (e.get("why") or "").strip()
+                    if why and not ChessLogStorageService.is_entry_checked(e):
+                        count += 1
         return count
 
     def _save_single_game(self, game, check_run: Optional[Dict[str, str]] = None) -> bool:
@@ -549,7 +491,10 @@ class ChessLogController(QObject):
         raw: Dict[str, List[Dict[str, Any]]],
         game,
     ) -> Dict[str, List[Dict[str, Any]]]:
-        """Return an orphan-filtered copy of *raw*, memoized per game.
+        """Return an orphan-filtered copy of *raw*'s 3x3 moments, memoized per game.
+
+        Moments of other presets (CLAMP, CCT) are dropped here, for every reader.
+        *raw* itself keeps them: it is what saves write back.
 
         Memoization key: (write_counter, blake2b-16 of game.pgn).
         Always returns a fresh shallow copy so callers can freely mutate the
@@ -561,7 +506,7 @@ class ChessLogController(QObject):
         empty or *game* has no PGN.
         """
         if not raw or not getattr(game, "pgn", None):
-            return dict(raw)
+            return ChessLogStorageService.visible_paths(raw)
         gid = id(game)
         raw_ver = self._cache_version_by_game.get(gid, 0)
         pgn_ver = hashlib.blake2b(game.pgn.encode("utf-8"), digest_size=16).hexdigest()
@@ -571,11 +516,11 @@ class ChessLogController(QObject):
         try:
             chess_game = chess.pgn.read_game(StringIO(game.pgn))
         except Exception:
-            return dict(raw)
+            return ChessLogStorageService.visible_paths(raw)
         if chess_game is None:
-            return dict(raw)
+            return ChessLogStorageService.visible_paths(raw)
         out: Dict[str, List[Dict[str, Any]]] = {}
-        for pk, entries in raw.items():
+        for pk, entries in ChessLogStorageService.visible_paths(raw).items():
             path = decode_path(pk)
             if path is not None and node_at_path(chess_game, path) is not None:
                 out[pk] = entries
@@ -598,13 +543,10 @@ class ChessLogController(QObject):
         if id(game) != self._cached_game_id:
             self._load_into_cache(game)
         path_key = encode_path(self._game_controller.get_game_model().get_active_path())
-        is_new_moment = (
-            path_key not in self._cached_paths_data
-            or not self._cached_paths_data[path_key]
-        )
-        if not is_new_moment:
+        visible = self._resolved_view(self._cached_paths_data, game)
+        if path_key in visible:
             return True
-        if ChessLogStorageService.count_tags(self._resolved_view(self._cached_paths_data, game)) < 3:
+        if ChessLogStorageService.count_tags(visible) < 3:
             return True
         gid = id(game)
         if self._nag_shown_this_session:
@@ -636,40 +578,3 @@ class ChessLogController(QObject):
         except Exception:
             return True
 
-
-# ---------------------------------------------------------------------------
-# Module-level helpers
-# ---------------------------------------------------------------------------
-
-def _pick_preset(path_entries: List[Dict[str, Any]], tiebreak: str) -> str:
-    """Return the preset to use for a single path; each method present counts once.
-
-    A CLAMP moment with two categories and a 3x3 moment with three Why entries
-    are both one method each.  Tie-break: prefer *tiebreak*, else alphabetical.
-    """
-    present = {e.get("preset", "") for e in path_entries if e.get("preset", "")}
-    if not present:
-        return tiebreak
-    if len(present) == 1:
-        return next(iter(present))
-    return tiebreak if tiebreak in present else min(present)
-
-
-def _pick_preset_in_game(
-    tags: Dict[str, List[Dict[str, Any]]], tiebreak: str
-) -> str:
-    """Return the preset with the most distinct paths (moments) in the game.
-
-    Counts one per path per method — a 3x3 path with three entries still
-    contributes 1, same as a CLAMP path with two categories.
-    Tie-break: prefer *tiebreak*, else alphabetical.
-    """
-    counts: Dict[str, int] = {}
-    for path_entries in tags.values():
-        for p in {e.get("preset", "") for e in path_entries if e.get("preset", "")}:
-            counts[p] = counts.get(p, 0) + 1
-    if not counts:
-        return tiebreak
-    max_count = max(counts.values())
-    leaders = [p for p, c in counts.items() if c == max_count]
-    return tiebreak if tiebreak in leaders else min(leaders)

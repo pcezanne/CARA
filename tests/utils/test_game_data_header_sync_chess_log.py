@@ -24,7 +24,7 @@ class TestHeaderSyncChessLogFlag(unittest.TestCase):
         self.assertIs(u["has_chess_log_tags"], False)
 
     def test_tag_with_a_moment_sets_flag_true(self):
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "x")
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "x")
         u = game_data_updates_for_header_tag("CARAChessLog", _encoded({"AAAA": [entry]}))
         self.assertIs(u["has_chess_log_tags"], True)
 

@@ -25,7 +25,7 @@ BASE_PGN = (
     '[Result "*"]\n\n1. e4 e5 2. Nf3 *\n'
 )
 CL_TAGS = ("CARAChessLog", "CARAChessLogInfo", "CARAChessLogChecksum")
-PATHS = {"0": [ChessLogStorageService.make_entry("CLAMP", "C", "missed a check")]}
+PATHS = {"0": [ChessLogStorageService.make_entry("3x3", "Why1", "missed a check")]}
 
 
 def _game_with_moments() -> GameData:
@@ -121,7 +121,7 @@ class TestStoredGameKeepsChessLogTags(unittest.TestCase):
         self.assertTrue(ChessLogStorageService.has_moments(chess.pgn.read_game(
             io.StringIO(reloaded.pgn)).headers))
         loaded = ChessLogStorageService.load_tags(reloaded)
-        self.assertEqual(loaded["0"][0]["cat"], "C")
+        self.assertEqual(loaded["0"][0]["cat"], "Why1")
 
     def test_parse_pgn_text_keeps_tags_and_flag(self):
         game = _game_with_moments()

@@ -1,4 +1,4 @@
-"""Tests for DetailChessLogChartsView freshness-cache and invalidation."""
+"""Tests for DetailChessLogTabView freshness-cache and invalidation."""
 
 from __future__ import annotations
 
@@ -34,15 +34,15 @@ requires_qt = unittest.skipUnless(_QT_OK, "Qt platform plugin unavailable")
 if _QT_OK:
     from PyQt6.QtWidgets import QApplication
     _APP = QApplication.instance() or QApplication(sys.argv[:1])
-    from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-    from app.controllers.chess_log_charts_controller import ChessLogChartsController
+    from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+    from app.controllers.chess_log_tab_controller import ChessLogTabController
     from app.models.database_model import GameData
 
 _MINIMAL_CONFIG: dict = {}
 # Use GameData objects as keys (identity-keyed, not game_number-keyed)
 _GAME_1 = GameData(game_number=1) if _QT_OK else None
 _GAME_2 = GameData(game_number=2) if _QT_OK else None
-_SHALLOW_KEYS = frozenset({(_GAME_1, "k1", "CLAMP", ""), (_GAME_2, "k2", "CCT", "")}) if _QT_OK else frozenset()
+_SHALLOW_KEYS = frozenset({(_GAME_1, "k1", "3x3", "Why1"), (_GAME_2, "k2", "3x3", "Why1")}) if _QT_OK else frozenset()
 _GAME_3 = GameData(game_number=3) if _QT_OK else None
 _VAGUE_KEYS = frozenset({(_GAME_3, "v1", "3x3", "Why4")}) if _QT_OK else frozenset()
 
@@ -53,17 +53,17 @@ class TestViewKeepsNoResultCopies(unittest.TestCase):
     controller is the only store, so the two can never disagree."""
 
     def test_view_has_no_result_copy_attributes(self):
-        view = DetailChessLogChartsView(_MINIMAL_CONFIG)
+        view = DetailChessLogTabView(_MINIMAL_CONFIG)
         for attr in ("_last_shallow_keys", "_last_vague_keys", "_last_narrative"):
             self.assertFalse(hasattr(view, attr), f"view must not keep {attr}")
 
     def test_shallow_ready_does_not_store_on_view(self):
-        view = DetailChessLogChartsView(_MINIMAL_CONFIG)
+        view = DetailChessLogTabView(_MINIMAL_CONFIG)
         view._on_shallow_ready(frozenset(), frozenset(), frozenset(), None)
         self.assertFalse(hasattr(view, "_last_shallow_keys"))
 
     def test_narrative_ready_does_not_store_on_view(self):
-        view = DetailChessLogChartsView(_MINIMAL_CONFIG)
+        view = DetailChessLogTabView(_MINIMAL_CONFIG)
         view._on_narrative_ready("some narrative", [], None)
         self.assertFalse(hasattr(view, "_last_narrative"))
 
@@ -73,7 +73,7 @@ def _make_ctrl():
     db_ctrl = MagicMock()
     db_ctrl.get_panel_model.return_value = None
     db_ctrl.get_active_database.return_value = MagicMock(get_all_games=MagicMock(return_value=[]))
-    return ChessLogChartsController(config={}, database_controller=db_ctrl)
+    return ChessLogTabController(config={}, database_controller=db_ctrl)
 
 
 @requires_qt
@@ -82,7 +82,7 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
 
     def _simulate_theme_rebuild(self, ctrl):
         """Return a fresh view wired to ctrl — the same as apply_theme's _setup_ui does."""
-        view = DetailChessLogChartsView(_MINIMAL_CONFIG)
+        view = DetailChessLogTabView(_MINIMAL_CONFIG)
         with patch.object(ctrl, "_start_dropdown_worker"):
             view.set_controller(ctrl)
         return view
@@ -166,7 +166,6 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
         ctrl._source_selection = 1  # needed so _on_active_database_changed acts
 
         with patch.object(ctrl, "_start_dropdown_worker"), \
-             patch.object(ctrl, "_cancel_agg_worker"), \
              patch.object(ctrl, "_cancel_shallow_thread"):
             ctrl._on_active_database_changed(MagicMock())
 
@@ -181,7 +180,6 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
         ctrl._source_selection = 1
 
         with patch.object(ctrl, "_start_dropdown_worker"), \
-             patch.object(ctrl, "_cancel_agg_worker"), \
              patch.object(ctrl, "_cancel_shallow_thread"):
             ctrl._on_active_database_changed(MagicMock())
 
@@ -207,8 +205,7 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
         ctrl._on_narrative_thread_ready("Source A narrative.", [], None)
         ctrl._on_shallow_thread_ready(_SHALLOW_KEYS, frozenset(), frozenset(), None)
 
-        with patch.object(ctrl, "_start_dropdown_worker"), \
-             patch.object(ctrl, "_cancel_agg_worker"):
+        with patch.object(ctrl, "_start_dropdown_worker"):
             ctrl.set_source_selection(2)
 
         view = self._simulate_theme_rebuild(ctrl)
@@ -225,7 +222,7 @@ class TestGameSetChangeClearsDisplay(unittest.TestCase):
 
     def setUp(self):
         self._ctrl = _make_ctrl()
-        self._view = DetailChessLogChartsView(_MINIMAL_CONFIG)
+        self._view = DetailChessLogTabView(_MINIMAL_CONFIG)
         with patch.object(self._ctrl, "_start_dropdown_worker"):
             self._view.set_controller(self._ctrl)
         self._ctrl._on_narrative_thread_ready("Old narrative text.", [], None)
@@ -287,24 +284,11 @@ class TestGameSetChangeClearsDisplay(unittest.TestCase):
         self.assertEqual(self._view._narrative_text(), "")
 
     def test_source_change_clears_through_controller(self):
-        with patch.object(self._ctrl, "_start_dropdown_worker"), \
-             patch.object(self._ctrl, "_cancel_agg_worker"):
+        with patch.object(self._ctrl, "_start_dropdown_worker"):
             self._view._on_source_changed(2)
         self.assertEqual(self._view._narrative_text(), "")
         self.assertEqual(self._view._narrative_edit.toPlainText().strip(), "")
         self.assertEqual(self._ctrl.get_last_shallow_result()[:2], (frozenset(), frozenset()))
-
-    # --- positive control: chart redraw does NOT clear ---
-
-    def test_chart_loading_does_not_clear_narrative(self):
-        """_on_charts_loading (chart redraw, same game set) must not clear narrative."""
-        self._view._on_charts_loading()
-        self.assertEqual(self._view._narrative_text(), "Old narrative text.")
-        self.assertNotEqual(self._view._narrative_edit.toPlainText().strip(), "")
-
-    def test_chart_updated_does_not_clear_narrative(self):
-        self._view._on_charts_updated({})
-        self.assertEqual(self._view._narrative_text(), "Old narrative text.")
 
     # --- saved data untouched ---
 

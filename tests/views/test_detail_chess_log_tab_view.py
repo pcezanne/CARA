@@ -1,4 +1,4 @@
-"""Tests for DetailChessLogChartsView.
+"""Tests for DetailChessLogTabView.
 
 Requires a working Qt platform (CI: QT_QPA_PLATFORM=offscreen).
 Uses stub controller so no live data is needed.
@@ -39,11 +39,7 @@ if _QT_AVAILABLE:
 
     _app = QApplication.instance() or QApplication(sys.argv)
 
-    from app.views.detail_chess_log_charts_view import DetailChessLogChartsView, _SOURCE_LABELS
-    from app.services.chess_log_stats_service import (
-        ChessLogCategoryBin,
-        ChessLogPresetSeries,
-    )
+    from app.views.detail_chess_log_tab_view import DetailChessLogTabView, _SOURCE_LABELS
     from PyQt6.QtWidgets import QComboBox, QSpinBox
 
 
@@ -67,7 +63,6 @@ def _make_stub_controller(ai_configured: bool = False, models=None, timeout: int
     ctrl.get_last_shallow_result.return_value = (frozenset(), frozenset(), None)
     # Simulate signal attributes so connect() calls succeed
     for sig in (
-        "charts_updated", "charts_unavailable", "charts_skipped", "charts_loading",
         "players_ready", "player_selection_cleared", "narrative_ready", "narrative_failed",
         "shallow_ready", "shallow_failed", "shallow_partial",
         "ai_configured_changed", "ai_model_changed", "results_invalidated",
@@ -79,93 +74,87 @@ def _make_stub_controller(ai_configured: bool = False, models=None, timeout: int
     return ctrl
 
 
-def _make_series(preset: str, cats: list[str], n_bins: int = 1) -> ChessLogPresetSeries:
-    bins = [
-        ChessLogCategoryBin(
-            time_pct=50.0,
-            total=len(cats),
-            lab0="2025-01",
-            lab1="2025-06",
-            counts={c: 1 for c in cats},
-        )
-    ] * n_bins
-    return ChessLogPresetSeries(preset=preset, categories=cats, bins=bins)
-
-
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewLayout(unittest.TestCase):
+class TestDetailChessLogTabViewLayout(unittest.TestCase):
 
     def test_has_single_outer_scroll_area(self):
         from PyQt6.QtWidgets import QScrollArea
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         self.assertTrue(hasattr(view, "_scroll_area"))
         self.assertIsInstance(view._scroll_area, QScrollArea)
         self.assertTrue(view._scroll_area.widgetResizable())
 
-    def test_no_inner_chart_scroll_attribute(self):
-        view = DetailChessLogChartsView(config={})
-        self.assertFalse(hasattr(view, "_chart_scroll"))
+    def test_no_chart_area(self):
+        view = DetailChessLogTabView(config={})
+        for name in ("_chart_scroll", "_charts_container", "_charts_layout", "_chart_widgets", "_skip_note"):
+            self.assertFalse(hasattr(view, name), name)
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewPlaceholder(unittest.TestCase):
+class TestDetailChessLogTabViewPlaceholder(unittest.TestCase):
 
-    def _make_view(self, ai=False) -> DetailChessLogChartsView:
-        view = DetailChessLogChartsView(config={})
+    def _make_view(self, ai=False) -> DetailChessLogTabView:
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=ai))
         return view
 
-    def test_placeholder_visible_on_startup(self):
+    def test_placeholder_hidden_on_startup(self):
+        # The only message left in the area is "No players found in this data."
         view = self._make_view()
-        self.assertFalse(view._placeholder.isHidden())
+        self.assertTrue(view._placeholder.isHidden())
+        self.assertEqual(view._placeholder.text(), "")
 
-    def test_charts_container_hidden_on_startup(self):
+    def test_no_players_shows_the_message_and_players_hide_it(self):
         view = self._make_view()
-        self.assertTrue(view._charts_container.isHidden())
-
-    def test_charts_unavailable_shows_placeholder(self):
-        view = self._make_view()
-        view._on_charts_unavailable("no_source")
+        view._on_players_ready([])
         self.assertFalse(view._placeholder.isHidden())
-        self.assertTrue(view._charts_container.isHidden())
+        self.assertEqual(view._placeholder.text(), "No players found in this data.")
+        view._on_players_ready([("Alice", 2)])
+        self.assertTrue(view._placeholder.isHidden())
+
+    def test_choosing_another_source_hides_the_message(self):
+        view = self._make_view()
+        view._on_players_ready([])
+        view._reset_player_selection()
+        self.assertTrue(view._placeholder.isHidden())
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewNarrativePanel(unittest.TestCase):
+class TestDetailChessLogTabViewNarrativePanel(unittest.TestCase):
 
     def test_generate_button_disabled_when_unconfigured(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=False))
         self.assertFalse(view._generate_btn.isEnabled())
 
     def test_ai_hint_visible_when_unconfigured(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=False))
         self.assertFalse(view._ai_hint.isHidden())
 
     def test_generate_button_enabled_when_configured(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=True))
         self.assertTrue(view._generate_btn.isEnabled())
 
     def test_ai_hint_hidden_when_configured(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=True))
         self.assertFalse(view._ai_hint.isVisible())
 
     def test_ai_hint_is_rich_text(self):
         from PyQt6.QtCore import Qt
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         self.assertEqual(view._ai_hint.textFormat(), Qt.TextFormat.RichText)
 
     def test_ai_hint_contains_anchor_when_unconfigured(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=False))
         self.assertIn('<a href=', view._ai_hint.text())
         self.assertIn('ai-model-settings', view._ai_hint.text())
 
     def test_ai_hint_link_click_reaches_main_window(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=False))
         fake_window = MagicMock()
         with patch.object(view, "window", return_value=fake_window):
@@ -173,104 +162,43 @@ class TestDetailChessLogChartsViewNarrativePanel(unittest.TestCase):
         fake_window._show_ai_model_settings.assert_called_once()
 
     def test_narrative_ready_sets_text(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=True))
         view._on_narrative_ready("Great patterns found.", [], None)
         self.assertIn("Great patterns", view._narrative_edit.toPlainText())
 
     def test_narrative_ready_with_flags_shows_flagged_box(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=True))
         view._on_narrative_ready("Narrative.", ["shallow note 1"], None)
         self.assertFalse(view._flagged_box.isHidden())
 
     def test_narrative_ready_no_flags_hides_flagged_box(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=True))
         view._on_narrative_ready("Narrative.", [], None)
         self.assertTrue(view._flagged_box.isHidden())
 
     def test_narrative_failed_sets_error_text(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=True))
         view._on_narrative_failed("Connection refused")
         self.assertIn("Connection refused", view._narrative_edit.toPlainText())
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewCharts(unittest.TestCase):
-
-    def test_charts_updated_creates_one_widget_per_preset(self):
-        view = DetailChessLogChartsView(config={})
-        view.set_controller(_make_stub_controller())
-        data = {
-            "CLAMP": _make_series("CLAMP", ["C", "L"]),
-            "CCT": _make_series("CCT", ["Checks"]),
-        }
-        view._on_charts_updated(data)
-        self.assertEqual(len(view._chart_widgets), 2)
-
-    def test_charts_updated_hides_placeholder(self):
-        view = DetailChessLogChartsView(config={})
-        view.set_controller(_make_stub_controller())
-        data = {"CLAMP": _make_series("CLAMP", ["C"])}
-        view._on_charts_updated(data)
-        self.assertTrue(view._placeholder.isHidden())
-        self.assertFalse(view._charts_container.isHidden())
-
-    def test_charts_updated_with_empty_dict_shows_placeholder(self):
-        view = DetailChessLogChartsView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_charts_updated({})
-        self.assertFalse(view._placeholder.isHidden())
-
-    def test_second_update_replaces_first(self):
-        view = DetailChessLogChartsView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_charts_updated({"CLAMP": _make_series("CLAMP", ["C"])})
-        view._on_charts_updated({"CCT": _make_series("CCT", ["Checks"])})
-        self.assertEqual(len(view._chart_widgets), 1)
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewClearOnLoading(unittest.TestCase):
-
-    def _make_view(self) -> DetailChessLogChartsView:
-        view = DetailChessLogChartsView(config={})
-        view.set_controller(_make_stub_controller())
-        return view
-
-    def test_on_charts_loading_clears_chart_widgets(self):
-        view = self._make_view()
-        view._on_charts_updated({"CLAMP": _make_series("CLAMP", ["C"])})
-        self.assertEqual(len(view._chart_widgets), 1)
-        view._on_charts_loading()
-        self.assertEqual(len(view._chart_widgets), 0)
-
-    def test_on_charts_loading_hides_placeholder_and_container(self):
-        view = self._make_view()
-        view._on_charts_loading()
-        self.assertFalse(view._placeholder.isVisible())
-        self.assertFalse(view._charts_container.isVisible())
-
-    def test_no_loading_label_attribute(self):
-        view = self._make_view()
-        self.assertFalse(hasattr(view, "_loading_label"))
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewFlaggedLabel(unittest.TestCase):
+class TestDetailChessLogTabViewFlaggedLabel(unittest.TestCase):
 
     def test_flagged_label_is_selectable(self):
         from PyQt6.QtCore import Qt
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         flags = view._flagged_label.textInteractionFlags()
         self.assertTrue(flags & Qt.TextInteractionFlag.TextSelectableByMouse)
         self.assertTrue(flags & Qt.TextInteractionFlag.TextSelectableByKeyboard)
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewSelector(unittest.TestCase):
+class TestDetailChessLogTabViewSelector(unittest.TestCase):
 
     def test_combo_boxes_use_triangle_only_click_mechanism(self):
         """Both combos must be editable with a read-only QLineEdit.
@@ -280,7 +208,7 @@ class TestDetailChessLogChartsViewSelector(unittest.TestCase):
         setReadOnly(True) on the embedded QLineEdit means clicking the text area
         does nothing — only the triangle button opens the dropdown.
         """
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         for attr in ("_source_combo", "_player_combo"):
             combo = getattr(view, attr)
             self.assertTrue(combo.isEditable(), f"{attr} must be editable (triangle-only)")
@@ -289,28 +217,28 @@ class TestDetailChessLogChartsViewSelector(unittest.TestCase):
             self.assertTrue(le.isReadOnly(), f"{attr} QLineEdit must be read-only")
 
     def test_source_combo_has_five_options(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         self.assertEqual(view._source_combo.count(), len(_SOURCE_LABELS))
 
     def test_player_combo_starts_empty_and_unselected(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         self.assertEqual(view._player_combo.count(), 0)
         self.assertEqual(view._player_combo.currentIndex(), -1)
 
     def test_players_ready_populates_player_combo(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller())
         view._on_players_ready([("Alice", 5), ("Bob", 3)])
         self.assertEqual(view._player_combo.count(), 2)
 
     def test_players_ready_with_no_prior_selection_stays_unselected(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller())
         view._on_players_ready([("Alice", 5), ("Bob", 3)])
         self.assertEqual(view._player_combo.currentIndex(), -1)
 
     def test_players_ready_preserves_current_selection_when_made(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller())
         view._on_players_ready([("Alice", 5), ("Bob", 3)])
         view._player_combo.setCurrentIndex(0)  # Alice selected; itemData = "Alice"
@@ -319,19 +247,19 @@ class TestDetailChessLogChartsViewSelector(unittest.TestCase):
         self.assertEqual(view._player_combo.itemData(view._player_combo.currentIndex()), "Alice")
 
     def test_display_text_includes_tagged_count(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller())
         view._on_players_ready([("Alice", 7)])
         self.assertIn("7 logged", view._player_combo.itemText(0))
 
     def test_item_data_is_raw_name(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller())
         view._on_players_ready([("Alice", 7)])
         self.assertEqual(view._player_combo.itemData(0), "Alice")
 
     def test_reset_player_selection_sets_index_minus_one(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller())
         view._on_players_ready([("Alice", 5), ("Bob", 3)])
         view._player_combo.setCurrentIndex(0)
@@ -342,7 +270,7 @@ class TestDetailChessLogChartsViewSelector(unittest.TestCase):
         """DB switch and player change clear results in the controller, which emits
         results_invalidated; the view then empties its display.  The view keeps no
         result copy (#91), so there is nothing else for it to clear."""
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller())
         view._on_narrative_ready("Prior narrative text", [], None)
         self.assertNotEqual(view._narrative_edit.toPlainText().strip(), "")
@@ -352,7 +280,7 @@ class TestDetailChessLogChartsViewSelector(unittest.TestCase):
         self.assertFalse(hasattr(view, "_last_narrative"))
 
     def test_players_ready_with_empty_list_shows_no_players_placeholder(self):
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller())
         view._on_players_ready([])
         self.assertEqual(view._player_combo.count(), 0)
@@ -360,11 +288,11 @@ class TestDetailChessLogChartsViewSelector(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewNarrativeControls(unittest.TestCase):
+class TestDetailChessLogTabViewNarrativeControls(unittest.TestCase):
     """Tests for the model/timeout/tokens/checkbox controls added in Items 4 and 6."""
 
-    def _make_view(self, ai: bool = False, models=None, timeout: int = 60) -> "DetailChessLogChartsView":
-        view = DetailChessLogChartsView(config={})
+    def _make_view(self, ai: bool = False, models=None, timeout: int = 60) -> "DetailChessLogTabView":
+        view = DetailChessLogTabView(config={})
         view.set_controller(_make_stub_controller(ai_configured=ai, models=models, timeout=timeout))
         return view
 
@@ -465,7 +393,7 @@ class TestDetailChessLogChartsViewNarrativeControls(unittest.TestCase):
         # so the initial _refresh_ai_state call selects it (no prior selection to preserve).
         ctrl = _make_stub_controller(ai_configured=True, models=["gpt-3.5-turbo", "gpt-4o"])
         ctrl.get_default_narrative_model.return_value = "gpt-4o"
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view.set_controller(ctrl)
         self.assertEqual(view._model_combo.currentText(), "gpt-4o")
 
@@ -485,7 +413,7 @@ class TestDetailChessLogChartsViewNarrativeControls(unittest.TestCase):
         )
         ctrl.get_default_narrative_model.return_value = "claude-sonnet-4-6"
         ctrl.get_narrative_model_override.return_value = "claude-opus-4-7"
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         # Clear the combo so currentText() returns "" (simulates a freshly cleared combo)
         view._model_combo.clear()
         view.set_controller(ctrl)
@@ -500,7 +428,7 @@ class TestDetailChessLogChartsViewNarrativeControls(unittest.TestCase):
         )
         ctrl.get_default_narrative_model.return_value = "claude-sonnet-4-6"
         ctrl.get_narrative_model_override.return_value = "claude-opus-4-7"  # not in list
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         view._model_combo.clear()
         view.set_controller(ctrl)
         self.assertEqual(view._model_combo.currentText(), "claude-sonnet-4-6")
@@ -559,7 +487,7 @@ class TestDetailChessLogChartsViewNarrativeControls(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewTheme(unittest.TestCase):
+class TestDetailChessLogTabViewTheme(unittest.TestCase):
     """Verify that color config flows through to the widget stylesheet and spinner."""
 
     def _make_config(self, bg, text, input_bg, border, hint, spinner) -> dict:
@@ -567,7 +495,7 @@ class TestDetailChessLogChartsViewTheme(unittest.TestCase):
             "ui": {
                 "panels": {
                     "detail": {
-                        "chess_log_charts": {
+                        "chess_log_tab": {
                             "colors": {
                                 "background": bg,
                                 "text": text,
@@ -587,7 +515,7 @@ class TestDetailChessLogChartsViewTheme(unittest.TestCase):
             bg=[1, 2, 3], text=[200, 200, 200], input_bg=[50, 50, 50],
             border=[80, 80, 80], hint=[120, 120, 120], spinner=[100, 100, 100],
         )
-        view = DetailChessLogChartsView(config=cfg)
+        view = DetailChessLogTabView(config=cfg)
         ss = view.styleSheet()
         self.assertIn("rgb(1,2,3)", ss)
 
@@ -596,7 +524,7 @@ class TestDetailChessLogChartsViewTheme(unittest.TestCase):
             bg=[30, 30, 35], text=[200, 200, 200], input_bg=[50, 50, 50],
             border=[80, 80, 80], hint=[9, 8, 7], spinner=[100, 100, 100],
         )
-        view = DetailChessLogChartsView(config=cfg)
+        view = DetailChessLogTabView(config=cfg)
         ss = view._ai_hint.styleSheet()
         self.assertIn("rgb(9,8,7)", ss)
 
@@ -606,13 +534,13 @@ class TestDetailChessLogChartsViewTheme(unittest.TestCase):
             bg=[30, 30, 35], text=[200, 200, 200], input_bg=[50, 50, 50],
             border=[80, 80, 80], hint=[120, 120, 120], spinner=[11, 22, 33],
         )
-        view = DetailChessLogChartsView(config=cfg)
+        view = DetailChessLogTabView(config=cfg)
         expected = QColor(11, 22, 33)
         self.assertEqual(view._shallow_spinner._color, expected)
 
     def test_default_fallback_spinner_color(self):
         from PyQt6.QtGui import QColor
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         self.assertEqual(view._shallow_spinner._color, QColor(180, 180, 200))
 
 
@@ -621,8 +549,8 @@ class TestNarrativeSanitizationOnScreen(unittest.TestCase):
     """sanitize_narrative_markdown is applied before setMarkdown so the
     on-screen QTextEdit receives clean text, not just the PDF path."""
 
-    def _make_view(self) -> "DetailChessLogChartsView":
-        return DetailChessLogChartsView(config={})
+    def _make_view(self) -> "DetailChessLogTabView":
+        return DetailChessLogTabView(config={})
 
     def test_thematic_break_sanitized_before_set_markdown(self):
         from unittest.mock import patch
@@ -711,8 +639,8 @@ class TestPdfExportOrphanExclusion(unittest.TestCase):
         )
         game = _GameData(game_number=1, pgn=_PGN, white="Alice", black="Bob", date="2025.06.01")
         _CLS.store_tags(game, {
-            "0":     [_CLS.make_entry("CLAMP", "C", "real note")],
-            "99999": [_CLS.make_entry("CLAMP", "M", "ghost note")],   # orphan
+            "0":     [_CLS.make_entry("3x3", "Why1", "real note")],
+            "99999": [_CLS.make_entry("3x3", "Why4", "ghost note")],   # orphan
         })
 
         ctrl = _make_ctrl_for_pdf_test(game)
@@ -726,8 +654,8 @@ class TestPdfExportOrphanExclusion(unittest.TestCase):
         # Simulate the shallow_rows loop from _export_pdf_report (lines 831-851):
         # only entries whose key is in _last_shallow_keys contribute a row.
         _last_shallow_keys = {
-            (game.game_number, "0",     "CLAMP"),
-            (game.game_number, "99999", "CLAMP"),
+            (game.game_number, "0",     "3x3"),
+            (game.game_number, "99999", "3x3"),
         }
         rows_built = 0
         for path_key, all_entries in tags.items():
@@ -747,14 +675,14 @@ class TestPdfExportOrphanExclusion(unittest.TestCase):
 @unittest.skipUnless(_QT_AVAILABLE, "Qt unavailable")
 class TestExportPdfReportNarrativeMetadata(unittest.TestCase):
     """15b: _export_pdf_report passes narrative metadata from get_last_narrative_metadata()
-    to export_charts_report; does NOT pass shallow model label as model_label."""
+    to export_report; does NOT pass shallow model label as model_label."""
 
-    def _make_view(self) -> "DetailChessLogChartsView":
-        return DetailChessLogChartsView(config={})
+    def _make_view(self) -> "DetailChessLogTabView":
+        return DetailChessLogTabView(config={})
 
     def test_export_pdf_report_passes_narrative_metadata_when_narrative_present(self):
         """When narrative is present, get_last_narrative_metadata() is called and
-        its values reach export_charts_report as model_label/generated_at/counts."""
+        its values reach export_report as model_label/generated_at/counts."""
         from unittest.mock import patch, call
         from app.services.chess_log_pdf_service import ChessLogPDFService
 
@@ -765,7 +693,7 @@ class TestExportPdfReportNarrativeMetadata(unittest.TestCase):
         ctrl.get_last_narrative_metadata.return_value = (
             "2026-06-01 12:00",      # generated_at
             "Anthropic claude-x",    # model_label
-            10, 7, 18, 14, False,    # n, g, m, s, has_3x3
+            10, 7, 18, 14,           # n, g, m, s
         )
         ctrl.get_current_source_filenames.return_value = ["DB.pgn"]
         ctrl.get_player_display_name.return_value = "Alice"
@@ -775,17 +703,17 @@ class TestExportPdfReportNarrativeMetadata(unittest.TestCase):
 
         captured: dict = {}
 
-        def _fake_export(_svc, path, player_name, source_label, chart_pixmaps, narrative_text,
+        def _fake_export(_svc, path, player_name, source_label, narrative_text,
                          shallow_rows, *, model_label="", generated_at="",
-                         n_games=0, g_games=0, m_moments=0, s_flagged=0, has_3x3=False):
+                         n_games=0, g_games=0, m_moments=0, s_flagged=0):
             captured.update(
                 model_label=model_label, generated_at=generated_at,
                 n_games=n_games, g_games=g_games, m_moments=m_moments,
-                s_flagged=s_flagged, has_3x3=has_3x3,
+                s_flagged=s_flagged,
             )
             return True
 
-        with patch.object(ChessLogPDFService, "export_charts_report", _fake_export), \
+        with patch.object(ChessLogPDFService, "export_report", _fake_export), \
              patch("PyQt6.QtWidgets.QFileDialog.getSaveFileName",
                    return_value=("/tmp/test.pdf", "PDF Files (*.pdf)")):
             view._export_pdf_report()
@@ -796,7 +724,6 @@ class TestExportPdfReportNarrativeMetadata(unittest.TestCase):
         self.assertEqual(captured.get("g_games"), 7)
         self.assertEqual(captured.get("m_moments"), 18)
         self.assertEqual(captured.get("s_flagged"), 14)
-        self.assertFalse(captured.get("has_3x3"))
 
     def test_export_pdf_report_passes_empty_metadata_when_no_narrative(self):
         """When no narrative, counts/generated_at/model_label are all empty/zero."""
@@ -815,17 +742,17 @@ class TestExportPdfReportNarrativeMetadata(unittest.TestCase):
 
         captured: dict = {}
 
-        def _fake_export(_svc, path, player_name, source_label, chart_pixmaps, narrative_text,
+        def _fake_export(_svc, path, player_name, source_label, narrative_text,
                          shallow_rows, *, model_label="", generated_at="",
-                         n_games=0, g_games=0, m_moments=0, s_flagged=0, has_3x3=False):
+                         n_games=0, g_games=0, m_moments=0, s_flagged=0):
             captured.update(
                 model_label=model_label, generated_at=generated_at,
                 n_games=n_games, g_games=g_games, m_moments=m_moments,
-                s_flagged=s_flagged, has_3x3=has_3x3,
+                s_flagged=s_flagged,
             )
             return True
 
-        with patch.object(ChessLogPDFService, "export_charts_report", _fake_export), \
+        with patch.object(ChessLogPDFService, "export_report", _fake_export), \
              patch("PyQt6.QtWidgets.QFileDialog.getSaveFileName",
                    return_value=("/tmp/test.pdf", "PDF Files (*.pdf)")):
             view._export_pdf_report()
@@ -836,117 +763,7 @@ class TestExportPdfReportNarrativeMetadata(unittest.TestCase):
         self.assertEqual(captured.get("g_games"), 0)
         self.assertEqual(captured.get("m_moments"), 0)
         self.assertEqual(captured.get("s_flagged"), 0)
-        self.assertFalse(captured.get("has_3x3"))
         ctrl.get_last_narrative_metadata.assert_not_called()
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewSkipNote(unittest.TestCase):
-    """_skip_note shown after charts_updated(n>0); hidden otherwise."""
-
-    def _make_view(self) -> "DetailChessLogChartsView":
-        view = DetailChessLogChartsView(config={})
-        view.set_controller(_make_stub_controller())
-        return view
-
-    def test_skip_note_hidden_on_startup(self):
-        view = self._make_view()
-        self.assertTrue(view._skip_note.isHidden())
-
-    def test_skip_note_shown_when_n_positive(self):
-        view = self._make_view()
-        view._on_charts_skipped(4)
-        self.assertFalse(view._skip_note.isHidden())
-
-    def test_skip_note_hidden_when_n_zero(self):
-        view = self._make_view()
-        view._on_charts_skipped(4)
-        view._on_charts_skipped(0)
-        self.assertTrue(view._skip_note.isHidden())
-
-    def test_skip_note_text_singular(self):
-        view = self._make_view()
-        view._on_charts_skipped(1)
-        self.assertEqual(view._skip_note.text(), "1 game not charted: no date.")
-
-    def test_skip_note_text_plural(self):
-        view = self._make_view()
-        view._on_charts_skipped(4)
-        self.assertEqual(view._skip_note.text(), "4 games not charted: no date.")
-
-    def test_skip_note_cleared_by_clear_charts(self):
-        view = self._make_view()
-        view._on_charts_skipped(3)
-        view._clear_charts()
-        self.assertTrue(view._skip_note.isHidden())
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestDetailChessLogChartsViewUndatedMessages(unittest.TestCase):
-    """_on_charts_unavailable handles no_dated_clamp_cct:N:B reason strings."""
-
-    def _make_view(self) -> "DetailChessLogChartsView":
-        view = DetailChessLogChartsView(config={})
-        view.set_controller(_make_stub_controller())
-        return view
-
-    def test_no_dated_clamp_cct_shows_placeholder(self):
-        view = self._make_view()
-        view._on_charts_unavailable("no_dated_clamp_cct:4:0")
-        self.assertFalse(view._placeholder.isHidden())
-        self.assertTrue(view._charts_container.isHidden())
-
-    def test_no_data_exact_string_uses_log_wording(self):
-        view = self._make_view()
-        view._on_charts_unavailable("no_data")
-        self.assertEqual(
-            view._placeholder.text(),
-            "No Chess Log moments in the selected data.\n"
-            "Log some via right-click on a move in the Moves List.",
-        )
-
-    def test_no_dated_clamp_cct_singular_exact_string(self):
-        view = self._make_view()
-        view._on_charts_unavailable("no_dated_clamp_cct:1:0")
-        self.assertEqual(
-            view._placeholder.text(),
-            "No chart data for this selection.\n"
-            "1 game with CLAMP/CCT moments has no date, and charts need dated games.",
-        )
-
-    def test_no_dated_clamp_cct_plural_exact_string(self):
-        view = self._make_view()
-        view._on_charts_unavailable("no_dated_clamp_cct:4:0")
-        self.assertEqual(
-            view._placeholder.text(),
-            "No chart data for this selection.\n"
-            "4 games with CLAMP/CCT moments have no date, and charts need dated games.",
-        )
-
-    def test_no_dated_clamp_cct_with_3x3_exact_string(self):
-        view = self._make_view()
-        view._on_charts_unavailable("no_dated_clamp_cct:4:1")
-        self.assertEqual(
-            view._placeholder.text(),
-            "No chart data for this selection.\n"
-            "4 games with CLAMP/CCT moments have no date, and charts need dated games.\n"
-            "3x3 moments are not shown in charts — use Generate Narrative Summary below.",
-        )
-
-    def test_no_dated_clamp_cct_singular_with_3x3_exact_string(self):
-        view = self._make_view()
-        view._on_charts_unavailable("no_dated_clamp_cct:1:1")
-        self.assertEqual(
-            view._placeholder.text(),
-            "No chart data for this selection.\n"
-            "1 game with CLAMP/CCT moments has no date, and charts need dated games.\n"
-            "3x3 moments are not shown in charts — use Generate Narrative Summary below.",
-        )
-
-    def test_no_dated_clamp_cct_skip_note_hidden(self):
-        view = self._make_view()
-        view._on_charts_unavailable("no_dated_clamp_cct:4:0")
-        self.assertTrue(view._skip_note.isHidden())
 
 
 if __name__ == "__main__":

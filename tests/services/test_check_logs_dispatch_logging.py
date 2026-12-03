@@ -12,21 +12,23 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
-from app.services.chess_log_shallow_service import classify_notes
+from app.services.chess_log_shallow_service import classify_notes_3x3
 
 
 def _notes(n: int = 3):
-    return [(i, 1, f"p{i}", "CLAMP", f"note text {i}") for i in range(n)]
+    return [(i, 1, f"p{i}", "3x3", f"intent {i}", f"wrong {i}", f"better {i}", f"lesson {i}") for i in range(n)]
 
 
 def _config():
-    return {"prompts": {"chess_log": {"classifier": "Classify these notes:\n"}}}
+    return {"prompts": {"chess_log": {"classifier_3x3": "Classify these notes ({why1_q} {why2_q} {why3_q} {why4_q}):\n"}}}
 
 
 def _ok_result(model: str = "claude-sonnet-5") -> MagicMock:
     r = MagicMock()
     r.success = True
-    r.text = "\n".join(f"{i}: DEEP" for i in range(3))
+    r.text = "\n".join(
+        f"{i}: WHY1=SPECIFIC WHY2=SPECIFIC WHY3=SPECIFIC LESSON=REAL" for i in range(3)
+    )
     r.error = None
     r.usage = MagicMock(input_tokens=80, output_tokens=12)
     r.model = model
@@ -58,7 +60,7 @@ class TestDispatchLine(unittest.TestCase):
         mock_logging_cls.get_instance.return_value = mock_logger
         mock_ai_cls.return_value.send_message.return_value = _ok_result("claude-sonnet-5")
 
-        classify_notes(
+        classify_notes_3x3(
             notes=_notes(),
             provider="anthropic",
             model="claude-sonnet-5",
@@ -78,7 +80,7 @@ class TestDispatchLine(unittest.TestCase):
         mock_logging_cls.get_instance.return_value = mock_logger
         mock_ai_cls.return_value.send_message.return_value = _ok_result()
 
-        classify_notes(
+        classify_notes_3x3(
             notes=_notes(),
             provider="anthropic",
             model="claude-sonnet-5",
@@ -99,7 +101,7 @@ class TestDispatchLine(unittest.TestCase):
         mock_logging_cls.get_instance.return_value = mock_logger
         mock_ai_cls.return_value.send_message.return_value = _ok_result()
 
-        classify_notes(
+        classify_notes_3x3(
             notes=_notes(),
             provider="anthropic",
             model="claude-sonnet-5",
@@ -122,7 +124,7 @@ class TestCompletionLine(unittest.TestCase):
         mock_logging_cls.get_instance.return_value = mock_logger
         mock_ai_cls.return_value.send_message.return_value = _ok_result()
 
-        classify_notes(
+        classify_notes_3x3(
             notes=_notes(),
             provider="anthropic",
             model="claude-sonnet-5",
@@ -146,7 +148,7 @@ class TestCompletionLine(unittest.TestCase):
         mock_logging_cls.get_instance.return_value = mock_logger
         mock_ai_cls.return_value.send_message.return_value = _timeout_result()
 
-        classify_notes(
+        classify_notes_3x3(
             notes=_notes(),
             provider="anthropic",
             model="claude-sonnet-5",
@@ -174,7 +176,7 @@ class TestNoKeyInLogs(unittest.TestCase):
         mock_ai_cls.return_value.send_message.return_value = _ok_result()
 
         secret = "sk-ant-api03-VERY-SECRET-KEY-XYZ"
-        classify_notes(
+        classify_notes_3x3(
             notes=_notes(1),
             provider="anthropic",
             model="claude-sonnet-5",

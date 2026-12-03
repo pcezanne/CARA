@@ -65,7 +65,7 @@ def _make_chess_log_ctrl(tagged_path_keys=()):
     from app.services.chess_log_storage_service import ChessLogStorageService
     ctrl = MagicMock()
     paths_data = {
-        key: [ChessLogStorageService.make_entry("CLAMP", "M")]
+        key: [ChessLogStorageService.make_entry("3x3", "Why4")]
         for key in tagged_path_keys
     }
     ctrl.get_tags_for_current_game.return_value = paths_data

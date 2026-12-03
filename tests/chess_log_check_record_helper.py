@@ -24,7 +24,7 @@ SCENARIOS = ("live_full", "live_partial", "saved")
 
 
 class Env:
-    """Three invented games (CLAMP, CCT, 3x3) stored on their PGNs, plus a real controller."""
+    """Three invented games (3x3 moments) stored on their PGNs, plus a real controller."""
 
     def __init__(self, scenario: str) -> None:
         from app.controllers.chess_log_controller import ChessLogController
@@ -49,16 +49,17 @@ class Env:
 
         saved = scenario == "saved"
         mk = S.make_entry
-        # CLAMP: "0" flagged shallow, "0.0" clean with a stale chip, "0.0.0" never checked.
+        # Game 1, one answer per moment: "0" flagged shallow, "0.0" clean with a stale chip,
+        # "0.0.0" never checked.
         S.store_tags(g1, {
-            "0": [mk("CLAMP", "C", "I blundered", is_shallow=saved)],
-            "0.0": [mk("CLAMP", "L", "A longer, deeper note about my plan", is_shallow=not saved)],
-            "0.0.0": [mk("CLAMP", "A", "another note")],
+            "0": [mk("3x3", "Why1", "I blundered", is_shallow=saved)],
+            "0.0": [mk("3x3", "Why1", "A longer, deeper note about my plan", is_shallow=not saved)],
+            "0.0.0": [mk("3x3", "Why1", "another note")],
         }, {})
-        # CCT: two entries, one note.  Saved mode: only one entry carries the chip (repair case).
+        # Game 2: two answers with one note.  Saved mode: only one entry carries the chip.
         S.store_tags(g2, {
-            "0": [mk("CCT", "Checks", "forgot the check", is_shallow=True),
-                  mk("CCT", "Captures", "forgot the check", is_shallow=not saved)],
+            "0": [mk("3x3", "Why1", "forgot the check", is_shallow=True),
+                  mk("3x3", "Why2", "forgot the check", is_shallow=not saved)],
         }, {})
         # 3x3: Why2's Ignore is honoured but its chip is missing (inference-repair case).
         S.store_tags(g3, {
@@ -80,19 +81,20 @@ class Env:
         if self.scenario == "saved":
             shallow, vague = self.clc.get_shallow_vague_keys(self.games)
             return shallow, vague, frozenset()
-        clamp = lambda g, pk: (g, pk, "CLAMP", "")
+        one = lambda g, pk: (g, pk, "3x3", "Why1")
         if self.scenario == "live_full":
             classified = {
-                clamp(g1, "0"), clamp(g1, "0.0"), clamp(g1, "0.0.0"),
-                (g2, "0", "CCT", ""),
+                one(g1, "0"), one(g1, "0.0"), one(g1, "0.0.0"),
+                (g2, "0", "3x3", "Why1"), (g2, "0", "3x3", "Why2"),
                 (g3, "0", "3x3", "Why1"), (g3, "0", "3x3", "Why3"), (g3, "0", "3x3", "Why4"),
             }
-            shallow = {clamp(g1, "0"), (g2, "0", "CCT", ""), (g3, "0", "3x3", "Why1")}
+            shallow = {one(g1, "0"), (g2, "0", "3x3", "Why1"), (g2, "0", "3x3", "Why2"),
+                       (g3, "0", "3x3", "Why1")}
             vague = {(g3, "0", "3x3", "Why4")}
             return frozenset(shallow), frozenset(vague), frozenset(classified)
-        # live_partial: CLAMP "0.0.0" and the 3x3 note could not be read.
-        classified = {clamp(g1, "0"), clamp(g1, "0.0"), (g2, "0", "CCT", "")}
-        shallow = {clamp(g1, "0"), (g2, "0", "CCT", "")}
+        # live_partial: game 1's "0.0.0" note and game 3's note could not be read.
+        classified = {one(g1, "0"), one(g1, "0.0"), (g2, "0", "3x3", "Why1"), (g2, "0", "3x3", "Why2")}
+        shallow = {one(g1, "0"), (g2, "0", "3x3", "Why1"), (g2, "0", "3x3", "Why2")}
         return frozenset(shallow), frozenset(), frozenset(classified)
 
     def check_run_info(self):

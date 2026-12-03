@@ -19,33 +19,25 @@ _STYLE_FILES = [
     _REPO / "app/config/style_scholar.config.json",
 ]
 
-_CHESS_LOG_CHARTS_COLOR_KEYS = [
-    "ui.panels.detail.chess_log_charts.colors.background",
-    "ui.panels.detail.chess_log_charts.colors.text",
-    "ui.panels.detail.chess_log_charts.colors.input_background",
-    "ui.panels.detail.chess_log_charts.colors.border",
-    "ui.panels.detail.chess_log_charts.colors.hint_text",
-    "ui.panels.detail.chess_log_charts.colors.link",
-    "ui.panels.detail.chess_log_charts.colors.spinner_color",
+_CHESS_LOG_TAB_COLOR_KEYS = [
+    "ui.panels.detail.chess_log_tab.colors.background",
+    "ui.panels.detail.chess_log_tab.colors.text",
+    "ui.panels.detail.chess_log_tab.colors.input_background",
+    "ui.panels.detail.chess_log_tab.colors.border",
+    "ui.panels.detail.chess_log_tab.colors.hint_text",
+    "ui.panels.detail.chess_log_tab.colors.link",
+    "ui.panels.detail.chess_log_tab.colors.spinner_color",
 ]
 
-_CHESS_LOG_CHARTS_PDF_KEYS = [
-    "ui.panels.detail.chess_log_charts.pdf_report.colors.warning_fill",
-    "ui.panels.detail.chess_log_charts.pdf_report.colors.warning_outline",
-    "ui.panels.detail.chess_log_charts.pdf_report.table_col_widths_pct",
+_CHESS_LOG_TAB_PDF_KEYS = [
+    "ui.panels.detail.chess_log_tab.pdf_report.colors.warning_fill",
+    "ui.panels.detail.chess_log_tab.pdf_report.colors.warning_outline",
+    "ui.panels.detail.chess_log_tab.pdf_report.table_col_widths_pct",
 ]
 
-_CHESS_LOG_CHARTS_CHART_KEYS = [
-    "ui.panels.detail.chess_log_charts.chart.background_color",
-    "ui.panels.detail.chess_log_charts.chart.grid_color",
-    "ui.panels.detail.chess_log_charts.chart.axis_color",
-    "ui.panels.detail.chess_log_charts.chart.text_color",
-    "ui.panels.detail.chess_log_charts.chart.title_color",
-]
-
-_CHESS_LOG_CHARTS_TOKEN_LABEL_KEYS = [
-    "ui.panels.detail.chess_log_charts.token_usage_label.color",
-    "ui.panels.detail.chess_log_charts.token_usage_label.font_size",
+_CHESS_LOG_TAB_TOKEN_LABEL_KEYS = [
+    "ui.panels.detail.chess_log_tab.token_usage_label.color",
+    "ui.panels.detail.chess_log_tab.token_usage_label.font_size",
 ]
 
 _DATABASE_COLUMN_WIDTH_KEYS = [
@@ -60,11 +52,8 @@ _MOMENT_DIALOG_LAYOUT_KEYS = [
     "ui.dialogs.moment.game_header.top_spacing",
     "ui.dialogs.moment.bottom_button_top_padding",
     "ui.dialogs.moment.buttons.spacing",
-    "ui.dialogs.moment.chips.cct_min_width",
-    "ui.dialogs.moment.chips.min_width",
     "ui.dialogs.moment.layout.margins",
     "ui.dialogs.moment.layout.spacing",
-    "ui.dialogs.moment.why.minimum_height",
     "ui.dialogs.moment.three_by_three.edit_minimum_height",
 ]
 
@@ -91,10 +80,9 @@ _PDF_CHESS_LOG_KEYS = [
 ]
 
 _ALL_PATHS = (
-    _CHESS_LOG_CHARTS_COLOR_KEYS
-    + _CHESS_LOG_CHARTS_PDF_KEYS
-    + _CHESS_LOG_CHARTS_CHART_KEYS
-    + _CHESS_LOG_CHARTS_TOKEN_LABEL_KEYS
+    _CHESS_LOG_TAB_COLOR_KEYS
+    + _CHESS_LOG_TAB_PDF_KEYS
+    + _CHESS_LOG_TAB_TOKEN_LABEL_KEYS
     + _DATABASE_COLUMN_WIDTH_KEYS
     + _MOMENT_DIALOG_LAYOUT_KEYS
     + _SHOW_TAGS_DIALOG_KEYS
@@ -132,20 +120,16 @@ class TestChessLogThemeCoverage(unittest.TestCase):
                     f"{name} is missing key path: {dotted_path}",
                 )
 
-    def test_chess_log_charts_color_keys_present(self):
-        for path in _CHESS_LOG_CHARTS_COLOR_KEYS:
+    def test_chess_log_tab_color_keys_present(self):
+        for path in _CHESS_LOG_TAB_COLOR_KEYS:
             self._check_path(path)
 
-    def test_chess_log_charts_pdf_keys_present(self):
-        for path in _CHESS_LOG_CHARTS_PDF_KEYS:
+    def test_chess_log_tab_pdf_keys_present(self):
+        for path in _CHESS_LOG_TAB_PDF_KEYS:
             self._check_path(path)
 
-    def test_chess_log_charts_chart_keys_present(self):
-        for path in _CHESS_LOG_CHARTS_CHART_KEYS:
-            self._check_path(path)
-
-    def test_chess_log_charts_token_usage_label_keys_present(self):
-        for path in _CHESS_LOG_CHARTS_TOKEN_LABEL_KEYS:
+    def test_chess_log_tab_token_usage_label_keys_present(self):
+        for path in _CHESS_LOG_TAB_TOKEN_LABEL_KEYS:
             self._check_path(path)
 
     def test_database_column_width_keys_present(self):

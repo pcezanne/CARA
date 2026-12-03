@@ -40,9 +40,13 @@ class ChessLogStorageService:
     touched this game.  Entries carry "check_hash" (first 16 hex chars of
     sha256(why.strip())) when they have been classified by Check Logs.
 
-    One path key = one moment. A path's list may hold multiple entries so that
-    a CCT tag with two letters (both apply to the same moment) costs one moment
-    against the 3-moment cap, not two.  count_tags() counts paths, not entries.
+    One path key = one moment. A path's list may hold several entries (a 3x3
+    moment stores one per Why answered), so count_tags() counts paths, not entries.
+
+    Only 3x3 moments are used.  Entries of any other preset (CLAMP, CCT from earlier
+    versions) are ignored: ``visible_paths`` hides them from every reader, but
+    ``load_tags`` and ``store_tags`` carry them through untouched so a save never
+    deletes them.  Only ``clear_tags`` removes them.
 
     For 3x3 moments, cat is one of "Why1", "Why2", "Why3", "Why4" and why holds
     the answer text.  A single 3x3 moment stores up to four entries (one per Why
@@ -54,6 +58,7 @@ class ChessLogStorageService:
     TAG_NAME = "CARAChessLog"
     TAG_INFO = "CARAChessLogInfo"
     TAG_CHECKSUM = "CARAChessLogChecksum"
+    PRESET = "3x3"  # the only preset in use; entries of other presets are ignored
 
     @staticmethod
     def has_chess_log_tags(game: GameData) -> bool:
@@ -165,16 +170,34 @@ class ChessLogStorageService:
             return {}
 
     @staticmethod
+    def visible_paths(
+        paths_data: Dict[str, List[Dict[str, Any]]],
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """Return *paths_data* reduced to its 3x3 entries; paths left with none are dropped.
+
+        The one filter that hides moments of other presets (CLAMP, CCT).  Returns a new
+        dict and never modifies *paths_data*, which stays the full copy that save paths
+        write back unchanged.
+        """
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        for path_key, entries in paths_data.items():
+            kept = [e for e in (entries or []) if e.get("preset", "") == ChessLogStorageService.PRESET]
+            if kept:
+                out[path_key] = kept
+        return out
+
+    @staticmethod
     def load_resolved_paths(game: GameData) -> Dict[str, List[Dict[str, Any]]]:
         """Load Chess Log moments, hiding path_keys that don't resolve in game's move tree.
 
         Returns only the path_keys whose decoded paths exist as nodes in the parsed
         chess_game.  Orphans are logged at WARNING and excluded from the returned dict,
         but they remain in the on-disk PGN (use load_tags for the byte-for-byte full
-        dict).  This is the view consumed by all feature code; load_tags is the view
-        used for save-time round-trip preservation.
+        dict).  Moments of other presets are hidden too (``visible_paths``).  This is the
+        view consumed by all feature code; load_tags is the view used for save-time
+        round-trip preservation.
         """
-        full = ChessLogStorageService.load_tags(game)
+        full = ChessLogStorageService.visible_paths(ChessLogStorageService.load_tags(game))
         if not full:
             return full
         if not hasattr(game, "pgn") or not game.pgn:
@@ -359,12 +382,12 @@ class ChessLogStorageService:
 
     @staticmethod
     def count_tags(paths_data: Dict[str, List[Dict[str, Any]]]) -> int:
-        """Count distinct moments (non-empty path keys) — NOT total entries.
+        """Count distinct 3x3 moments (paths with at least one 3x3 entry) — NOT total entries.
 
-        One path = one moment, even if it carries multiple entries
-        (e.g. CCT with two letters selected on the same moment).
+        One path = one moment, even though it carries up to four entries (one per Why).
+        Entries of other presets are ignored, so a game holding only those counts 0.
         """
-        return sum(1 for entries in paths_data.values() if entries)
+        return len(ChessLogStorageService.visible_paths(paths_data))
 
     @staticmethod
     def make_entry(

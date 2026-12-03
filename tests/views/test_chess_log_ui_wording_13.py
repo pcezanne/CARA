@@ -1,4 +1,4 @@
-"""#13: exact Chess Log UI wording — four Whys, tab name, log wording, menu case, CLAMP names.
+"""#13: exact Chess Log UI wording — four Whys, tab name, log wording, menu case.
 
 Each test pins one user-visible string so the manual's quotes stay in step with the app.
 Menu labels and dialog titles keep their Title Case (the part-C case change was reverted).
@@ -55,42 +55,18 @@ def _labels(widget) -> list:
 
 
 @requires_qt
-class TestSettingsDialogWording(unittest.TestCase):
-    def _dialog(self):
-        from app.views.dialogs.chess_log_settings_dialog import ChessLogSettingsDialog
-        uss = MagicMock()
-        uss.get_chess_log.return_value = {"active_preset": "CLAMP"}
-        return ChessLogSettingsDialog({}, uss)
-
-    def test_3x3_description_says_four_whys(self):
-        self.assertIn("Four guided Whys per game moment", _labels(self._dialog()))
-
-    def test_clamp_description_uses_kabadayi_wording(self):
-        self.assertIn(
-            "Checks · Loose Pieces and Loose Squares · Alignments · Mobility Restrictions · Passed Pawns",
-            _labels(self._dialog()),
-        )
-
-    def test_window_title(self):
-        self.assertEqual(self._dialog().windowTitle(), "Chess Log Settings")
-
-    def test_config_title(self):
-        self.assertEqual(_config()["ui"]["dialogs"]["chess_log_settings"]["title"], "Chess Log Settings")
-
-
-@requires_qt
 class TestChessLogMenuLabels(unittest.TestCase):
     def test_menu_bar_labels(self):
         from app.views.menus.chess_log_menu import setup_chess_log_menu
         mw = QMainWindow()
-        for name in ("_show_chess_log_settings", "_clear_chess_log_for_current_game",
+        for name in ("_clear_chess_log_for_current_game",
                      "_export_logged_moments_pdf", "_show_saved_shallow_logs"):
             setattr(mw, name, lambda *a, **k: None)
         mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
         mw._apply_menu_styling = lambda menu: None
         mw.config = {}
         setup_chess_log_menu(mw, mw.menuBar())
-        self.assertEqual(mw.chess_log_settings_action.text(), "Chess Log Settings…")
+        self.assertFalse(hasattr(mw, "chess_log_settings_action"))
         self.assertEqual(mw.clear_chess_log_action.text(), "Clear Chess Log for current game")
         # #104: there is no separate save step, so no Save items and no save shortcut.
         self.assertFalse(hasattr(mw, "save_chess_log_action"))
@@ -114,13 +90,13 @@ class TestChessLogMenuLabels(unittest.TestCase):
 
     def test_tab_context_menu_labels(self):
         from PyQt6.QtWidgets import QWidget
-        from app.views.menus.chess_log_charts_context_menu import build_chess_log_charts_context_menu
+        from app.views.menus.chess_log_tab_context_menu import build_chess_log_tab_context_menu
         view = QWidget()
         view._config = {}
         for name in ("_copy_section_to_clipboard", "_copy_log_to_clipboard",
                      "_export_pdf_report", "_export_narrative_pdf"):
             setattr(view, name, lambda *a, **k: None)
-        menu = build_chess_log_charts_context_menu(view, section_name="chart_CLAMP")
+        menu = build_chess_log_tab_context_menu(view, section_name="narrative")
         texts = [a.text() for a in menu.actions() if not a.isSeparator()]
         self.assertEqual(texts, ["Copy section to clipboard", "Copy log to clipboard",
                                  "Export PDF Report", "Export Narrative Summary"])
@@ -133,31 +109,16 @@ class TestChessLogMenuLabels(unittest.TestCase):
 
 
 @requires_qt
-class TestClampButtonTooltips(unittest.TestCase):
-    """CLAMP buttons show the letter and Dr. Can Kabadayi's exact name in the tooltip."""
-
-    def test_clamp_button_tooltips(self):
-        from PyQt6.QtWidgets import QPushButton
-        from app.views.dialogs.moment_dialog import MomentDialog
-        dlg = MomentDialog(config={}, active_preset="CLAMP", move_number=2, san="e5", is_white=False)
-        tips = {b.text(): b.toolTip() for b in dlg.findChildren(QPushButton) if b.text() in {"C", "L", "A", "M", "P"}}
-        self.assertEqual(tips, {
-            "C": "Checks — missed or overlooked checking moves",
-            "L": "Loose Pieces and Loose Squares — undefended piece or square",
-            "A": "Alignments — pin, skewer, discovered attack, or fork",
-            "M": "Mobility Restrictions — trapped piece or lack of safe squares",
-            "P": "Passed Pawns — a passed pawn left free to advance, or your own one missed",
-        })
-
-
-@requires_qt
 class TestLogWording(unittest.TestCase):
-    def test_also_logged_line(self):
+    def test_dialog_shows_the_four_whys_and_no_also_logged_line(self):
         from app.views.dialogs.moment_dialog import MomentDialog
-        dlg = MomentDialog(config={}, active_preset="CLAMP", move_number=2, san="e5", is_white=False,
+        from app.utils.chess_log_prompts import THREE_BY_THREE_PROMPTS
+        dlg = MomentDialog(config={}, move_number=2, san="e5", is_white=False,
                            existing_entries=[{"preset": "3x3", "cat": "Why1", "why": "Reason"}])
-        lines = [t for t in _labels(dlg) if t.startswith("Also ")]
-        self.assertEqual(lines, ["Also logged: Why1 (3x3)"])
+        labels = _labels(dlg)
+        self.assertEqual([t for t in labels if t.startswith("Also ")], [])
+        for prompt in THREE_BY_THREE_PROMPTS.values():
+            self.assertIn(prompt, labels)
 
     def test_extra_moment_confirmation_body(self):
         from app.controllers.chess_log_controller import ChessLogController
@@ -181,14 +142,14 @@ class TestLogWording(unittest.TestCase):
 
     def test_logged_moments_single_game_title(self):
         from app.services.chess_log_storage_service import ChessLogStorageService as S
-        dlg = self._show_tags({"0": [S.make_entry("CLAMP", "M", "x")]})
+        dlg = self._show_tags({"0": [S.make_entry("3x3", "Why4", "x")]})
         self.assertEqual(dlg.windowTitle(), "Logged Moments")
 
     def test_orphan_notice_logged_moments(self):
         from app.services.chess_log_storage_service import ChessLogStorageService as S
-        dlg = self._show_tags({"0": [S.make_entry("CLAMP", "M", "ok")],
-                               "99.0": [S.make_entry("CCT", "Checks", "orphan")],
-                               "98.0": [S.make_entry("CCT", "Checks", "orphan 2")]})
+        dlg = self._show_tags({"0": [S.make_entry("3x3", "Why4", "ok")],
+                               "99.0": [S.make_entry("3x3", "Why1", "orphan")],
+                               "98.0": [S.make_entry("3x3", "Why1", "orphan 2")]})
         notices = [t for t in _labels(dlg) if "could not be located" in t]
         self.assertEqual(notices, ["Note: 2 logged moments could not be located "
                                    "— the game's moves may have been edited after logging."])
@@ -255,27 +216,33 @@ class TestConfigWording(unittest.TestCase):
 
 
 @requires_qt
-class TestChartCopyLine(unittest.TestCase):
-    def test_copy_section_chart_line(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-        view = DetailChessLogChartsView(config={})
+class TestTabCopyAndExport(unittest.TestCase):
+    def test_copy_section_has_no_chart_branch(self):
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+        view = DetailChessLogTabView(config={})
         with patch.object(QApplication.clipboard(), "setText") as set_text:
-            view._copy_section_to_clipboard("chart_CCT")
-        set_text.assert_called_once_with("Category chart — CCT: see Chess Log tab in CARA.")
+            view._copy_section_to_clipboard("chart_CLAMP")
+        set_text.assert_not_called()
 
-    def test_html_chart_line(self):
+    def test_html_report_has_no_chart_lines(self):
         from app.services.chess_log_html_service import ChessLogHTMLService
-        html = ChessLogHTMLService({}).charts_log_html("P", "Active Database", ["CLAMP"], "", [])
-        self.assertIn("Category chart — CLAMP: see Chess Log tab in CARA.", html.replace("&#8212;", "—"))
-        self.assertNotIn("Charts tab", html)
+        html = ChessLogHTMLService({}).report_html("P", "Active Database", "", [])
+        self.assertNotIn("Category chart", html)
+        self.assertNotIn("Charts", html)
 
-    def test_copy_log_source_line(self):
-        src = (_ROOT / "app" / "views" / "detail_chess_log_charts_view.py").read_text(encoding="utf-8")
-        self.assertEqual(src.count('see Chess Log tab in CARA."'), 2)
-        self.assertNotIn("Chess Log Charts tab in CARA", src)
+    def test_html_report_title_names_the_player(self):
+        from app.services.chess_log_html_service import ChessLogHTMLService
+        html = ChessLogHTMLService({}).report_html("Alice", "Active Database", "", [])
+        self.assertIn("<h2", html)
+        self.assertIn("Chess Log &#8212; Alice", html)
+
+    def test_view_source_has_no_chart_wording(self):
+        src = (_ROOT / "app" / "views" / "detail_chess_log_tab_view.py").read_text(encoding="utf-8")
+        self.assertNotIn("Category chart", src)
+        self.assertNotIn("Charts tab", src)
 
     def test_export_pdf_file_dialog_title(self):
-        src = (_ROOT / "app" / "views" / "detail_chess_log_charts_view.py").read_text(encoding="utf-8")
+        src = (_ROOT / "app" / "views" / "detail_chess_log_tab_view.py").read_text(encoding="utf-8")
         self.assertIn('self, "Export PDF Report", suggested', src)
         self.assertIn('self, "Export Narrative Summary", suggested', src)
 

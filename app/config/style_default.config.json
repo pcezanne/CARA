@@ -2109,24 +2109,7 @@
             "content_stretch_factor": 3
           }
         },
-        "chess_log_charts": {
-          "chart": {
-            "background_color": {
-              "$ref": "$_COLOR_BACKGROUND_SECONDARY"
-            },
-            "grid_color": {
-              "$ref": "$_COLOR_CHART_GRIDLINE"
-            },
-            "axis_color": {
-              "$ref": "$_COLOR_CHART_AXIS"
-            },
-            "text_color": {
-              "$ref": "$_COLOR_TEXT_SECONDARY"
-            },
-            "title_color": {
-              "$ref": "$_COLOR_TEXT_3"
-            }
-          },
+        "chess_log_tab": {
           "colors": {
             "background": {
               "$ref": "$_COLOR_BACKGROUND_SECONDARY"
@@ -2166,20 +2149,6 @@
               "warning_outline": [30, 30, 30]
             },
             "table_col_widths_pct": [20, 40, 40]
-          },
-          "category_colors": {
-            "CLAMP": {
-              "C": [255, 120, 100],
-              "L": [255, 200, 70],
-              "A": [100, 200, 255],
-              "M": [100, 220, 140],
-              "P": [180, 130, 220]
-            },
-            "CCT": {
-              "C": [255, 160, 80],
-              "C2": [100, 190, 255],
-              "T": [140, 220, 140]
-            }
           }
         },
         "kpi_statistics": {
@@ -4443,13 +4412,6 @@
           "margins": [12, 10, 12, 10],
           "spacing": 8
         },
-        "chips": {
-          "min_width": 36,
-          "cct_min_width": 72
-        },
-        "why": {
-          "minimum_height": 50
-        },
         "three_by_three": {
           "edit_minimum_height": 40
         },
@@ -4462,16 +4424,6 @@
         "text_color": {
           "$ref": "$_COLOR_TEXT_SECONDARY"
         },
-        "hint_color": [
-          220,
-          80,
-          80
-        ],
-        "muted_color": [
-          130,
-          145,
-          165
-        ],
         "separator_color": {
           "$ref": "$_COLOR_SEPERATOR_BACKGROUND"
         },
@@ -4481,25 +4433,6 @@
         "label_font_size": {
           "$ref": "$_FONT_SIZE_BASE_MEDIUM"
         },
-        "chip_bg_color": {
-          "$ref": "$_COLOR_BACKGROUND_6"
-        },
-        "chip_selected_color": {
-          "$ref": "$_COLOR_BACKGROUND_ACTIVE"
-        },
-        "chip_text_color": {
-          "$ref": "$_COLOR_TEXT_SECONDARY"
-        },
-        "chip_border_color": [
-          75,
-          75,
-          82
-        ],
-        "chip_hover_border_color": [
-          120,
-          120,
-          128
-        ],
         "inputs": {
           "font_family": {
             "$ref": "$_FONT_FAMILY_PRIMARY"
@@ -4553,17 +4486,6 @@
         "unchecked_banner": {
           "background_color": {"$ref": "$_COLOR_BACKGROUND_5"},
           "text_color": {"$ref": "$_COLOR_TEXT_SECONDARY"}
-        }
-      },
-      "chess_log_settings": {
-        "background_color": {
-          "$ref": "$_COLOR_BACKGROUND_PRIMARY"
-        },
-        "border_color": {
-          "$ref": "$_COLOR_BUTTON_BORDER"
-        },
-        "text_color": {
-          "$ref": "$_COLOR_TEXT_SECONDARY"
         }
       },
       "classification_settings": {

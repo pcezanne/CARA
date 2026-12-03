@@ -1,12 +1,11 @@
-"""Chess Log Charts detail-panel tab (§5.1 + §5.2).
+"""Chess Log detail-panel tab.
 
 Layout: single QScrollArea wrapping the entire pane, mirroring Player Stats.
 Inside (top to bottom):
   [Data Source + Player selector rows]
-  [Placeholder label OR stacked ChessLogCategoryChartWidget instances (one per preset)]
+  [Placeholder label, shown only when the data holds no players]
   [Narrative panel: Generate button, QTextEdit, "Also flagged" collapsible]
 
-Placeholder text is shown at the chart area when no data is present.
 The narrative panel is disabled (with an explanatory hint) when no LLM is configured.
 """
 
@@ -32,29 +31,27 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from app.controllers.chess_log_charts_controller import (
+from app.controllers.chess_log_tab_controller import (
     DEFAULT_NARRATIVE_TOKEN_LIMIT,
     SOURCE_LABELS,
-    ChessLogChartsController,
+    ChessLogTabController,
     CheckLogMoment,
 )
 from app.views.dialogs.message_dialog import MessageDialog
 from app.services.ai_service import TokenUsage
 from app.services.chess_log_narrative_service import sanitize_narrative_markdown
 from app.services.logging_service import LoggingService
-from app.services.chess_log_stats_service import ChessLogPresetSeries
 from app.services.chess_log_storage_service import ChessLogStorageService
 from app.utils.font_utils import resolve_font_family, scale_font_size
 from app.views.style.style_manager import StyleManager
 from app.views.widgets.busy_spinner import BusySpinner
-from app.views.widgets.chess_log_category_chart_widget import ChessLogCategoryChartWidget
 
 
 _SOURCE_LABELS = SOURCE_LABELS
 
 
-class DetailChessLogChartsView(QWidget):
-    """Chess Log Charts tab view."""
+class DetailChessLogTabView(QWidget):
+    """Chess Log tab view."""
 
     def __init__(
         self,
@@ -63,8 +60,7 @@ class DetailChessLogChartsView(QWidget):
     ) -> None:
         super().__init__(parent)
         self._config = config
-        self._controller: Optional[ChessLogChartsController] = None
-        self._chart_widgets: List[ChessLogCategoryChartWidget] = []
+        self._controller: Optional[ChessLogTabController] = None
         self._content_layout = None
         # No result copies live here: the narrative, the Check Logs result, the player
         # and the data source are all read from the controller on demand.
@@ -83,13 +79,9 @@ class DetailChessLogChartsView(QWidget):
     # Controller wiring
     # ------------------------------------------------------------------
 
-    def set_controller(self, controller: ChessLogChartsController) -> None:
+    def set_controller(self, controller: ChessLogTabController) -> None:
         if self._controller:
             try:
-                self._controller.charts_updated.disconnect(self._on_charts_updated)
-                self._controller.charts_unavailable.disconnect(self._on_charts_unavailable)
-                self._controller.charts_skipped.disconnect(self._on_charts_skipped)
-                self._controller.charts_loading.disconnect(self._on_charts_loading)
                 self._controller.players_ready.disconnect(self._on_players_ready)
                 self._controller.player_selection_cleared.disconnect(self._reset_player_selection)
                 self._controller.narrative_ready.disconnect(self._on_narrative_ready)
@@ -108,10 +100,6 @@ class DetailChessLogChartsView(QWidget):
         if not controller:
             return
 
-        controller.charts_updated.connect(self._on_charts_updated)
-        controller.charts_unavailable.connect(self._on_charts_unavailable)
-        controller.charts_skipped.connect(self._on_charts_skipped)
-        controller.charts_loading.connect(self._on_charts_loading)
         controller.players_ready.connect(self._on_players_ready)
         controller.player_selection_cleared.connect(self._reset_player_selection)
         controller.narrative_ready.connect(self._on_narrative_ready)
@@ -133,15 +121,6 @@ class DetailChessLogChartsView(QWidget):
 
         self._refresh_ai_state()
 
-        # Re-draw the controller's latest chart outcome (no refresh is requested).
-        for kind, value in controller.get_last_chart_events():
-            if kind == "updated":
-                self._on_charts_updated(value)
-            elif kind == "unavailable":
-                self._on_charts_unavailable(value)
-            elif kind == "skipped":
-                self._on_charts_skipped(value)
-
         # Re-display any results cached in the controller (e.g. after a theme rebuild).
         # Called after signal connections so _on_narrative_ready/_refresh_ai_state work.
         narrative, flags, usage = controller.get_last_narrative_result()
@@ -152,7 +131,7 @@ class DetailChessLogChartsView(QWidget):
             self._shallow_token_label.setText(self._format_token_usage(shallow_usage))
             self._refresh_ai_state()
 
-    def _restore_selectors(self, controller: ChessLogChartsController) -> None:
+    def _restore_selectors(self, controller: ChessLogTabController) -> None:
         """Show the controller's source, player and timeout; signals blocked so nothing reselects."""
         self._timeout_spin.blockSignals(True)
         self._timeout_spin.setValue(controller.get_narrative_timeout_seconds())
@@ -209,26 +188,13 @@ class DetailChessLogChartsView(QWidget):
 
         content_layout.addWidget(self._build_selector())
 
-        # Placeholder + stacked charts in one container (no inner scroll area)
-        self._placeholder = QLabel("Select a player to view Chess Log data.")
+        # Shown only when the data holds no players.
+        self._placeholder = QLabel("")
         self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._placeholder.setWordWrap(True)
-        self._placeholder.setVisible(True)
-
-        self._charts_container = QWidget()
-        self._charts_layout = QVBoxLayout(self._charts_container)
-        self._charts_layout.setContentsMargins(0, 0, 0, 0)
-        self._charts_layout.setSpacing(12)
-        self._charts_container.setVisible(False)
-
-        self._skip_note = QLabel()
-        self._skip_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._skip_note.setWordWrap(False)
-        self._skip_note.setVisible(False)
+        self._placeholder.setVisible(False)
 
         content_layout.addWidget(self._placeholder)
-        content_layout.addWidget(self._charts_container)
-        content_layout.addWidget(self._skip_note)
         content_layout.addWidget(self._build_narrative_panel())
         content_layout.addStretch()
 
@@ -343,7 +309,7 @@ class DetailChessLogChartsView(QWidget):
         shallow_row.addWidget(self._show_shallow_btn)
         _spinner_rgb = (
             self._config.get("ui", {}).get("panels", {}).get("detail", {})
-            .get("chess_log_charts", {}).get("colors", {})
+            .get("chess_log_tab", {}).get("colors", {})
             .get("spinner_color", [180, 180, 200])
         )
         self._shallow_spinner = BusySpinner(color=QColor(*_spinner_rgb), size=18, line_width=2)
@@ -410,7 +376,7 @@ class DetailChessLogChartsView(QWidget):
 
     def _apply_styling(self) -> None:
         panel_cfg = self._config.get("ui", {}).get("panels", {}).get("detail", {})
-        cl_cfg = panel_cfg.get("chess_log_charts", {})
+        cl_cfg = panel_cfg.get("chess_log_tab", {})
         colors = cl_cfg.get("colors", {})
 
         bg = colors.get("background", [28, 28, 33])
@@ -471,7 +437,6 @@ class DetailChessLogChartsView(QWidget):
         )
         self._shallow_hint.setStyleSheet(f"color: {hint_s}; border: none;")
         self._placeholder.setStyleSheet(f"color: {hint_s}; border: none;")
-        self._skip_note.setStyleSheet(f"color: {hint_s}; border: none;")
 
     def _on_ai_hint_link_clicked(self, url: str) -> None:
         if url != "ai-model-settings":
@@ -507,64 +472,6 @@ class DetailChessLogChartsView(QWidget):
             self._narrative_token_label.setText("")
             self._controller.request_narrative()
 
-    def _on_charts_loading(self) -> None:
-        self._clear_charts()
-        self._placeholder.setVisible(False)
-        self._charts_container.setVisible(False)
-
-    def _on_charts_updated(self, data: Dict[str, ChessLogPresetSeries]) -> None:
-        self._clear_charts()
-        if not data:
-            self._show_placeholder()
-            return
-        self._placeholder.setVisible(False)
-        self._charts_container.setVisible(True)
-        for preset in sorted(data):
-            widget = ChessLogCategoryChartWidget(config=self._config)
-            widget.set_series(data[preset], colors=self._cat_colors_for_preset(preset))
-            widget.setProperty("section_name", f"chart_{preset}")
-            self._charts_layout.addWidget(widget)
-            self._chart_widgets.append(widget)
-
-    def _on_charts_unavailable(self, reason: str) -> None:
-        self._clear_charts()
-        if reason == "no_player":
-            self._set_placeholder_text("Select a player to view Chess Log data.")
-        elif reason == "no_source":
-            self._set_placeholder_text("Select a Data Source to view Chess Log data.")
-        elif reason == "no_chartable_preset":
-            self._set_placeholder_text(
-                "No chart data for this selection.\n"
-                "3x3 moments are not shown in charts — use Generate Narrative Summary below."
-            )
-        elif reason.startswith("no_dated_clamp_cct:"):
-            parts = reason.split(":")
-            n = int(parts[1]) if len(parts) > 1 else 0
-            has_3x3 = len(parts) > 2 and parts[2] == "1"
-            noun = "game" if n == 1 else "games"
-            verb = "has" if n == 1 else "have"
-            msg = (
-                f"No chart data for this selection.\n"
-                f"{n} {noun} with CLAMP/CCT moments {verb} no date, and charts need dated games."
-            )
-            if has_3x3:
-                msg += "\n3x3 moments are not shown in charts — use Generate Narrative Summary below."
-            self._set_placeholder_text(msg)
-        else:
-            self._set_placeholder_text(
-                "No Chess Log moments in the selected data.\n"
-                "Log some via right-click on a move in the Moves List."
-            )
-        self._show_placeholder()
-
-    def _on_charts_skipped(self, n: int) -> None:
-        if n > 0:
-            noun = "game" if n == 1 else "games"
-            self._skip_note.setText(f"{n} {noun} not charted: no date.")
-            self._skip_note.setVisible(True)
-        else:
-            self._skip_note.setVisible(False)
-
     def _on_players_ready(self, players: List) -> None:
         current_raw = self._player_combo.itemData(self._player_combo.currentIndex())
         had_selection = self._player_combo.currentIndex() >= 0
@@ -581,8 +488,7 @@ class DetailChessLogChartsView(QWidget):
         if had_selection and self._player_combo.currentIndex() < 0 and self._controller:
             # The selected player vanished from the list; the controller owns the selection.
             self._controller.clear_player_selection()
-        if not players:
-            self._set_placeholder_text("No players found in this data.")
+        self._set_placeholder_text("" if players else "No players found in this data.")
 
     def _on_narrative_ready(self, narrative: str, flags: List[str], usage) -> None:
         self._narrative_edit.setMarkdown(sanitize_narrative_markdown(narrative))
@@ -645,24 +551,6 @@ class DetailChessLogChartsView(QWidget):
         total = h + margins.top() + margins.bottom() + 4
         self._narrative_edit.setMinimumHeight(max(total, 60))
 
-    def _cat_colors_for_preset(self, preset: str) -> Dict[str, "QColor"]:
-        from PyQt6.QtGui import QColor
-        panel_cfg = self._config.get("ui", {}).get("panels", {}).get("detail", {})
-        cat_colors_cfg = panel_cfg.get("chess_log_charts", {}).get("category_colors", {})
-        preset_map = cat_colors_cfg.get(preset, {})
-        result: Dict[str, "QColor"] = {}
-        for cat, rgb in preset_map.items():
-            if isinstance(rgb, list) and len(rgb) >= 3:
-                result[cat] = QColor(int(rgb[0]), int(rgb[1]), int(rgb[2]))
-        return result
-
-    def _clear_charts(self) -> None:
-        for w in self._chart_widgets:
-            self._charts_layout.removeWidget(w)
-            w.deleteLater()
-        self._chart_widgets.clear()
-        self._skip_note.setVisible(False)
-
     def _clear_narrative_and_check_logs(self) -> None:
         """Reset the narrative and Check Logs display to first-open state (display only;
         the controller has already dropped the stored results)."""
@@ -677,15 +565,13 @@ class DetailChessLogChartsView(QWidget):
         self._player_combo.blockSignals(True)
         self._player_combo.setCurrentIndex(-1)
         self._player_combo.blockSignals(False)
-        self._set_placeholder_text("Select a player to view Chess Log data.")
+        self._set_placeholder_text("")
         self._refresh_ai_state()
 
     def _set_placeholder_text(self, text: str) -> None:
+        """Show *text* in the placeholder row; empty hides the row."""
         self._placeholder.setText(text)
-
-    def _show_placeholder(self) -> None:
-        self._placeholder.setVisible(True)
-        self._charts_container.setVisible(False)
+        self._placeholder.setVisible(bool(text))
 
     def _on_show_shallow_clicked(self) -> None:
         if not self._controller:
@@ -837,21 +723,14 @@ class DetailChessLogChartsView(QWidget):
         if not self._controller:
             return
         section_name = self._hit_section(event.globalPos())
-        from app.views.menus.chess_log_charts_context_menu import (
-            build_chess_log_charts_context_menu,
+        from app.views.menus.chess_log_tab_context_menu import (
+            build_chess_log_tab_context_menu,
         )
-        menu = build_chess_log_charts_context_menu(self, section_name=section_name)
+        menu = build_chess_log_tab_context_menu(self, section_name=section_name)
         menu.exec(event.globalPos())
 
     def _hit_section(self, global_pos: QPoint) -> Optional[str]:
         """Return the section_name of the widget under global_pos, or None."""
-        for chart_widget in self._chart_widgets:
-            top_left = chart_widget.mapToGlobal(QPoint(0, 0))
-            rect = QRect(top_left, chart_widget.size())
-            if rect.contains(global_pos):
-                name = chart_widget.property("section_name")
-                if name:
-                    return str(name)
         if self._content_layout is not None:
             for i in range(self._content_layout.count()):
                 item = self._content_layout.itemAt(i)
@@ -874,9 +753,9 @@ class DetailChessLogChartsView(QWidget):
         return self._controller.get_last_narrative_result()[0] or ""
 
     def _narrative_metadata(self) -> tuple:
-        """(generated_at, model_label, n, g, m, s, has_3x3) from the controller."""
+        """(generated_at, model_label, n, g, m, s) from the controller."""
         if not self._controller:
-            return ("", "", 0, 0, 0, 0, False)
+            return ("", "", 0, 0, 0, 0)
         return self._controller.get_last_narrative_metadata()
 
     def _export_header(self) -> Tuple[str, str]:
@@ -888,29 +767,20 @@ class DetailChessLogChartsView(QWidget):
     def _copy_section_to_clipboard(self, section_name: str) -> None:
         from PyQt6.QtWidgets import QApplication
         from PyQt6.QtCore import QMimeData
-        if section_name.startswith("chart_"):
-            preset = section_name[len("chart_"):]
-            text = f"Category chart — {preset}: see Chess Log tab in CARA."
-            if text:
-                QApplication.clipboard().setText(text)
-        elif section_name == "narrative":
+        if section_name == "narrative":
             text = self._narrative_text().strip() or "(no narrative yet)"
             html_text = self._narrative_html_for_copy()
             mime = QMimeData()
             mime.setHtml(html_text)
             mime.setText(text)
             QApplication.clipboard().setMimeData(mime)
-        else:
-            text = ""
-            if text:
-                QApplication.clipboard().setText(text)
 
     def _narrative_html_for_copy(self) -> str:
         """Build HTML for the Narrative Summary clipboard action."""
         from app.services.chess_log_html_service import ChessLogHTMLService
         narrative = sanitize_narrative_markdown(self._narrative_text())
         player_name, source_label = self._export_header()
-        generated_at, model_label, n, g, m, s, has_3x3 = self._narrative_metadata()
+        generated_at, model_label, n, g, m, s = self._narrative_metadata()
         return ChessLogHTMLService(self._config).narrative_html(
             player_name,
             source_label,
@@ -919,7 +789,6 @@ class DetailChessLogChartsView(QWidget):
             g_games=g,
             m_moments=m,
             s_flagged=s,
-            has_3x3=has_3x3,
             generated_at=generated_at,
             model_label=model_label,
         )
@@ -938,9 +807,6 @@ class DetailChessLogChartsView(QWidget):
         lines.append(f"Chess Log — {player_name}")
         lines.append(f"Source: {source_text}")
         lines.append("")
-        for widget in self._chart_widgets:
-            preset = (widget.property("section_name") or "").replace("chart_", "")
-            lines.append(f"Category chart — {preset}: see Chess Log tab in CARA.")
         lines.append("")
         narrative = self._narrative_text().strip()
         if narrative:
@@ -953,7 +819,7 @@ class DetailChessLogChartsView(QWidget):
             lines.append(rendered.plain)
         plain_text = "\n".join(lines)
 
-        html_text = self._charts_log_html_for_copy(rendered)
+        html_text = self._report_html_for_copy(rendered)
         mime = QMimeData()
         mime.setHtml(html_text)
         mime.setText(plain_text)
@@ -972,8 +838,8 @@ class DetailChessLogChartsView(QWidget):
         refs = [MomentRef(mo.game, mo.path_key, mo.preset) for mo in self._check_log_moments()]
         return ChessLogMomentRenderer(self._controller, self._config).render(refs)
 
-    def _charts_log_html_for_copy(self, rendered=None) -> str:
-        """Build HTML for the Charts log clipboard action."""
+    def _report_html_for_copy(self, rendered=None) -> str:
+        """Build HTML for the "Copy log to clipboard" action."""
         from app.services.chess_log_html_service import ChessLogHTMLService
 
         if rendered is None:
@@ -983,19 +849,12 @@ class DetailChessLogChartsView(QWidget):
         narrative = sanitize_narrative_markdown(self._narrative_text())
         generated_at = model_label = ""
         n = g = m = s = 0
-        has_3x3 = False
         if narrative:
-            generated_at, model_label, n, g, m, s, has_3x3 = self._narrative_metadata()
+            generated_at, model_label, n, g, m, s = self._narrative_metadata()
 
-        chart_preset_names = [
-            (w.property("section_name") or "").replace("chart_", "")
-            for w in self._chart_widgets
-        ]
-
-        return ChessLogHTMLService(self._config).charts_log_html(
+        return ChessLogHTMLService(self._config).report_html(
             player_name,
             source_label,
-            chart_preset_names,
             narrative,
             [],
             moments_html=rendered.html,
@@ -1003,7 +862,6 @@ class DetailChessLogChartsView(QWidget):
             g_games=g,
             m_moments=m,
             s_flagged=s,
-            has_3x3=has_3x3,
             generated_at=generated_at,
             model_label=model_label,
         )
@@ -1049,8 +907,6 @@ class DetailChessLogChartsView(QWidget):
                 played_move=played_move,
                 show_ignore=True,
                 is_flipped=mover_is_black,
-                is_shallow=mo.is_shallow,
-                is_vague=mo.is_vague,
                 shallow_cats=mo.shallow_cats,
                 vague_cats=mo.vague_cats,
             ))
@@ -1063,35 +919,28 @@ class DetailChessLogChartsView(QWidget):
 
         from app.services.chess_log_pdf_service import (
             ChessLogPDFService,
-            default_chess_log_charts_pdf_filename,
+            default_chess_log_report_pdf_filename,
         )
 
         player_name, source_label = self._export_header()
-        suggested = default_chess_log_charts_pdf_filename(player_name)
+        suggested = default_chess_log_report_pdf_filename(player_name)
         path, _ = QFileDialog.getSaveFileName(
             self, "Export PDF Report", suggested, "PDF Files (*.pdf)"
         )
         if not path:
             return
 
-        chart_pixmaps = []
-        for widget in self._chart_widgets:
-            preset = (widget.property("section_name") or "").replace("chart_", "")
-            chart_pixmaps.append((preset, widget.grab()))
-
         narrative_text = self._narrative_text().strip()
         shallow_rows = [row for grp in self._build_check_log_tag_groups() for row in grp["rows"]]
 
         narrative_model_label = generated_at = ""
         n = g = m = s = 0
-        has_3x3 = False
         if narrative_text:
-            generated_at, narrative_model_label, n, g, m, s, has_3x3 = self._narrative_metadata()
-        ChessLogPDFService(self._config).export_charts_report(
+            generated_at, narrative_model_label, n, g, m, s = self._narrative_metadata()
+        ChessLogPDFService(self._config).export_report(
             Path(path),
             player_name,
             source_label,
-            chart_pixmaps,
             narrative_text,
             shallow_rows,
             model_label=narrative_model_label,
@@ -1100,7 +949,6 @@ class DetailChessLogChartsView(QWidget):
             g_games=g,
             m_moments=m,
             s_flagged=s,
-            has_3x3=has_3x3,
         )
 
     def _export_narrative_pdf(self) -> None:
@@ -1124,7 +972,7 @@ class DetailChessLogChartsView(QWidget):
         if not path:
             return
 
-        generated_at, model_label, n, g, m, s, has_3x3 = self._narrative_metadata()
+        generated_at, model_label, n, g, m, s = self._narrative_metadata()
 
         ChessLogPDFService(self._config).export_narrative_report(
             Path(path),
@@ -1137,5 +985,4 @@ class DetailChessLogChartsView(QWidget):
             g_games=g,
             m_moments=m,
             s_flagged=s,
-            has_3x3=has_3x3,
         )

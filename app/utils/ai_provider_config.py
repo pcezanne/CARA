@@ -1,7 +1,7 @@
 """Shared AI-provider configuration helpers.
 
 Extracted from ``AIChatController.get_default_model`` /
-``_get_provider_preferences`` so that Chess Log Charts and AI Summary
+``_get_provider_preferences`` so that the Chess Log tab and AI Summary
 share a single definition of "is an LLM available."
 
 All functions accept a plain ``user_settings`` dict (the value returned by

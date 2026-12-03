@@ -38,8 +38,8 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
         self._app = QApplication.instance() or QApplication(sys.argv[:1])
         self.game = GameData(game_number=1, pgn=_PGN, white="Alice", black="Bob", result="*")
         self.stored = {
-            "0": [_entry("CLAMP", "C", "attacked too early")],           # unsaved Shallow verdict
-            "0.0.0": [_entry("CLAMP", "L", "saved shallow", is_shallow=True)],  # will be edited
+            "0": [_entry("3x3", "Why1", "attacked too early")],           # unsaved Shallow verdict
+            "0.0.0": [_entry("3x3", "Why2", "saved shallow", is_shallow=True)],  # will be edited
         }
 
     def _dialog(self, *, saved_mode, shallow_keys):
@@ -58,7 +58,7 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
         return mime.text(), mime.html()
 
     def _live_keys(self):
-        return {(self.game, "0", "CLAMP", ""), (self.game, "0.0.0", "CLAMP", "")}
+        return {(self.game, "0", "3x3", "Why1"), (self.game, "0.0.0", "3x3", "Why2")}
 
     def test_live_mode_marks_unsaved_verdict(self):
         text, html = self._copy(self._dialog(saved_mode=False, shallow_keys=self._live_keys()))
@@ -68,7 +68,7 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
     def test_live_mode_shows_unsaved_text_edit(self):
         dlg = self._dialog(saved_mode=False, shallow_keys=self._live_keys())
         widget = dlg._widget_for_row[1]
-        widget._why_texts["why"].setPlainText("edited just now")
+        widget._why_texts["Why2"].setPlainText("edited just now")
         text, html = self._copy(dlg)
         self.assertIn("edited just now", text)
         self.assertIn("edited just now", html)
@@ -78,23 +78,23 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
 
     def test_live_mode_follows_the_ignore_box(self):
         dlg = self._dialog(saved_mode=False, shallow_keys=self._live_keys())
-        dlg._widget_for_row[0]._ignore_check.setChecked(True)
+        dlg._widget_for_row[0]._ignore_checks["Why1"].setChecked(True)
         text, _ = self._copy(dlg)
         self.assertIn("attacked too early", text)
         self.assertNotIn("attacked too early [Shallow]", text)
 
     def test_live_copy_equals_what_save_would_write(self):
         dlg = self._dialog(saved_mode=False, shallow_keys=self._live_keys())
-        dlg._widget_for_row[1]._why_texts["why"].setPlainText("edited")
+        dlg._widget_for_row[1]._why_texts["Why2"].setPlainText("edited")
         pending = dlg._pending_entries(1)
         self.assertEqual([e["why"] for e in pending], ["edited"])
         self.assertFalse(any(e.get("is_shallow") for e in pending))
 
     def test_saved_mode_shows_unsaved_edit_to_an_answer_with_text(self):
         # Paul's real-app steps: open from saved results, edit, copy without Save.
-        keys = {(self.game, "0.0.0", "CLAMP", "")}
+        keys = {(self.game, "0.0.0", "3x3", "Why2")}
         dlg = self._dialog(saved_mode=True, shallow_keys=keys)
-        dlg._widget_for_row[0]._why_texts["why"].setPlainText("typed but unsaved")
+        dlg._widget_for_row[0]._why_texts["Why2"].setPlainText("typed but unsaved")
         text, html = self._copy(dlg)
         self.assertIn("typed but unsaved", text)
         self.assertIn("typed but unsaved", html)
@@ -113,8 +113,8 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
         self.assertIn("answer one [Shallow]", text)
 
     def test_saved_mode_follows_the_ignore_box(self):
-        dlg = self._dialog(saved_mode=True, shallow_keys={(self.game, "0.0.0", "CLAMP", "")})
-        dlg._widget_for_row[0]._ignore_check.setChecked(True)
+        dlg = self._dialog(saved_mode=True, shallow_keys={(self.game, "0.0.0", "3x3", "Why2")})
+        dlg._widget_for_row[0]._ignore_checks["Why2"].setChecked(True)
         text, html = self._copy(dlg)
         self.assertIn("saved shallow", text)
         self.assertNotIn("[Shallow]", text)
@@ -122,8 +122,8 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
 
     def test_saved_mode_edited_flagged_answer_loses_its_marker_like_save(self):
         # Save drops the verdict of an answer whose text changed; so does the copy.
-        dlg = self._dialog(saved_mode=True, shallow_keys={(self.game, "0.0.0", "CLAMP", "")})
-        dlg._widget_for_row[0]._why_texts["why"].setPlainText("rewritten")
+        dlg = self._dialog(saved_mode=True, shallow_keys={(self.game, "0.0.0", "3x3", "Why2")})
+        dlg._widget_for_row[0]._why_texts["Why2"].setPlainText("rewritten")
         text, _ = self._copy(dlg)
         self.assertIn("rewritten", text)
         self.assertNotIn("[Shallow]", text)
@@ -133,10 +133,10 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
         from app.services.chess_log_moment_renderer import ChessLogMomentRenderer, MomentRef
         for saved in (True, False):
             with self.subTest(saved_mode=saved):
-                self.stored = {"0": [_entry("CLAMP", "C", "attacked too early", is_shallow=True)]}
-                keys = {(self.game, "0", "CLAMP", "")}
+                self.stored = {"0": [_entry("3x3", "Why1", "attacked too early", is_shallow=True)]}
+                keys = {(self.game, "0", "3x3", "Why1")}
                 dlg = self._dialog(saved_mode=saved, shallow_keys=keys)
-                dlg._widget_for_row[0]._why_texts["why"].setPlainText("a different note")
+                dlg._widget_for_row[0]._why_texts["Why1"].setPlainText("a different note")
                 copied, _ = self._copy(dlg)
                 dlg._on_save()
                 written = {}
@@ -150,7 +150,7 @@ class TestDialogCopyBeforeSave(unittest.TestCase):
                 self.assertIn(saved_text, copied)
 
     def test_saved_mode_does_not_mark_an_unsaved_verdict(self):
-        dlg = self._dialog(saved_mode=True, shallow_keys={(self.game, "0.0.0", "CLAMP", "")})
+        dlg = self._dialog(saved_mode=True, shallow_keys={(self.game, "0.0.0", "3x3", "Why2")})
         text, _ = self._copy(dlg)
         self.assertNotIn("attacked too early [Shallow]", text)
 

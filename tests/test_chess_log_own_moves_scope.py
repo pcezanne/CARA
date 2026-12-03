@@ -1,8 +1,8 @@
 """Every player-scoped Chess Log view uses only the selected player's own moves.
 
-Bob (White) vs Alice (Black), with a CLAMP moment on Bob's 2. Nf3 and a 3x3
+Bob (White) vs Alice (Black), with a 3x3 moment on Bob's 2. Nf3 and another 3x3
 moment on Alice's 2... Nc6.  With Bob selected, the Narrative Summary prompt,
-the charts, the report header counts and the report's Check Logs section use
+the report header counts and the report's Check Logs section use
 only BOB-NOTE; with Alice selected, only ALICE-NOTE.  A guard checks that each
 view goes through the one shared filter, ``own_moves_paths``.
 """
@@ -20,7 +20,7 @@ from app.config.config_loader import ConfigLoader
 from app.models.database_model import GameData
 from app.services.chess_log_storage_service import ChessLogStorageService as S
 from app.services.chess_log_narrative_service import build_prompt, generate_narrative
-from app.services.chess_log_stats_service import aggregate, compute_narrative_counts, get_all_players
+from app.services.chess_log_stats_service import compute_narrative_counts, get_all_players
 from app.utils.chess_log_color_scoping import own_moves_paths
 
 _CONFIG = ConfigLoader().load()
@@ -40,7 +40,7 @@ def _game(date="2026.11.01", bob=True, alice=True):
                     date=date, has_chess_log_tags=True)
     tags = {}
     if bob:
-        tags[BOB_PK] = [S.make_entry("CLAMP", "L", "BOB-NOTE loose rook", is_shallow=True)]
+        tags[BOB_PK] = [S.make_entry("3x3", "Why2", "BOB-NOTE loose rook", is_shallow=True)]
     if alice:
         tags[ALICE_PK] = [S.make_entry("3x3", "Why1", "ALICE-NOTE wanted to develop", is_shallow=True),
                           S.make_entry("3x3", "Why4", "ALICE-NOTE count attackers")]
@@ -88,18 +88,18 @@ class TestNarrativePrompt(unittest.TestCase):
         self.assertIn("ALICE-NOTE", prompt)
         self.assertNotIn("BOB-NOTE", prompt)
 
-    def test_bob_counts_are_bobs_clamp_only(self):
+    def test_bob_counts_are_bobs_only(self):
         prompt = _prompt([_game()], "Bob")
         counts = prompt.split("## Category counts by preset (over time)", 1)[1]
-        self.assertIn("### CLAMP", counts)
-        self.assertIn("L 100%", counts)
-        self.assertNotIn("## Why-note structure — 3x3", prompt)
+        self.assertIn("  - Why2: 1", counts)
+        self.assertNotIn("Why1", counts.split("## My own notes", 1)[0])
 
-    def test_alice_counts_exclude_bobs_clamp(self):
+    def test_alice_counts_exclude_bobs_moment(self):
         prompt = _prompt([_game()], "Alice")
-        self.assertNotIn("### CLAMP", prompt)
-        self.assertNotIn("## Glossary — CLAMP", prompt)
-        self.assertIn("## Why-note structure — 3x3", prompt)
+        counts = prompt.split("## Category counts by preset (over time)", 1)[1].split("## My own notes", 1)[0]
+        self.assertIn("  - Why1: 1", counts)
+        self.assertIn("  - Why4: 1", counts)
+        self.assertNotIn("Why2", counts)
 
     def test_whole_game_notes_still_included(self):
         from app.services.notes_storage_service import NotesStorageService
@@ -119,54 +119,31 @@ class TestNarrativePrompt(unittest.TestCase):
         MockAIService.return_value.send_message.assert_not_called()
 
 
-class TestCharts(unittest.TestCase):
-
-    def test_bob_chart_has_bobs_l(self):
-        result = aggregate([_game()], player="Bob", get_tags_for_game=_GET)
-        self.assertEqual({p: [b.counts for b in s.bins] for p, s in result.series.items()},
-                         {"CLAMP": [{"L": 1}]})
-        self.assertFalse(result.has_3x3)
-
-    def test_alice_chart_has_no_clamp(self):
-        result = aggregate([_game()], player="Alice", get_tags_for_game=_GET)
-        self.assertEqual(result.series, {})
-        self.assertTrue(result.has_3x3)
-
-    def test_undated_count_is_own_moves_only(self):
-        result = aggregate([_game(date="????.??.??")], player="Alice", get_tags_for_game=_GET)
-        self.assertEqual(result.n_undated_clamp_cct, 0)
-
-
 class TestReportHeaderAgreesWithBody(unittest.TestCase):
-    """The report header counts, its charts and its Check Logs section use the same moments."""
+    """The report header counts and its Check Logs section use the same moments."""
 
     def _report(self, player):
-        from app.controllers.chess_log_charts_controller import ChessLogChartsController
+        from app.controllers.chess_log_tab_controller import ChessLogTabController
         from app.controllers.chess_log_controller import ChessLogController
         game = _game()
         owner = ChessLogController(config={}, game_controller=MagicMock(), database_controller=None)
-        ctrl = ChessLogChartsController({}, MagicMock())
+        ctrl = ChessLogTabController({}, MagicMock())
         ctrl.set_chess_log_controller(owner)
         ctrl._current_player = player
         with patch.object(ctrl, "_resolve_games", return_value=[game]):
             flagged = ctrl.get_check_log_moments()
         header = compute_narrative_counts([game], player, "both", owner.get_tags_for_game)
-        charts = aggregate([game], player=player, get_tags_for_game=owner.get_tags_for_game)
-        return header, charts, flagged
+        return header, flagged
 
     def test_bob(self):
-        (n, g, m, s, has_3x3), charts, flagged = self._report("Bob")
-        self.assertEqual((n, g, m, s, has_3x3), (1, 1, 1, 1, False))
-        self.assertEqual(sum(b.total for sr in charts.series.values() for b in sr.bins), m)
-        self.assertEqual(charts.has_3x3, has_3x3)
-        self.assertEqual([(f.path_key, f.preset) for f in flagged], [(BOB_PK, "CLAMP")])
+        (n, g, m, s), flagged = self._report("Bob")
+        self.assertEqual((n, g, m, s), (1, 1, 1, 1))
+        self.assertEqual([(f.path_key, f.preset) for f in flagged], [(BOB_PK, "3x3")])
         self.assertEqual(len(flagged), s)
 
     def test_alice(self):
-        (n, g, m, s, has_3x3), charts, flagged = self._report("Alice")
-        self.assertEqual((n, g, m, s, has_3x3), (1, 1, 1, 1, True))
-        self.assertEqual(charts.series, {})   # her one moment is 3x3, which is not charted
-        self.assertEqual(charts.has_3x3, has_3x3)
+        (n, g, m, s), flagged = self._report("Alice")
+        self.assertEqual((n, g, m, s), (1, 1, 1, 1))
         self.assertEqual([(f.path_key, f.preset) for f in flagged], [(ALICE_PK, "3x3")])
         self.assertEqual(len(flagged), s)
 
@@ -197,8 +174,6 @@ class TestGuardSharedFilter(unittest.TestCase):
         game = _game()
         cases = [
             ("app.services.chess_log_stats_service.own_moves_paths",
-             lambda: aggregate([game], player="Bob", get_tags_for_game=_GET).series, {}),
-            ("app.services.chess_log_stats_service.own_moves_paths",
              lambda: compute_narrative_counts([game], "Bob", "both", _GET)[2], 0),
             ("app.services.chess_log_stats_service.own_moves_paths",
              lambda: get_all_players([game, game], get_tags_for_game=_GET), []),
@@ -212,16 +187,16 @@ class TestGuardSharedFilter(unittest.TestCase):
                 self.assertTrue(calls, f"{target} was not called")
 
     def test_check_log_moments_use_shared_filter(self):
-        from app.controllers.chess_log_charts_controller import ChessLogChartsController
+        from app.controllers.chess_log_tab_controller import ChessLogTabController
         from app.controllers.chess_log_controller import ChessLogController
         game = _game()
-        ctrl = ChessLogChartsController({}, MagicMock())
+        ctrl = ChessLogTabController({}, MagicMock())
         ctrl.set_chess_log_controller(
             ChessLogController(config={}, game_controller=MagicMock(), database_controller=None))
         ctrl._current_player = "Bob"
         stub, calls = self._empty_filter()
         with patch.object(ctrl, "_resolve_games", return_value=[game]), \
-                patch("app.controllers.chess_log_charts_controller.own_moves_paths", side_effect=stub):
+                patch("app.controllers.chess_log_tab_controller.own_moves_paths", side_effect=stub):
             self.assertEqual(ctrl.get_check_log_moments(), [])
         self.assertTrue(calls)
 

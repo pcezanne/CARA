@@ -15,7 +15,7 @@ from typing import Dict, Iterator, List, Set, Tuple
 _REPO = Path(__file__).resolve().parent.parent
 _APP = _REPO / "app"
 
-_CHARTS_CTRL = "app/controllers/chess_log_charts_controller.py"
+_TAB_CTRL = "app/controllers/chess_log_tab_controller.py"
 _OWNER_CTRL = "app/controllers/chess_log_controller.py"
 
 
@@ -109,24 +109,23 @@ class TestEntryFlagWritersAreTheEditPaths(unittest.TestCase):
             "app/services/chess_log_storage_service.py",
             "app/views/dialogs/logged_moments.py",             # entry assembly for Show Logged Moments edits and the PDF export (#106)
             "app/views/dialogs/show_shallow_tags_dialog.py",   # names it in comments; assigns none (see #98 guard)
-            "app/views/dialogs/show_tags_dialog.py",
         ])
 
 
-class TestChartsTabStateIsWrittenByItsController(unittest.TestCase):
-    """Source, player, colour, results, model override and Tokens live in ChessLogChartsController."""
+class TestTabStateIsWrittenByItsController(unittest.TestCase):
+    """Source, player, colour, results, model override and Tokens live in ChessLogTabController."""
 
     _STATE = {
         "_cached_narrative", "_cached_narrative_flags", "_cached_narrative_usage",
         "_cached_narrative_counts", "_cached_narrative_generated_at",
         "_cached_narrative_model_label", "_cached_shallow_keys", "_cached_vague_keys",
         "_cached_shallow_usage", "_cached_shallow_model_label", "_cached_shallow_timestamp",
-        "_last_players", "_last_chart_events", "_player_explicit_selected",
+        "_last_players", "_player_explicit_selected",
         "_narrative_model_override", "_narrative_token_limit", "_last_game_set_key",
         "_color_filter", "_source_selection", "_current_player",
     }
     # Player Stats has its own, unrelated _source_selection / _current_player.
-    _OTHER_OWNERS = {_CHARTS_CTRL, "app/controllers/player_stats_controller.py"}
+    _OTHER_OWNERS = {_TAB_CTRL, "app/controllers/player_stats_controller.py"}
 
     def test_views_and_other_code_never_touch_the_state(self):
         self.assertEqual(_attribute_uses(self._STATE, self._OTHER_OWNERS), [])
@@ -139,11 +138,10 @@ class TestChartsTabStateIsWrittenByItsController(unittest.TestCase):
             "_player_explicit_selected": {"set_source_selection", "set_player_selection",
                                           "clear_player_selection"},
             "_color_filter": {"set_color_filter"},
-            "_last_chart_events": set(),   # replaced only by the controller's own signal hooks
             "_last_players": {"set_source_selection", "_on_players_ready"},
             "_narrative_token_limit": {"set_narrative_token_limit"},
             "_narrative_model_override": {"set_narrative_model_override", "on_ai_settings_changed"},
-            "_last_game_set_key": cache | {"_schedule_charts_refresh"},
+            "_last_game_set_key": cache | {"_check_game_set_changed"},
             "_cached_shallow_keys": cache | {"_finish_shallow_run"},
             "_cached_vague_keys": cache | {"_finish_shallow_run"},
             "_cached_shallow_usage": cache | {"_finish_shallow_run"},
@@ -153,7 +151,7 @@ class TestChartsTabStateIsWrittenByItsController(unittest.TestCase):
         for attr in ("", "_flags", "_usage", "_counts", "_generated_at", "_model_label"):
             expected["_cached_narrative" + attr] = cache | {
                 "_on_narrative_thread_ready", "_on_narrative_thread_failed"}
-        writers = _writers_by_function(_CHARTS_CTRL, "ChessLogChartsController", self._STATE)
+        writers = _writers_by_function(_TAB_CTRL, "ChessLogTabController", self._STATE)
         for attr, methods in writers.items():
             self.assertTrue(methods - {"__init__"} <= expected[attr], (attr, methods))
         self.assertEqual(set(writers), self._STATE)
@@ -170,8 +168,7 @@ class TestChessLogSettingsHaveOneWritePath(unittest.TestCase):
                     callers.add(rel)
         self.assertEqual(callers, {
             "app/main_window.py",                                   # highlight-in-list toggle
-            _CHARTS_CTRL,                                           # Chess Log AI timeout, chart preferences
-            "app/views/dialogs/chess_log_settings_dialog.py",       # Chess Log Settings dialog
+            _TAB_CTRL,                                           # Chess Log AI timeout
         })
 
 

@@ -26,7 +26,6 @@ import chess.pgn
 
 from app.services.chess_log_html_service import ChessLogHTMLService, _encode_text
 from app.services.chess_log_storage_service import ChessLogStorageService
-from app.utils.chess_log_preset_order import order_categories
 from app.utils.chess_log_prompts import THREE_BY_THREE_PROMPTS
 from app.utils.pgn_variation_path import decode_path
 from app.views.dialogs._tag_row_helpers import game_header_text, node_info, ply_for_path
@@ -72,28 +71,23 @@ def _answer_flags(entry: Dict[str, Any]) -> Tuple[bool, bool]:
     return (bool(entry.get("is_shallow")), bool(entry.get("is_vague")))
 
 
-def moment_flags(
-    preset: str, entries: List[Dict[str, Any]]
-) -> Tuple[bool, bool, FrozenSet[str], FrozenSet[str]]:
-    """(is_shallow, is_vague, shallow_cats, vague_cats) for a moment's entries.
+def moment_flags(entries: List[Dict[str, Any]]) -> Tuple[FrozenSet[str], FrozenSet[str]]:
+    """(shallow_cats, vague_cats) for a moment's entries.
 
-    CLAMP/CCT flag the moment; 3x3 flags per answer (Why1-3 Shallow, Why4 Vague).
-    Uses ``_answer_flags``, so every output agrees on what still applies to the text.
+    Flags are per answer (Why1-3 Shallow, Why4 Vague).  Uses ``_answer_flags``, so
+    every output agrees on what still applies to the text.
     """
-    if preset == "3x3":
-        shallow_cats = set()
-        vague_cats = set()
-        for e in entries:
-            if not (e.get("why") or "").strip():
-                continue
-            shallow, vague = _answer_flags(e)
-            if shallow and e.get("cat") in _WHY_KEYS[:3]:
-                shallow_cats.add(e["cat"])
-            if vague and e.get("cat") == _WHY_KEYS[3]:
-                vague_cats.add(e["cat"])
-        return (False, False, frozenset(shallow_cats), frozenset(vague_cats))
-    flags = [_answer_flags(e) for e in entries]
-    return (any(f[0] for f in flags), any(f[1] for f in flags), frozenset(), frozenset())
+    shallow_cats = set()
+    vague_cats = set()
+    for e in entries:
+        if not (e.get("why") or "").strip():
+            continue
+        shallow, vague = _answer_flags(e)
+        if shallow and e.get("cat") in _WHY_KEYS[:3]:
+            shallow_cats.add(e["cat"])
+        if vague and e.get("cat") == _WHY_KEYS[3]:
+            vague_cats.add(e["cat"])
+    return frozenset(shallow_cats), frozenset(vague_cats)
 
 
 class ChessLogMomentRenderer:
@@ -175,9 +169,7 @@ class ChessLogMomentRenderer:
         if not entries:
             return None
         move_label = display_move_label(self._pgn_of(ref.game, pgn_cache), ref.path_key)
-        if ref.preset == "3x3":
-            return self._lines_3x3(move_label, entries)
-        return self._lines_clamp_cct(move_label, ref.preset, entries)
+        return self._lines_3x3(move_label, entries)
 
     @staticmethod
     def _pgn_of(game, pgn_cache: Dict[int, Optional[chess.pgn.Game]]) -> Optional[chess.pgn.Game]:
@@ -212,24 +204,6 @@ class ChessLogMomentRenderer:
         if vague:
             chips.append(self._svc.vague_chip_html())
         return "".join(f"&nbsp;{c}" for c in chips)
-
-    def _lines_clamp_cct(
-        self, move_label: str, preset: str, entries: List[Dict[str, Any]]
-    ) -> Tuple[List[str], List[str]]:
-        cats = order_categories(preset, [e.get("cat", "") for e in entries if e.get("cat")])
-        head = f"{move_label} — {' '.join(cats)}" if cats else move_label
-        note = next(
-            ((e.get("why") or "").strip() for e in entries if (e.get("why") or "").strip()),
-            "",
-        )
-        shallow, vague, _, _ = moment_flags(preset, entries)
-        plain = [head]
-        html_parts = [f"<p><strong>{html.escape(head, quote=False)}</strong></p>"]
-        if note:
-            marks = "".join(f" [{m}]" for m in self._markers(shallow, vague))
-            plain.append("  " + note.replace("\n", "\n  ") + marks)
-            html_parts.append(f"<p>{_encode_text(note)}{self._chips_html(shallow, vague)}</p>")
-        return plain, html_parts
 
     def _lines_3x3(
         self, move_label: str, entries: List[Dict[str, Any]]

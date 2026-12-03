@@ -2,7 +2,7 @@
 
 Save/Cancel model: a Check Logs run records its own results (verdict flags, check
 hashes, stale-flag clears, ``_check_run``) as soon as it finishes, before this dialog
-opens (``commit_check_record``, called by the charts controller).  Edits made here
+opens (``commit_check_record``, called by the Chess Log tab controller).  Edits made here
 (Ignore toggles, changed answers) are buffered in the row widgets until Save.  Save
 writes only those edits into the games and marks each database unsaved; Cancel and
 the window close button discard them, and the recorded verdicts stay.  The one
@@ -56,7 +56,7 @@ from app.views.dialogs._tag_row_helpers import (
 )
 from app.views.dialogs.confirmation_dialog import ConfirmationDialog
 from app.views.dialogs.message_dialog import MessageDialog
-from app.views.dialogs.show_tags_dialog import _TagRowWidget, _PRESET_ORDER
+from app.views.dialogs.show_tags_dialog import _TagRowWidget
 from app.views.style.style_manager import StyleManager
 
 
@@ -80,7 +80,7 @@ class ShowShallowTagsDialog(QDialog):
     Args:
         config: application config dict.
         games: list of GameData objects in scope.
-        controller: ChessLogController instance (not ChessLogChartsController).
+        controller: ChessLogController instance (not ChessLogTabController).
         shallow_keys: set of (game, path_key, preset, cat) 4-tuples classified SHALLOW
             this run.  ``game`` is the GameData object (identity-keyed).
         vague_keys: set of (game, path_key, preset, cat) 4-tuples with a vague lesson
@@ -147,8 +147,6 @@ class ShowShallowTagsDialog(QDialog):
         self._row_games: List = []
         self._row_pgn_games: List = []
 
-        preset_rank = {p: i for i, p in enumerate(_PRESET_ORDER)}
-
         rows_by_game: Dict[int, List[Tuple[Any, str, str, List[Dict[str, Any]]]]] = {}
         for game, path_key, preset, entries in select_flagged_rows(controller, games, self._flagged_keys):
             rows_by_game.setdefault(id(game), []).append((game, path_key, preset, entries))
@@ -158,10 +156,9 @@ class ShowShallowTagsDialog(QDialog):
             game_rows = []
             for _g, path_key, preset, entries in rows_by_game.get(id(game), []):
                 ply = _ply_for_path_fn(pgn_game, decode_path(path_key))
-                rank = preset_rank.get(preset, len(_PRESET_ORDER))
-                game_rows.append((ply, rank, path_key, preset, entries))
-            game_rows.sort(key=lambda r: (r[0], r[1]))
-            for _, _, path_key, preset, entries in game_rows:
+                game_rows.append((ply, path_key, preset, entries))
+            game_rows.sort(key=lambda r: r[0])
+            for _, path_key, preset, entries in game_rows:
                 self._rows.append((path_key, preset, entries))
                 self._row_games.append(game)
                 self._row_pgn_games.append(pgn_game)
@@ -459,7 +456,6 @@ class ShowShallowTagsDialog(QDialog):
         current_header = None
         for i in sorted(self._widget_for_row):
             game = self._row_games[i]
-            preset = self._rows[i][1]
             if game is not current_game:
                 if current_rows:
                     tag_groups.append({"header": current_header, "rows": current_rows})
@@ -467,12 +463,10 @@ class ShowShallowTagsDialog(QDialog):
                 current_rows = []
                 current_header = _game_header_text(game)
             entries = self._pending_entries(i)
-            is_shallow, is_vague, shallow_cats, vague_cats = moment_flags(preset, entries)
+            shallow_cats, vague_cats = moment_flags(entries)
             current_rows.append(replace(
                 self._widget_for_row[i].snapshot(),
                 entries=entries,
-                is_shallow=is_shallow,
-                is_vague=is_vague,
                 shallow_cats=shallow_cats,
                 vague_cats=vague_cats,
             ))
@@ -653,17 +647,13 @@ class ShowShallowTagsDialog(QDialog):
         if not original_entries:
             return new_entries
 
-        def _clear_stale(entry: Dict[str, Any], orig_why: str) -> Dict[str, Any]:
-            return ChessLogStorageService.clear_verdict_if_text_changed(entry, orig_why)
-
-        if preset == "3x3":
-            orig_why_by_cat = {
-                e.get("cat", ""): (e.get("why") or "").strip()
-                for e in original_entries
-            }
-            return [
-                _clear_stale(e, orig_why_by_cat.get(e.get("cat", ""), ""))
-                for e in new_entries
-            ]
-        orig_why = (original_entries[0].get("why") or "").strip()
-        return [_clear_stale(e, orig_why) for e in new_entries]
+        orig_why_by_cat = {
+            e.get("cat", ""): (e.get("why") or "").strip()
+            for e in original_entries
+        }
+        return [
+            ChessLogStorageService.clear_verdict_if_text_changed(
+                e, orig_why_by_cat.get(e.get("cat", ""), "")
+            )
+            for e in new_entries
+        ]

@@ -1,8 +1,7 @@
 """Chess Log narrative summary service.
 
 Assembles a prompt from:
-  - Per-preset CLAMP glossary (verbatim definitions; prevents LLM letter-expansion errors)
-  - Per-preset category counts binned over time (4 trend bins via chess_log_stats_service)
+  - Category counts (Why1-Why4 answers per moment)
   - Why-notes (all non-empty entry["why"] values, no cap)
   - Whole-game notes (CARANotes header) for all games that have them, no cap
 
@@ -22,16 +21,10 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from app.models.database_model import GameData
 from app.services.ai_service import AIService, TokenUsage
-from app.services.chess_log_stats_service import ChessLogPresetSeries, aggregate
 from app.services.chess_log_storage_service import ChessLogStorageService
 from app.services.notes_storage_service import NotesStorageService
 from app.utils.chess_log_color_scoping import own_moves_paths
 from app.utils.player_matcher import game_matches_player_color as _game_matches_player_color
-
-
-
-
-
 
 
 def sanitize_narrative_markdown(text: str) -> str:
@@ -79,32 +72,9 @@ def sanitize_narrative_markdown(text: str) -> str:
     return "\n".join(out)
 
 
-def _presets_in_scope(
-    games: List[GameData],
-    player_cf: str,
-    color_filter: str,
-    get_tags_for_game: Callable,
-) -> Set[str]:
-    """Preset names that appear on the player's own moments in the filtered games."""
-    presets: Set[str] = set()
-    for game in games:
-        if not _game_matches_player_color(game, player_cf, color_filter):
-            continue
-        for entries in own_moves_paths(game, get_tags_for_game(game), player_cf).values():
-            presets.update(e["preset"] for e in entries if e.get("preset"))
-    return presets
-
-
-def build_system_prompt(preset_names: Set[str], cl_prompts: Dict[str, Any]) -> str:
-    """System prompt: the method-neutral base plus notes for the methods in use only.
-
-    Method-specific wording lives in ``narrative_method_notes`` so a prompt for
-    one method never names another.
-    """
-    notes = cl_prompts["narrative_method_notes"]
-    blocks = [cl_prompts["narrative_system"].rstrip()]
-    blocks.extend(notes[p] for p in sorted(preset_names) if notes.get(p))
-    return "\n\n".join(blocks)
+def build_system_prompt(cl_prompts: Dict[str, Any]) -> str:
+    """System prompt for the narrative: the base text from config."""
+    return cl_prompts["narrative_system"].rstrip()
 
 
 def build_prompt(
@@ -133,8 +103,8 @@ def build_prompt(
     """
     # Placeholders in narrative_preamble (authoritative names — ConfigLoader
     # validator checks these at startup):
-    #   {glossary_section}       — preset glossary block, empty string for 3x3
-    #   {category_counts_block}  — per-preset category-count table
+    #   {glossary_section}       — the 3x3 Why-questions block
+    #   {category_counts_block}  — category-count table
     #   {why_notes_block}        — player's own why-notes, one per line
     #   {game_notes_block}       — whole-game notes, or "(no whole-game notes)"
     cl_prompts = (config or {}).get("prompts", {}).get("chess_log") or {}
@@ -145,7 +115,7 @@ def build_prompt(
     player_cf = (player or "").casefold().strip()
 
     preset_names: Set[str] = set()
-    flat_counts: Dict[str, Dict[str, int]] = {}   # fallback when aggregate returns empty
+    flat_counts: Dict[str, Dict[str, int]] = {}
     why_notes: List[Tuple[str, str]] = []
     game_notes: List[str] = []
 
@@ -179,23 +149,10 @@ def build_prompt(
             if note_text and note_text.strip():
                 game_notes.append(note_text.strip())
 
-    # Trend-binned counts — 4 bins so the model can discuss early vs recent patterns.
-    series_map = aggregate(
-        games,
-        player=player or "",
-        color_filter=color_filter,
-        chart_cfg={"target_progression_bins": 4, "min_games_per_ordinal_bin": 1},
-        get_tags_for_game=get_tags_for_game,
-    ).series
-
-    glossary_block = _format_glossary(preset_names, cl_prompts["narrative_glossaries"])
     threexthree_block = _format_3x3_structure(preset_names, cl_prompts["narrative_3x3_structure"])
-    combined = "\n\n".join(b for b in (glossary_block, threexthree_block) if b)
-    glossary_section = f"\n{combined}\n\n" if combined else "\n"
+    glossary_section = f"\n{threexthree_block}\n\n" if threexthree_block else "\n"
 
-    if series_map:
-        category_counts_block = _format_trend_counts(series_map)
-    elif flat_counts:
+    if flat_counts:
         category_counts_block = (
             "(trend data unavailable — insufficient dated games)\n\n"
             + _format_category_counts(flat_counts)
@@ -295,9 +252,7 @@ def generate_narrative(
     )
 
     thinking = AIService.disable_thinking_for(model)
-    system_prompt = build_system_prompt(
-        _presets_in_scope(games, player_cf, color_filter, get_tags_for_game), cl_prompts
-    )
+    system_prompt = build_system_prompt(cl_prompts)
 
     service = AIService(config=config)
     messages = [{"role": "user", "content": prompt}]
@@ -335,108 +290,15 @@ def generate_narrative(
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _format_glossary(preset_names: Set[str], preset_glossaries: Dict[str, str]) -> str:
-    """Emit glossary blocks for presets that appear in the data and have a glossary entry."""
-    blocks = []
-    for preset in sorted(preset_names):
-        text = preset_glossaries.get(preset, "")
-        if text:
-            blocks.append(f"## Glossary — {preset}\n\n{text}")
-    return "\n\n".join(blocks)
-
-
 def _format_3x3_structure(preset_names: Set[str], structure_block: str) -> str:
     """Emit the 3x3 Why-questions block iff 3x3 data is present in the filtered data."""
     return structure_block if "3x3" in preset_names else ""
 
 
-def _bin_month_label(lab0: str, lab1: str) -> str:
-    """Convert an ISO date pair to a natural calendar label.
-
-    Same-month: "June 2025".  Same-year span: "June-July 2025".
-    Cross-year: "Dec 2025-Jan 2026".  Falls back to raw strings on parse failure.
-    """
-    from datetime import date as _date
-
-    _FULL = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December",
-    ]
-    _SHORT = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ]
-
-    def _parse(s: str) -> Optional[_date]:
-        try:
-            return _date.fromisoformat(s)
-        except (ValueError, TypeError):
-            return None
-
-    d0, d1 = _parse(lab0), _parse(lab1)
-    if d0 is None or d1 is None:
-        return f"{lab0} to {lab1}"
-
-    m0, y0, m1, y1 = d0.month, d0.year, d1.month, d1.year
-    if y0 == y1:
-        if m0 == m1:
-            return f"{_FULL[m0 - 1]} {y0}"
-        return f"{_FULL[m0 - 1]}-{_FULL[m1 - 1]} {y0}"
-    return f"{_SHORT[m0 - 1]} {y0}-{_SHORT[m1 - 1]} {y1}"
-
-
-def _format_trend_counts(series_map: Dict[str, ChessLogPresetSeries]) -> str:
-    """Format trend-binned category percentages as a prompt block.
-
-    Each bin shows category % of that bin's total (same denominator as the chart
-    Y-axis).  A lifetime average (total-weighted, not average-of-percentages) is
-    prepended per preset so the model has a single anchor value per category.
-    """
-    lines = []
-    for preset in sorted(series_map):
-        series = series_map[preset]
-        lines.append(f"### {preset}")
-
-        # Lifetime totals for total-weighted average
-        lifetime_total = sum(b.total for b in series.bins)
-        lifetime_counts: Dict[str, int] = {}
-        for bin_ in series.bins:
-            for cat, count in bin_.counts.items():
-                lifetime_counts[cat] = lifetime_counts.get(cat, 0) + count
-
-        if lifetime_total > 0:
-            avg_parts = []
-            for cat in series.categories:
-                count = lifetime_counts.get(cat, 0)
-                if count > 0:
-                    pct = round(count * 100 / lifetime_total)
-                    label = cat if cat else "uncategorized"
-                    avg_parts.append(f"{label} {pct}%")
-            if avg_parts:
-                lines.append(f"Overall average: {', '.join(avg_parts)}")
-
-        for bin_ in series.bins:
-            month_label = _bin_month_label(bin_.lab0, bin_.lab1)
-            if bin_.total == 0:
-                lines.append(f"{month_label}: (no moments)")
-                continue
-            parts = []
-            for cat in series.categories:
-                count = bin_.counts.get(cat, 0)
-                if count > 0:
-                    pct = round(count * 100 / bin_.total)
-                    label = cat if cat else "uncategorized"
-                    parts.append(f"{label} {pct}%")
-            if not parts:
-                parts.append("(no moments)")
-            lines.append(f"{month_label} ({bin_.total} moments): {', '.join(parts)}")
-    return "\n".join(lines)
-
-
 def _format_category_counts(
     category_counts: Dict[str, Dict[str, int]],
 ) -> str:
-    """Flat (non-trend) category counts — used as fallback when aggregate returns empty."""
+    """Category counts per preset, for the prompt."""
     if not category_counts:
         return "(no moments logged)"
     lines = []

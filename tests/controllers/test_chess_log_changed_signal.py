@@ -52,9 +52,9 @@ def _game(n=1):
     return GameData(game_number=n, pgn=PGN)
 
 
-def _entry(cat="C"):
+def _entry(cat="Why1"):
     from app.services.chess_log_storage_service import ChessLogStorageService
-    return ChessLogStorageService.make_entry("CLAMP", cat, "note")
+    return ChessLogStorageService.make_entry("3x3", cat, "note")
 
 
 def _owner(game):
@@ -93,14 +93,14 @@ class TestOwnerEmits(unittest.TestCase):
         owner, _ = _owner(game)
         rec = _Recorder(owner)
         self.assertTrue(owner.add_moment_at_active_path(
-            [{"preset": "CLAMP", "cat": "C", "why": "x"}]))
+            [{"preset": "3x3", "cat": "Why1", "why": "x"}]))
         self.assertEqual(len(rec.games), 1)
         self.assertIs(rec.games[0], game)
 
     def test_clear_emits(self):
         game = _game()
         owner, _ = _owner(game)
-        owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
+        owner.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": "x"}])
         rec = _Recorder(owner)
         owner.clear_tags_for_current_game()
         self.assertEqual(len(rec.games), 1)
@@ -110,8 +110,8 @@ class TestOwnerEmits(unittest.TestCase):
         game = _game()
         owner, _ = _owner(game)
         rec = _Recorder(owner)
-        owner.replace_entries_at_path_for_game(game, "0", "CLAMP", [_entry("L")])
-        owner.replace_entries_at_path_for_game(game, "0.0", "CLAMP", [_entry("C")])
+        owner.replace_entries_at_path_for_game(game, "0", "3x3", [_entry("Why2")])
+        owner.replace_entries_at_path_for_game(game, "0.0", "3x3", [_entry("Why1")])
         self.assertEqual(rec.games, [])             # staging announces nothing
         owner.save_games([game])
         self.assertEqual(len(rec.games), 1)
@@ -124,15 +124,15 @@ class TestOwnerEmits(unittest.TestCase):
         rec = _Recorder(owner)
         with patch.object(ChessLogStorageService, "store_tags", return_value=False):
             self.assertFalse(owner.add_moment_at_active_path(
-                [{"preset": "CLAMP", "cat": "C", "why": "x"}]))
+                [{"preset": "3x3", "cat": "Why1", "why": "x"}]))
         self.assertEqual(len(rec.games), 1)          # the restore
         self.assertEqual(owner.get_tags_for_current_game(), {})
 
     def test_save_games_emits_once_per_game(self):
         g1, g2 = _game(1), _game(2)
         owner, _ = _owner(g1)
-        owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
-        owner.replace_entries_at_path_for_game(g2, "0", "CLAMP", [_entry()])
+        owner.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": "x"}])
+        owner.replace_entries_at_path_for_game(g2, "0", "3x3", [_entry()])
         rec = _Recorder(owner)
         saved, failed = owner.save_games([g1, g2])
         self.assertEqual((saved, failed), (2, 0))
@@ -142,24 +142,24 @@ class TestOwnerEmits(unittest.TestCase):
 
 @requires_qt
 class TestSubscribersRefreshOnce(unittest.TestCase):
-    """Real owner + real charts controller + real Moves List view."""
+    """Real owner + real Chess Log tab controller + real Moves List view."""
 
     def _wire(self):
-        from app.controllers.chess_log_charts_controller import ChessLogChartsController
+        from app.controllers.chess_log_tab_controller import ChessLogTabController
         from app.models.moveslist_model import MovesListModel
         from app.views.detail_moveslist_view import DetailMovesListView
 
         game = _game()
         owner, game_model = _owner(game)
 
-        charts = ChessLogChartsController({}, MagicMock())
+        charts = ChessLogTabController({}, MagicMock())
         charts.set_chess_log_controller(owner)
         charts._source_selection = 1
         charts._player_explicit_selected = True
         charts._current_player = "W"
         charts._data_changed_debounce_ms = 1
         charts._start_dropdown_worker = MagicMock()
-        charts._schedule_charts_refresh = MagicMock()
+        charts._check_game_set_changed = MagicMock()
         charts._resolve_games = lambda: [game]
 
         model = MovesListModel()
@@ -171,13 +171,13 @@ class TestSubscribersRefreshOnce(unittest.TestCase):
         return game, owner, charts, model, view
 
     def _settle(self, charts):
-        _pump(lambda: charts._schedule_charts_refresh.call_count > 0)
+        _pump(lambda: charts._check_game_set_changed.call_count > 0)
 
-    def test_log_one_chart_refresh_one_icon_refresh(self):
+    def test_log_one_game_set_refresh_one_icon_refresh(self):
         game, owner, charts, model, _view = self._wire()
-        owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
+        owner.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": "x"}])
         self._settle(charts)
-        charts._schedule_charts_refresh.assert_called_once()
+        charts._check_game_set_changed.assert_called_once()
         charts._start_dropdown_worker.assert_called_once()
         model.notify_chess_log_changed.assert_called_once()
 
@@ -185,40 +185,40 @@ class TestSubscribersRefreshOnce(unittest.TestCase):
         game, owner, charts, model, _view = self._wire()
         owner.clear_tags_for_current_game()
         self._settle(charts)
-        charts._schedule_charts_refresh.assert_called_once()
+        charts._check_game_set_changed.assert_called_once()
         model.notify_chess_log_changed.assert_called_once()
 
     def test_dialog_save_one_each(self):
         game, owner, charts, model, _view = self._wire()
-        owner.replace_entries_at_path_for_game(game, "0", "CLAMP", [_entry()])
+        owner.replace_entries_at_path_for_game(game, "0", "3x3", [_entry()])
         owner.save_games([game])
         self._settle(charts)
-        charts._schedule_charts_refresh.assert_called_once()
+        charts._check_game_set_changed.assert_called_once()
         model.notify_chess_log_changed.assert_called_once()
 
-    def test_save_of_two_games_one_chart_refresh_icon_refresh_only_for_active(self):
+    def test_save_of_two_games_one_game_set_refresh_icon_refresh_only_for_active(self):
         game, owner, charts, model, _view = self._wire()
         other = _game(2)
-        owner.replace_entries_at_path_for_game(game, "0", "CLAMP", [_entry()])
-        owner.replace_entries_at_path_for_game(other, "0", "CLAMP", [_entry()])
+        owner.replace_entries_at_path_for_game(game, "0", "3x3", [_entry()])
+        owner.replace_entries_at_path_for_game(other, "0", "3x3", [_entry()])
         owner.save_games([game, other])   # two games saved -> two emits
         self._settle(charts)
-        charts._schedule_charts_refresh.assert_called_once()
+        charts._check_game_set_changed.assert_called_once()
         model.notify_chess_log_changed.assert_called_once()  # only the active game
 
     def test_change_to_inactive_game_leaves_moves_list_alone(self):
         game, owner, charts, model, _view = self._wire()
         other = _game(2)
-        owner.replace_entries_at_path_for_game(other, "0", "CLAMP", [_entry()])
+        owner.replace_entries_at_path_for_game(other, "0", "3x3", [_entry()])
         owner.save_games([other])
         self._settle(charts)
-        charts._schedule_charts_refresh.assert_called_once()
+        charts._check_game_set_changed.assert_called_once()
         model.notify_chess_log_changed.assert_not_called()
 
     def test_moves_list_ignores_owner_after_it_is_replaced(self):
         game, owner, charts, model, view = self._wire()
         view.set_chess_log_controller(None)
-        owner.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "x"}])
+        owner.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": "x"}])
         model.notify_chess_log_changed.assert_not_called()
 
 

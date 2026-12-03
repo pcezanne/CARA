@@ -171,7 +171,7 @@ class TestGetAvailableModels(unittest.TestCase):
     """Tests for get_available_models() — the shared plain-model-ID helper.
 
     Resolves #5 instance 6: extracts the provider-selection + model-list
-    logic shared by ChessLogChartsController and AIChatController.
+    logic shared by ChessLogTabController and AIChatController.
     """
 
     def test_openai_active_returns_models_list(self):

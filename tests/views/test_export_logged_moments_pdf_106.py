@@ -62,27 +62,25 @@ def _hash(text: str) -> str:
 
 
 def _rich_tags() -> dict:
-    """CLAMP, CCT and 3x3 moments; Shallow, Vague and Ignored chips; a Black move; an orphan."""
+    """3x3 moments; Shallow, Vague and Ignored chips; a Black move; an orphan."""
     return {
-        # White's first move: CLAMP (two cats, Shallow chip) + CCT + 3x3 (Shallow, plain, Vague).
+        # White's first move: Shallow, Ignored Shallow, plain and Vague answers.
         "0": [
-            _entry("CLAMP", "C", "I rushed", is_shallow=True),
-            _entry("CLAMP", "L", "I rushed", is_shallow=True),
-            _entry("CCT", "Checks", "looked at checks"),
-            _entry("3x3", "Why1", "too fast", is_shallow=True,
+            _entry("3x3", "Why1", "I rushed", is_shallow=True),
+            _entry("3x3", "Why2", "too fast", is_shallow=True,
                    ignore_shallow=True, ignore_text_hash=_hash("too fast")),
-            _entry("3x3", "Why2", "no plan"),
+            _entry("3x3", "Why3", "looked at checks"),
             _entry("3x3", "Why4", "be careful", is_vague=True),
         ],
-        # Black's reply: Ignored Vague chip on a CCT row.
+        # Black's reply: an Ignored Vague chip.
         "0.0": [
-            _entry("CCT", "Captures", "took without thinking", is_vague=True,
+            _entry("3x3", "Why4", "took without thinking", is_vague=True,
                    ignore_shallow=True, ignore_text_hash=_hash("took without thinking")),
         ],
-        # Black's second move, with a best move: a plain CLAMP row.
-        "0.0.0.0": [_entry("CLAMP", "M", "plain note")],
+        # Black's second move, with a best move: a plain row.
+        "0.0.0.0": [_entry("3x3", "Why4", "plain note")],
         # Does not resolve in this game.
-        "99.0": [_entry("CCT", "Checks", "orphan")],
+        "99.0": [_entry("3x3", "Why1", "orphan")],
     }
 
 
@@ -95,7 +93,7 @@ class TestMenu(unittest.TestCase):
     def test_item_text_position_and_old_item_gone(self):
         from app.views.menus.chess_log_menu import setup_chess_log_menu
         mw = QMainWindow()
-        for name in ("_show_chess_log_settings", "_clear_chess_log_for_current_game",
+        for name in ("_clear_chess_log_for_current_game",
                      "_export_logged_moments_pdf", "_show_saved_shallow_logs"):
             setattr(mw, name, lambda *a, **k: None)
         mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
@@ -108,6 +106,15 @@ class TestMenu(unittest.TestCase):
         self.assertEqual(texts[i - 1], "Clear Chess Log for current game")
         self.assertEqual(texts[i + 1], "Show Shallow/Vague Logs")
         self.assertNotIn("Show Logged Moments for All Games", texts)
+        # No Chess Log Settings (the Method choice) and no Time series settings.
+        self.assertNotIn("Chess Log Settings…", texts)
+        self.assertFalse([t for t in texts if "Time series" in t or "chart" in t.lower()])
+        self.assertEqual(texts, [
+            "Clear Chess Log for current game",
+            "Export Logged Moments to PDF…",
+            "Show Shallow/Vague Logs",
+            "Highlight Logged Moments in Moves List",
+        ])
         self.assertFalse(hasattr(mw, "show_all_chess_logs_action"))
         self.assertTrue(mw.export_logged_moments_pdf_action.shortcut().isEmpty())
         self.assertTrue(mw.export_logged_moments_pdf_action.icon().isNull())
@@ -147,7 +154,7 @@ class TestHandler(unittest.TestCase):
     @requires_qt
     def test_all_moments_orphaned_says_so_and_opens_no_file_dialog(self):
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {"99.0": [_entry("CLAMP", "C", "orphan")]}
+        ctrl.get_tags_for_game.return_value = {"99.0": [_entry("3x3", "Why1", "orphan")]}
         fake = _fake_window([_game(1, "A", "B")], ctrl)
         with patch("PyQt6.QtWidgets.QFileDialog.getSaveFileName") as dlg, \
                 patch("app.services.chess_log_pdf_service.ChessLogPDFService.export_tags") as exp:
@@ -161,7 +168,7 @@ class TestHandler(unittest.TestCase):
     @requires_qt
     def test_cancel_writes_nothing(self):
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {"0": [_entry("CLAMP", "C", "x")]}
+        ctrl.get_tags_for_game.return_value = {"0": [_entry("3x3", "Why1", "x")]}
         fake = _fake_window([_game(1, "A", "B")], ctrl)
         with patch("PyQt6.QtWidgets.QFileDialog.getSaveFileName", return_value=("", "")), \
                 patch("app.services.chess_log_pdf_service.ChessLogPDFService.export_tags") as exp:
@@ -172,7 +179,7 @@ class TestHandler(unittest.TestCase):
     @requires_qt
     def test_failure_shows_warning_not_success(self):
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {"0": [_entry("CLAMP", "C", "x")]}
+        ctrl.get_tags_for_game.return_value = {"0": [_entry("3x3", "Why1", "x")]}
         fake = _fake_window([_game(1, "A", "B")], ctrl)
         with patch("PyQt6.QtWidgets.QFileDialog.getSaveFileName", return_value=("/x/out.pdf", "")), \
                 patch("app.services.chess_log_pdf_service.ChessLogPDFService.export_tags",
@@ -210,7 +217,7 @@ class TestSharedBuilder(unittest.TestCase):
     def test_groups_cover_logged_games_in_order_and_skip_empty_ones(self):
         from app.views.dialogs.logged_moments import build_logged_moment_groups
         g1, g2, g3 = _game(1, "Alice", "Bob"), _game(2, "Carol", "Dave"), _game(3, "Eve", "Finn")
-        tags = {1: {"0": [_entry("CLAMP", "C", "a")]}, 2: {}, 3: {"0": [_entry("CCT", "Checks", "c")]}}
+        tags = {1: {"0": [_entry("3x3", "Why1", "a")]}, 2: {}, 3: {"0": [_entry("3x3", "Why1", "c")]}}
         ctrl = MagicMock()
         ctrl.get_tags_for_game.side_effect = lambda g: tags[g.game_number]
         groups = build_logged_moment_groups([g1, g2, g3], ctrl)
@@ -237,25 +244,23 @@ class TestSharedBuilder(unittest.TestCase):
 
         # The fixture really exercises what the issue lists.
         rows = shared_groups[0]["rows"]
-        self.assertEqual({r.preset for r in rows}, {"CLAMP", "CCT", "3x3"})
-        self.assertTrue(any(r.is_shallow for r in rows))
-        self.assertTrue(any(r.is_vague for r in rows))
+        self.assertEqual({r.preset for r in rows}, {"3x3"})
         self.assertTrue(any(e.get("ignore_shallow") for r in rows for e in r.entries))
         self.assertTrue(any(r.best_move is not None for r in rows))
         self.assertTrue(any(r.is_flipped for r in rows))
         self.assertTrue(any(r.shallow_cats for r in rows))
         self.assertTrue(any(r.vague_cats for r in rows))
         self.assertTrue(all(r.move_label != r.fen for r in rows))
-        self.assertEqual(len(rows), 5)  # three at "0", one each at "0.0" and "0.0.0.0"; orphan left out in both
+        self.assertEqual(len(rows), 3)  # one each at "0", "0.0" and "0.0.0.0"; orphan left out in both
 
     def test_dialog_edit_is_the_only_difference(self):
         from app.views.dialogs.logged_moments import build_logged_moment_groups
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         game = _game(1, "Alice", "Bob")
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {"0": [_entry("CLAMP", "C", "old")]}
+        ctrl.get_tags_for_game.return_value = {"0": [_entry("3x3", "Why1", "old")]}
         dlg = ShowTagsDialog({}, game, ctrl)
-        dlg._row_widgets[0]._why_texts["why"].setPlainText("new")
+        dlg._row_widgets[0]._why_texts["Why1"].setPlainText("new")
         self.assertEqual(dlg._build_tag_groups()[0]["rows"][0].entries[0]["why"], "new")
         self.assertEqual(build_logged_moment_groups([game], ctrl)[0]["rows"][0].entries[0]["why"], "old")
 

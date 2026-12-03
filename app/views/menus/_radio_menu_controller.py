@@ -1,4 +1,4 @@
-"""Shared base for time-series settings menus (Chess Log Charts + Player Stats).
+"""Shared base for time-series settings menus (Player Stats).
 
 Builds a 6-group, 3-separator radio-button submenu. Subclasses supply
 ``_read_settings()`` (returns the current settings dict, aligned key names)

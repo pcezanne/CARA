@@ -38,9 +38,9 @@ class TestDialogPdfRows(unittest.TestCase):
             {}, [game], self.h.owner, shallow_keys=shallow, vague_keys=vague, saved_mode=saved_mode
         )
 
-    def _clamp(self):
+    def _single(self):
         from tests.test_chess_log_exports_91 import _entry
-        return {"0": [_entry("CLAMP", "C", OLD, is_shallow=True)]}
+        return {"0": [_entry("3x3", "Why1", OLD, is_shallow=True)]}
 
     def _3x3(self):
         from tests.test_chess_log_exports_91 import _entry
@@ -51,13 +51,13 @@ class TestDialogPdfRows(unittest.TestCase):
     def _rows(dlg):
         return [r for g in dlg._build_tag_groups() for r in g["rows"]]
 
-    def test_unsaved_edit_clamp_pdf_row_has_new_text_and_no_flag(self):
-        dlg = self._open(self._clamp())
-        dlg._widget_for_row[0]._why_texts["why"].setPlainText(NEW)
+    def test_unsaved_edit_single_answer_pdf_row_has_new_text_and_no_flag(self):
+        dlg = self._open(self._single())
+        dlg._widget_for_row[0]._why_texts["Why1"].setPlainText(NEW)
         (row,) = self._rows(dlg)
         self.assertEqual([e["why"] for e in row.entries], [NEW])
-        self.assertFalse(row.is_shallow)
-        self.assertFalse(row.is_vague)
+        self.assertEqual(set(row.shallow_cats), set())
+        self.assertEqual(set(row.vague_cats), set())
 
     def test_unsaved_edit_3x3_pdf_row_drops_only_the_edited_answers_flag(self):
         dlg = self._open(self._3x3())
@@ -68,8 +68,8 @@ class TestDialogPdfRows(unittest.TestCase):
         self.assertEqual(set(row.vague_cats), {"Why4"})      # the untouched answer keeps its flag
 
     def test_unedited_rows_keep_their_flags(self):
-        (row,) = self._rows(self._open(self._clamp()))
-        self.assertTrue(row.is_shallow)
+        (row,) = self._rows(self._open(self._single()))
+        self.assertEqual(set(row.shallow_cats), {"Why1"})
         dlg = self._open(self._3x3())
         (row,) = self._rows(dlg)
         self.assertEqual((set(row.shallow_cats), set(row.vague_cats)), ({"Why1"}, {"Why4"}))
@@ -79,21 +79,21 @@ class TestDialogPdfRows(unittest.TestCase):
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         from tests.test_chess_log_exports_91 import _Harness, _entry, _game
         QApplication.instance() or QApplication(sys.argv[:1])
-        game = _game({"0": [_entry("CLAMP", "C", "unchecked note")]})   # no saved flag
+        game = _game({"0": [_entry("3x3", "Why1", "unchecked note")]})   # no saved flag
         self.h = _Harness([game])
         dlg = ShowShallowTagsDialog(
-            {}, [game], self.h.owner, shallow_keys={(game, "0", "CLAMP", "")}, saved_mode=False
+            {}, [game], self.h.owner, shallow_keys={(game, "0", "3x3", "Why1")}, saved_mode=False
         )
         (row,) = self._rows(dlg)
-        self.assertTrue(row.is_shallow)
+        self.assertEqual(set(row.shallow_cats), {"Why1"})
 
     def test_pdf_rows_and_copy_agree_on_which_answers_are_flagged(self):
         from tests.test_chess_log_exports_91 import _entry
         cases = (
-            (self._clamp(), "why", NEW),
+            (self._single(), "Why1", NEW),
             (self._3x3(), "Why1", NEW),
             (self._3x3(), "Why4", "still vague"),       # edited back to equal text: unchanged
-            ({"0": [_entry("CLAMP", "C", OLD, is_shallow=True)]}, None, None),
+            ({"0": [_entry("3x3", "Why1", OLD, is_shallow=True)]}, None, None),
         )
         for tags, key, new in cases:
             with self.subTest(key=key, new=new):
@@ -106,20 +106,16 @@ class TestDialogPdfRows(unittest.TestCase):
                 text = QApplication.clipboard().mimeData().text()
                 marked_shallow = "[Shallow]" in text
                 marked_vague = "[Vague]" in text
-                if row.preset == "3x3":
-                    self.assertEqual(bool(row.shallow_cats), marked_shallow)
-                    self.assertEqual(bool(row.vague_cats), marked_vague)
-                else:
-                    self.assertEqual(row.is_shallow, marked_shallow)
-                    self.assertEqual(row.is_vague, marked_vague)
+                self.assertEqual(bool(row.shallow_cats), marked_shallow)
+                self.assertEqual(bool(row.vague_cats), marked_vague)
                 self.h.close()
 
     def test_ignore_state_comes_from_pending_entries(self):
-        dlg = self._open(self._clamp())
-        dlg._widget_for_row[0]._ignore_check.setChecked(True)
+        dlg = self._open(self._single())
+        dlg._widget_for_row[0]._ignore_checks["Why1"].setChecked(True)
         (row,) = self._rows(dlg)
         self.assertTrue(any(e.get("ignore_shallow") for e in row.entries))
-        self.assertFalse(row.is_shallow)        # Ignored answers are unflagged, as in the copy
+        self.assertEqual(set(row.shallow_cats), set())   # Ignored answers are unflagged, as in the copy
 
 
 class TestPdfBuilderGuard(unittest.TestCase):

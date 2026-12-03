@@ -231,7 +231,7 @@ class TestAIChatControllerGetAvailableModels(unittest.TestCase):
     """Characterisation tests for AIChatController.get_available_models().
 
     Returns "Provider: model" prefixed strings — same provider-selection logic
-    as ChessLogChartsController.get_available_models() but with a label prefix.
+    as ChessLogTabController.get_available_models() but with a label prefix.
     """
 
     def _make_controller(self, settings: dict) -> "AIChatController":

@@ -1,4 +1,4 @@
-"""Context menu builder for DetailChessLogChartsView."""
+"""Context menu builder for DetailChessLogTabView."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Optional
 from PyQt6.QtWidgets import QMenu
 
 
-def build_chess_log_charts_context_menu(view, *, section_name: Optional[str]) -> QMenu:
+def build_chess_log_tab_context_menu(view, *, section_name: Optional[str]) -> QMenu:
     menu = QMenu(view)
 
     from app.views.style import StyleManager

@@ -53,16 +53,16 @@ def _make_game_data(pgn: str = MAINLINE_PGN, game_number: int = 1):
 def _make_mock_controller(game):
     ctrl = MagicMock()
     ctrl.get_tags_for_game.return_value = {
-        "0": [{"preset": "CLAMP", "cat": "C", "why": "test", "id": "x", "created": "y"}]
+        "0": [{"preset": "3x3", "cat": "Why1", "why": "test", "id": "x", "created": "y"}]
     }
     return ctrl
 
 
 @requires_qt
 class TestTagRowWidgetSnapshot(unittest.TestCase):
-    def _make_row(self, preset="CLAMP", entries=None, show_ignore=False):
+    def _make_row(self, preset="3x3", entries=None, show_ignore=False):
         if entries is None:
-            entries = [{"preset": preset, "cat": "C", "why": "a note", "id": "x", "created": "y"}]
+            entries = [{"preset": preset, "cat": "Why1", "why": "a note", "id": "x", "created": "y"}]
         return _TagRowWidget(
             config={},
             preset=preset,
@@ -86,9 +86,9 @@ class TestTagRowWidgetSnapshot(unittest.TestCase):
         self.assertEqual(snap.move_label, "1. e4")
 
     def test_snapshot_preset(self):
-        row = self._make_row(preset="CCT")
+        row = self._make_row(preset="3x3")
         snap = row.snapshot()
-        self.assertEqual(snap.preset, "CCT")
+        self.assertEqual(snap.preset, "3x3")
 
     def test_snapshot_fen_none(self):
         row = self._make_row()
@@ -102,7 +102,7 @@ class TestTagRowWidgetSnapshot(unittest.TestCase):
 
     def test_snapshot_show_ignore_true(self):
         row = self._make_row(
-            entries=[{"preset": "CLAMP", "cat": "C", "why": "", "id": "x", "created": "y", "is_shallow": True}],
+            entries=[{"preset": "3x3", "cat": "Why1", "why": "", "id": "x", "created": "y", "is_shallow": True}],
             show_ignore=True,
         )
         snap = row.snapshot()
@@ -111,8 +111,8 @@ class TestTagRowWidgetSnapshot(unittest.TestCase):
     def test_snapshot_entries_reflects_current_state(self):
         row = self._make_row()
         snap = row.snapshot()
-        # entries should be non-empty since "C" checkbox is checked
-        self.assertTrue(any(e.get("cat") == "C" for e in snap.entries))
+        # entries come from the row's answers
+        self.assertTrue(any(e.get("cat") == "Why1" for e in snap.entries))
 
     def test_fen_and_played_move_stored(self):
         import chess
@@ -120,7 +120,7 @@ class TestTagRowWidgetSnapshot(unittest.TestCase):
         fen = chess.STARTING_FEN
         row = _TagRowWidget(
             config={},
-            preset="CLAMP",
+            preset="3x3",
             entries=[],
             move_label="1. e4",
             fen=fen,
@@ -224,23 +224,6 @@ class TestSnapshot3x3PerCatFields(unittest.TestCase):
         self.assertEqual(snap.shallow_cats, frozenset({"Why1", "Why2", "Why3"}))
         self.assertEqual(snap.vague_cats, frozenset({"Why4"}))
 
-    def test_clamp_row_has_empty_per_cat_fields(self):
-        entries = [
-            {"preset": "CLAMP", "cat": "C", "why": "a", "id": "1", "created": "c", "is_shallow": True},
-        ]
-        row = _TagRowWidget(
-            config={},
-            preset="CLAMP",
-            entries=entries,
-            move_label="1. e4",
-            fen=None,
-            played_move=None,
-            bg_rgb=[40, 40, 45],
-            text_color=[200, 200, 200],
-        )
-        snap = row.snapshot()
-        self.assertEqual(snap.shallow_cats, frozenset(), "CLAMP must not populate shallow_cats")
-        self.assertEqual(snap.vague_cats, frozenset(), "CLAMP must not populate vague_cats")
 
 
 @requires_qt
@@ -261,10 +244,10 @@ class TestChessLogPDFIgnoresDialogSettings(unittest.TestCase):
         played = chess.Move.from_uci("e2e4")
         best = chess.Move.from_uci("d2d4")
         fen = chess.STARTING_FEN
-        entries = [{"preset": "CLAMP", "cat": "C", "why": "note", "id": "x", "created": "y"}]
+        entries = [{"preset": "3x3", "cat": "Why1", "why": "note", "id": "x", "created": "y"}]
         return _TagRowWidget(
             config={},
-            preset="CLAMP",
+            preset="3x3",
             entries=entries,
             move_label="1. e4",
             fen=fen,

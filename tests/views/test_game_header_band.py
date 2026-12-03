@@ -137,7 +137,7 @@ class TestDialogsUseHeaderBand(unittest.TestCase):
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         g1 = GameData(game_number=1, pgn=_PGN_1)
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {"0": [S.make_entry("CLAMP", "C", "")]}
+        ctrl.get_tags_for_game.return_value = {"0": [S.make_entry("3x3", "Why1", "")]}
         ctrl.game_has_any_tags.return_value = True
         cfg = _theme_config("style_default.config.json")
         dlg = ShowTagsDialog(cfg, g1, ctrl)
@@ -151,10 +151,10 @@ class TestDialogsUseHeaderBand(unittest.TestCase):
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         g1 = GameData(game_number=1, pgn=_PGN_1)
         g2 = GameData(game_number=2, pgn=_PGN_2)
-        tags = {1: {"0": [S.make_entry("CLAMP", "C", "I blundered")]}, 2: {"0": [S.make_entry("CLAMP", "C", "I blundered")]}}
+        tags = {1: {"0": [S.make_entry("3x3", "Why1", "I blundered")]}, 2: {"0": [S.make_entry("3x3", "Why1", "I blundered")]}}
         from tests.views.test_show_shallow_tags_dialog import _make_controller
         ctrl = _make_controller(tags)
-        keys = {(g1, "0", "CLAMP", ""), (g2, "0", "CLAMP", "")}
+        keys = {(g1, "0", "3x3", "Why1"), (g2, "0", "3x3", "Why1")}
         cfg = _theme_config("style_default.config.json")
         dlg = ShowShallowTagsDialog(
             config=cfg, games=[g1, g2], controller=ctrl,

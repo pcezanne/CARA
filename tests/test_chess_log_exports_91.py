@@ -75,14 +75,14 @@ def _game(tags, white="Alice", black="Bob"):
 
 
 class _Harness:
-    """A real charts controller + real ChessLogController over *games*."""
+    """A real Chess Log tab controller + real ChessLogController over *games*."""
 
     def __init__(self, games, player="Alice"):
-        from app.controllers.chess_log_charts_controller import ChessLogChartsController
+        from app.controllers.chess_log_tab_controller import ChessLogTabController
         from app.controllers.chess_log_controller import ChessLogController
         self.games = games
         self.owner = ChessLogController(config={}, game_controller=MagicMock(), database_controller=None)
-        self.ctrl = ChessLogChartsController({}, MagicMock())
+        self.ctrl = ChessLogTabController({}, MagicMock())
         self.ctrl.set_chess_log_controller(self.owner)
         self.ctrl._source_selection = 1
         self.ctrl._current_player = player
@@ -95,8 +95,8 @@ class _Harness:
             p.start()
 
     def view(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-        view = DetailChessLogChartsView({})
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+        view = DetailChessLogTabView({})
         with patch.object(self.ctrl, "_start_dropdown_worker"):
             view.set_controller(self.ctrl)
         return view
@@ -118,15 +118,15 @@ class TestOnlySavedFlagsAreExported(unittest.TestCase):
 
     def test_finished_run_is_exported_even_if_its_dialog_is_cancelled(self):
         """#104: a run records its flags when it finishes, so the export sees them whatever the dialog does."""
-        game = _game({"0": [_entry("CLAMP", "C", "I attacked too early")]})  # no saved flag yet
+        game = _game({"0": [_entry("3x3", "Why1", "I attacked too early")]})  # no saved flag yet
         self.h = _Harness([game])
         self.assertEqual(self.h.ctrl.get_check_log_moments(), [])
-        key = frozenset({(game, "0", "CLAMP", "")})
+        key = frozenset({(game, "0", "3x3", "Why1")})
         # The run flags the note; the results dialog is then cancelled (never opened here).
         self.h.ctrl._on_shallow_thread_ready(key, frozenset(), key, None, "Anthropic test")
         moments = self.h.ctrl.get_check_log_moments()
         self.assertEqual(len(moments), 1)
-        self.assertTrue(moments[0].is_shallow)
+        self.assertEqual(moments[0].shallow_cats, frozenset({"Why1"}))
         view = self.h.view()
         view._copy_log_to_clipboard()
         text, html = _clipboard()
@@ -135,9 +135,9 @@ class TestOnlySavedFlagsAreExported(unittest.TestCase):
         self.assertIn("I attacked too early", html)
 
     def test_run_that_flagged_nothing_exports_no_check_logs_section(self):
-        game = _game({"0": [_entry("CLAMP", "C", "I attacked too early")]})
+        game = _game({"0": [_entry("3x3", "Why1", "I attacked too early")]})
         self.h = _Harness([game])
-        key = frozenset({(game, "0", "CLAMP", "")})
+        key = frozenset({(game, "0", "3x3", "Why1")})
         self.h.ctrl._on_shallow_thread_ready(frozenset(), frozenset(), key, None, "Anthropic test")
         self.assertEqual(self.h.ctrl.get_check_log_moments(), [])
 
@@ -157,7 +157,7 @@ class TestOnlySavedFlagsAreExported(unittest.TestCase):
 
     def test_session_result_is_irrelevant_to_exports(self):
         """A saved flag is exported even when this session ran no Check Logs at all."""
-        game = _game({"0": [_entry("CLAMP", "C", "note", is_shallow=True)]})
+        game = _game({"0": [_entry("3x3", "Why1", "note", is_shallow=True)]})
         self.h = _Harness([game])
         self.assertEqual(self.h.ctrl.get_last_shallow_result()[:2], (frozenset(), frozenset()))
         self.assertEqual(len(self.h.ctrl.get_check_log_moments()), 1)
@@ -170,10 +170,10 @@ class TestExportScope(unittest.TestCase):
 
     def test_other_players_games_and_opponent_moves_are_excluded(self):
         mine = _game({
-            "0": [_entry("CLAMP", "C", "my move", is_shallow=True)],         # White just moved: Alice
-            "0.0": [_entry("CLAMP", "L", "opp move", is_shallow=True)],      # Black just moved: Bob
+            "0": [_entry("3x3", "Why1", "my move", is_shallow=True)],         # White just moved: Alice
+            "0.0": [_entry("3x3", "Why2", "opp move", is_shallow=True)],      # Black just moved: Bob
         })
-        theirs = _game({"0": [_entry("CLAMP", "C", "other game", is_shallow=True)]},
+        theirs = _game({"0": [_entry("3x3", "Why1", "other game", is_shallow=True)]},
                        white="Carol", black="Dave")
         self.h = _Harness([mine, theirs])
         moments = self.h.ctrl.get_check_log_moments()
@@ -183,24 +183,24 @@ class TestExportScope(unittest.TestCase):
     def test_count_agrees_with_narrative_header(self):
         from app.services.chess_log_stats_service import compute_narrative_counts
         game = _game({
-            "0": [_entry("CLAMP", "C", "a", is_shallow=True)],
+            "0": [_entry("3x3", "Why1", "a", is_shallow=True)],
             "0.0.0": [_entry("3x3", "Why4", "b", is_vague=True)],
-            "0.0": [_entry("CLAMP", "L", "not flagged")],
+            "0.0": [_entry("3x3", "Why2", "not flagged")],
         })
         self.h = _Harness([game])
-        _n, _g, _m, s_flagged, _x = compute_narrative_counts(
+        _n, _g, _m, s_flagged = compute_narrative_counts(
             [game], "Alice", "both", self.h.owner.get_tags_for_game,
         )
         self.assertEqual(len(self.h.ctrl.get_check_log_moments()), s_flagged)
 
     def test_no_player_selected_exports_nothing(self):
-        game = _game({"0": [_entry("CLAMP", "C", "a", is_shallow=True)]})
+        game = _game({"0": [_entry("3x3", "Why1", "a", is_shallow=True)]})
         self.h = _Harness([game], player="")
         self.assertEqual(self.h.ctrl.get_check_log_moments(), [])
 
     def test_agrees_with_show_shallow_vague_logs(self):
         game = _game({
-            "0": [_entry("CLAMP", "C", "a", is_shallow=True)],
+            "0": [_entry("3x3", "Why1", "a", is_shallow=True)],
             "0.0.0": [_entry("3x3", "Why2", "b", is_shallow=True), _entry("3x3", "Why4", "c", is_vague=True)],
         })
         self.h = _Harness([game])
@@ -218,7 +218,7 @@ class TestThreeFormatsAgree(unittest.TestCase):
     def test_text_html_and_pdf_list_the_same_moments_with_the_same_flags(self):
         from app.services.chess_log_pdf_service import ChessLogPDFService
         game = _game({
-            "0": [_entry("CLAMP", "C", "clamp shallow note", is_shallow=True)],
+            "0": [_entry("3x3", "Why1", "first shallow note", is_shallow=True)],
             "0.0.0": [
                 _entry("3x3", "Why1", "why one"),
                 _entry("3x3", "Why2", "why two generic", is_shallow=True),
@@ -235,10 +235,10 @@ class TestThreeFormatsAgree(unittest.TestCase):
 
         captured = {}
 
-        def _fake_export(_svc, path, player, source, pixmaps, narrative, rows, **kw):
+        def _fake_export(_svc, path, player, source, narrative, rows, **kw):
             captured["rows"] = rows
 
-        with patch.object(ChessLogPDFService, "export_charts_report", _fake_export), \
+        with patch.object(ChessLogPDFService, "export_report", _fake_export), \
                 patch("PyQt6.QtWidgets.QFileDialog.getSaveFileName", return_value=("x.pdf", "")):
             view._export_pdf_report()
         pdf_rows = captured["rows"]
@@ -246,8 +246,8 @@ class TestThreeFormatsAgree(unittest.TestCase):
         # Same moments, in the same order, in all three.
         # Text (#93): each flagged moment is listed whole; flagged answers carry a marker.
         marked = [ln for ln in text.splitlines() if ln.endswith("[Shallow]") or ln.endswith("[Vague]")]
-        self.assertEqual(len(marked), 3)    # CLAMP note; 3x3 Why2; 3x3 Why4
-        self.assertIn("clamp shallow note", marked[0])
+        self.assertEqual(len(marked), 3)    # moment 1 Why1; moment 2 Why2; moment 2 Why4
+        self.assertIn("first shallow note", marked[0])
         self.assertIn("why two generic", marked[1])
         self.assertIn("vague lesson", marked[2])
         self.assertIn("why one", text)      # the whole moment is listed, unflagged answers too
@@ -257,18 +257,18 @@ class TestThreeFormatsAgree(unittest.TestCase):
             self.assertEqual(row.entries, mo.entries)
             # Same chip flags in the PDF rows as the controller computed (and HTML uses).
             self.assertEqual(
-                (row.is_shallow, row.is_vague, row.shallow_cats, row.vague_cats),
-                (mo.is_shallow, mo.is_vague, mo.shallow_cats, mo.vague_cats),
+                (row.shallow_cats, row.vague_cats),
+                (mo.shallow_cats, mo.vague_cats),
             )
         html_rows = [r for g in view._build_check_log_tag_groups() for r in g["rows"]]
         self.assertEqual(
-            [(r.preset, r.is_shallow, r.is_vague, r.shallow_cats, r.vague_cats) for r in html_rows],
-            [(r.preset, r.is_shallow, r.is_vague, r.shallow_cats, r.vague_cats) for r in pdf_rows],
+            [(r.preset, r.shallow_cats, r.vague_cats) for r in html_rows],
+            [(r.preset, r.shallow_cats, r.vague_cats) for r in pdf_rows],
         )
         # The flags the PDF carries are the ones the HTML draws as chips.
-        self.assertEqual(html.count(SHALLOW_CHIP), 2)   # CLAMP moment + 3x3 Why2
-        self.assertEqual(html.count(VAGUE_CHIP), 1)     # 3x3 Why4
-        self.assertTrue(pdf_rows[0].is_shallow)
+        self.assertEqual(html.count(SHALLOW_CHIP), 2)   # moment 1 Why1 + moment 2 Why2
+        self.assertEqual(html.count(VAGUE_CHIP), 1)     # moment 2 Why4
+        self.assertEqual(pdf_rows[0].shallow_cats, frozenset({"Why1"}))
         self.assertEqual(pdf_rows[1].shallow_cats, frozenset({"Why2"}))
         self.assertEqual(pdf_rows[1].vague_cats, frozenset({"Why4"}))
 
@@ -280,7 +280,7 @@ class TestPlayerAndSourceComeFromController(unittest.TestCase):
 
     def test_labels(self):
         self.h = _Harness([])
-        from app.controllers.chess_log_charts_controller import SOURCE_LABELS
+        from app.controllers.chess_log_tab_controller import SOURCE_LABELS
         for i, label in enumerate(SOURCE_LABELS):
             self.h.ctrl._source_selection = i
             self.assertEqual(self.h.ctrl.get_source_label(), label)
@@ -293,7 +293,7 @@ class TestPlayerAndSourceComeFromController(unittest.TestCase):
 
     def test_export_header_survives_a_blank_rebuilt_combo(self):
         """The export names the player and source from the controller, not the combos."""
-        game = _game({"0": [_entry("CLAMP", "C", "n", is_shallow=True)]})
+        game = _game({"0": [_entry("3x3", "Why1", "n", is_shallow=True)]})
         self.h = _Harness([game])
         view = self.h.view()
         for combo, index in ((view._player_combo, -1), (view._source_combo, 0)):
@@ -313,12 +313,12 @@ class TestThemeRebuildReadsFromController(unittest.TestCase):
 
     def test_rebuilt_view_shows_the_same_results(self):
         from app.services.ai_service import TokenUsage
-        game = _game({"0": [_entry("CLAMP", "C", "n", is_shallow=True)]})
+        game = _game({"0": [_entry("3x3", "Why1", "n", is_shallow=True)]})
         self.h = _Harness([game])
         usage = TokenUsage(input_tokens=5, output_tokens=9, reasoning_tokens=None, reported=True)
         self.h.ctrl._on_narrative_thread_ready("Narrative.", [], usage)
         self.h.ctrl._on_shallow_thread_ready(
-            frozenset({(game, "0", "CLAMP", "")}), frozenset(), frozenset(), usage,
+            frozenset({(game, "0", "3x3", "Why1")}), frozenset(), frozenset(), usage,
         )
         before = self.h.view()
         before._copy_log_to_clipboard()
@@ -350,13 +350,12 @@ class TestThemeRebuildRestoresSelectors(unittest.TestCase):
         self.h.close()
 
     def test_source_player_and_timeout_shown_without_side_effects(self):
-        game = _game({"0": [_entry("CLAMP", "C", "n")]})
+        game = _game({"0": [_entry("3x3", "Why1", "n")]})
         self.h = _Harness([game])
         self.h.ctrl._source_selection = 2
         self.h.ctrl._last_players = [("Alice", 3), ("Bob", 1)]
         fired = []
-        for sig in ("results_invalidated", "player_selection_cleared", "charts_loading",
-                    "charts_unavailable", "charts_updated"):
+        for sig in ("results_invalidated", "player_selection_cleared"):
             getattr(self.h.ctrl, sig).connect(lambda *a, n=sig: fired.append(n))
         with patch.object(self.h.ctrl, "_kick_debounce") as kick, \
                 patch.object(self.h.ctrl, "set_source_selection") as set_src, \
@@ -373,24 +372,6 @@ class TestThemeRebuildRestoresSelectors(unittest.TestCase):
         set_pl.assert_not_called()
         self.assertEqual(self.h.ctrl.get_player_display_name(), "Alice")
         self.assertEqual(self.h.ctrl.get_source_selection(), 2)
-
-    def test_charts_outcome_replayed_on_rebuilt_view(self):
-        self.h = _Harness([])
-        series = {"CLAMP": MagicMock()}
-        with patch("app.views.detail_chess_log_charts_view.ChessLogCategoryChartWidget") as widget:
-            widget.return_value = QWidget()
-            widget.return_value.set_series = MagicMock()
-            self.h.ctrl.charts_updated.emit(series)
-            self.h.ctrl.charts_skipped.emit(1)
-            view = self.h.view()
-        self.assertEqual(len(view._chart_widgets), 1)
-        self.assertIn("1 game not charted", view._skip_note.text())
-        self.h.ctrl.charts_unavailable.emit("no_player")
-        view = self.h.view()
-        self.assertEqual(len(view._chart_widgets), 0)
-        self.assertIn("Select a player", view._placeholder.text())
-        self.h.ctrl.charts_loading.emit()
-        self.assertEqual(self.h.ctrl.get_last_chart_events(), [])
 
     def test_no_player_selected_shows_placeholder(self):
         self.h = _Harness([], player="")
@@ -422,21 +403,21 @@ class TestNoNotesRunLeavesNothingStale(unittest.TestCase):
 
     def test_empty_run_clears_the_result_everywhere(self):
         from app.services.ai_service import TokenUsage
-        game = _game({"0": [_entry("CLAMP", "C", "n")]})
+        game = _game({"0": [_entry("3x3", "Why1", "n")]})
         self.h = _Harness([game])
         usage = TokenUsage(input_tokens=5, output_tokens=9, reasoning_tokens=None, reported=True)
         # A previous run left a result behind.
         self.h.ctrl._on_shallow_thread_ready(
-            frozenset({(game, "0", "CLAMP", "")}), frozenset(), frozenset(), usage,
+            frozenset({(game, "0", "3x3", "Why1")}), frozenset(), frozenset(), usage,
         )
         view = self.h.view()
         self.assertIn("9", view._shallow_token_label.text())
 
         received = []
         self.h.ctrl.shallow_ready.connect(lambda *a: received.append(a))
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider",
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider",
                    return_value=("openai", "m", "k", None)), \
-                patch("app.services.chess_log_shallow_service.build_notes", return_value=({}, {}, {})), \
+                patch("app.services.chess_log_shallow_service.build_notes", return_value=([], [])), \
                 patch("app.views.dialogs.message_dialog.MessageDialog.show_information"):
             self.h.ctrl.request_flag_shallow_notes()
 
@@ -456,33 +437,33 @@ class TestNoNotesRunLeavesNothingStale(unittest.TestCase):
 class TestViewKeepsNoCopiesGuard(unittest.TestCase):
     EXPORT_METHODS = (
         "_copy_section_to_clipboard", "_narrative_html_for_copy", "_copy_log_to_clipboard",
-        "_charts_log_html_for_copy", "_build_check_log_tag_groups", "_check_log_moments",
+        "_report_html_for_copy", "_build_check_log_tag_groups", "_check_log_moments",
         "_export_pdf_report", "_export_narrative_pdf", "_export_header", "_narrative_text",
         "_narrative_metadata",
     )
 
     def test_view_has_no_result_copy_attributes(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-        view = DetailChessLogChartsView({})
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+        view = DetailChessLogTabView({})
         for attr in ("_last_shallow_keys", "_last_vague_keys", "_last_narrative"):
             self.assertFalse(hasattr(view, attr), attr)
 
     def test_view_source_never_assigns_result_copies(self):
-        from app.views import detail_chess_log_charts_view as mod
+        from app.views import detail_chess_log_tab_view as mod
         src = inspect.getsource(mod)
         for attr in ("_last_shallow_keys", "_last_vague_keys", "_last_narrative"):
             self.assertNotRegex(src, r"self\." + attr + r"\b")
 
     def test_export_methods_never_read_the_combo_boxes(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
         for name in self.EXPORT_METHODS:
-            src = inspect.getsource(getattr(DetailChessLogChartsView, name))
+            src = inspect.getsource(getattr(DetailChessLogTabView, name))
             self.assertNotIn("_player_combo", src, name)
             self.assertNotIn("_source_combo", src, name)
 
     def test_only_the_controller_clear_method_resets_results(self):
         """Exactly one place in the controller drops stored results."""
-        from app.controllers import chess_log_charts_controller as mod
+        from app.controllers import chess_log_tab_controller as mod
         src = inspect.getsource(mod)
         self.assertEqual(src.count("self.results_invalidated.emit()"), 1)
 

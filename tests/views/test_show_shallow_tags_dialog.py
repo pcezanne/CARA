@@ -167,43 +167,29 @@ class TestShallowRowFiltering(unittest.TestCase):
     def test_shows_only_shallow_keyed_rows(self):
         game = _make_game()
         tags = {
-            "0": [_make_entry("CLAMP", "C", "I blundered")],
-            "0.0": [_make_entry("CLAMP", "L", "deep insight about alignment")],
+            "0": [_make_entry("3x3", "Why1", "I blundered")],
+            "0.0": [_make_entry("3x3", "Why2", "deep insight about alignment")],
         }
-        # Only ("0", "CLAMP") is shallow
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        # Only ("0", "3x3") is shallow
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         dlg, _ = _make_dialog([game], {1: tags}, shallow_keys)
         self.assertEqual(len(dlg._row_widgets), 1)
 
     def test_shows_all_rows_when_all_shallow(self):
         game = _make_game()
         tags = {
-            "0": [_make_entry("CLAMP", "C", "I blundered")],
-            "0.0": [_make_entry("CLAMP", "L", "missed it")],
+            "0": [_make_entry("3x3", "Why1", "I blundered")],
+            "0.0": [_make_entry("3x3", "Why2", "missed it")],
         }
-        shallow_keys = {(game, "0", "CLAMP", ""), (game, "0.0", "CLAMP", "")}
+        shallow_keys = {(game, "0", "3x3", "Why1"), (game, "0.0", "3x3", "Why1")}
         dlg, _ = _make_dialog([game], {1: tags}, shallow_keys)
         self.assertEqual(len(dlg._row_widgets), 2)
 
     def test_shows_zero_rows_when_no_shallow_keys(self):
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "deep note")]}
+        tags = {"0": [_make_entry("3x3", "Why1", "deep note")]}
         dlg, _ = _make_dialog([game], {1: tags}, set())
         self.assertEqual(len(dlg._row_widgets), 0)
-
-    def test_preset_filter_respected(self):
-        game = _make_game()
-        tags = {
-            "0": [
-                _make_entry("CLAMP", "C", "shallow"),
-                _make_entry("CCT", "Checks", "also shallow"),
-            ],
-        }
-        # Only CLAMP is shallow
-        shallow_keys = {(game, "0", "CLAMP", "")}
-        dlg, _ = _make_dialog([game], {1: tags}, shallow_keys)
-        self.assertEqual(len(dlg._row_widgets), 1)
-        self.assertEqual(dlg._row_widgets[0]._preset, "CLAMP")
 
 
 # ---------------------------------------------------------------------------
@@ -218,8 +204,8 @@ class TestLiveEdit(unittest.TestCase):
         The old live-edit model was removed; edits are now buffered until Save.
         """
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "I blundered")]}
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        tags = {"0": [_make_entry("3x3", "Why1", "I blundered")]}
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         dlg, ctrl = _make_dialog([game], {1: tags}, shallow_keys)
 
         row = dlg._row_widgets[0]
@@ -230,8 +216,8 @@ class TestLiveEdit(unittest.TestCase):
     def test_save_calls_replace_and_save_games(self):
         """_on_save writes the shown row and calls save_games."""
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "I blundered")]}
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        tags = {"0": [_make_entry("3x3", "Why1", "I blundered")]}
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         classified_keys = frozenset(shallow_keys)
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
@@ -244,28 +230,13 @@ class TestLiveEdit(unittest.TestCase):
         call_args = ctrl.replace_entries_at_path_for_game.call_args[0]
         self.assertIs(call_args[0], game)
         self.assertEqual(call_args[1], "0")
-        self.assertEqual(call_args[2], "CLAMP")
+        self.assertEqual(call_args[2], "3x3")
         ctrl.save_games.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
 # Ignore checkbox present on all rows
 # ---------------------------------------------------------------------------
-
-@requires_qt
-class TestIgnoreCheckboxPresent(unittest.TestCase):
-    def test_all_rows_have_ignore_checkbox(self):
-        game = _make_game()
-        tags = {
-            "0": [_make_entry("CLAMP", "C", "shallow1")],
-            "0.0": [_make_entry("CLAMP", "L", "shallow2")],
-        }
-        shallow_keys = {(game, "0", "CLAMP", ""), (game, "0.0", "CLAMP", "")}
-        dlg, _ = _make_dialog([game], {1: tags}, shallow_keys)
-        for row in dlg._row_widgets:
-            self.assertIsNotNone(row._ignore_check)
-            self.assertIsInstance(row._ignore_check, QCheckBox)
-
 
 # ---------------------------------------------------------------------------
 # Buttons: Save + Cancel (no Close-only, no OK)
@@ -275,27 +246,27 @@ class TestIgnoreCheckboxPresent(unittest.TestCase):
 class TestCloseButton(unittest.TestCase):
     def test_has_save_button(self):
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "CLAMP", "")})
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "3x3", "Why1")})
         self.assertTrue(hasattr(dlg, "_save_btn"))
         self.assertIsInstance(dlg._save_btn, QPushButton)
 
     def test_has_cancel_button(self):
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "CLAMP", "")})
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "3x3", "Why1")})
         self.assertTrue(hasattr(dlg, "_cancel_btn"))
         self.assertIsInstance(dlg._cancel_btn, QPushButton)
 
     def test_no_ok_button(self):
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "CLAMP", "")})
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "3x3", "Why1")})
         self.assertFalse(hasattr(dlg, "_ok_btn"))
 
     def test_empty_shallow_keys_shows_no_rows_but_has_save(self):
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "deep note")]}
+        tags = {"0": [_make_entry("3x3", "Why1", "deep note")]}
         dlg, _ = _make_dialog([game], {1: tags}, set())
         self.assertEqual(len(dlg._row_widgets), 0)
         self.assertTrue(hasattr(dlg, "_save_btn"))
@@ -313,21 +284,21 @@ class TestMiniBoardOrientationMoverAtPly(unittest.TestCase):
     def test_white_ply_row_not_flipped(self):
         # MAINLINE_PGN: path "0" is 1.e4 — White to move → not flipped
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "CLAMP", "")})
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "3x3", "Why1")})
         self.assertFalse(dlg._row_widgets[0]._is_flipped)
 
     def test_black_ply_row_is_flipped(self):
         # MAINLINE_PGN: path "0.0" is 1...e5 — Black to move → flipped
         game = _make_game()
-        tags = {"0.0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0.0", "CLAMP", "")})
+        tags = {"0.0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0.0", "3x3", "Why1")})
         self.assertTrue(dlg._row_widgets[0]._is_flipped)
 
     def test_snapshot_carries_flip_for_black_ply(self):
         game = _make_game()
-        tags = {"0.0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0.0", "CLAMP", "")})
+        tags = {"0.0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0.0", "3x3", "Why1")})
         self.assertTrue(dlg._row_widgets[0].snapshot().is_flipped)
 
 
@@ -344,8 +315,8 @@ class TestShallowTagsDialogFontAndHeightWiring(unittest.TestCase):
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         config = {"ui": {"dialogs": {"show_tags": show_tags_cfg}}}
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow note")]}
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow note")]}
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         ctrl = _make_controller({1: tags})
         return ShowShallowTagsDialog(
             config=config,
@@ -364,7 +335,7 @@ class TestShallowTagsDialogFontAndHeightWiring(unittest.TestCase):
         row = dlg._row_widgets[0]
         self.assertEqual(row._fit_min_lines, 1)
         self.assertEqual(row._fit_max_lines, 6)
-        te = row._why_texts.get("why")
+        te = row._why_texts.get("Why1")
         self.assertIsNotNone(te)
         self.assertGreater(te.minimumHeight(), 0)
 
@@ -374,7 +345,7 @@ class TestShallowTagsDialogFontAndHeightWiring(unittest.TestCase):
         self.assertEqual(row._input_font_size, 11)
         self.assertEqual(row._fit_min_lines, 1)
         self.assertEqual(row._fit_max_lines, 6)
-        te = row._why_texts.get("why")
+        te = row._why_texts.get("Why1")
         self.assertIsNotNone(te)
         self.assertGreater(te.minimumHeight(), 0)
 
@@ -387,8 +358,8 @@ class TestShallowTagsDialogFontAndHeightWiring(unittest.TestCase):
 class TestWindowTitle(unittest.TestCase):
     def test_window_title_is_check_logs(self):
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "CLAMP", "")})
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "3x3", "Why1")})
         self.assertEqual(dlg.windowTitle(), "Check Logs")
 
 
@@ -400,13 +371,13 @@ class TestWindowTitle(unittest.TestCase):
 class TestShallowTagsDialogResizeGrip(unittest.TestCase):
     def test_resize_grip_installed(self):
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "CLAMP", "")})
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "3x3", "Why1")})
         self.assertTrue(hasattr(dlg, "_cara_themed_resize_grip"))
 
     def test_resize_grip_installed_empty_dialog(self):
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "not shallow")]}
+        tags = {"0": [_make_entry("3x3", "Why1", "not shallow")]}
         dlg, _ = _make_dialog([game], {1: tags}, set())
         self.assertTrue(hasattr(dlg, "_cara_themed_resize_grip"))
 
@@ -422,12 +393,12 @@ class TestSaveModel(unittest.TestCase):
         """Plan test 13: shown rows get is_shallow=True stamped on Save."""
         game = _make_game()
         tags = {
-            "0": [_make_entry("CLAMP", "C", "shallow one")],
-            "0.0": [_make_entry("CLAMP", "L", "shallow two")],
-            "1": [_make_entry("CLAMP", "A", "not shallow")],
+            "0": [_make_entry("3x3", "Why1", "shallow one")],
+            "0.0": [_make_entry("3x3", "Why2", "shallow two")],
+            "1": [_make_entry("3x3", "Why3", "not shallow")],
         }
-        shallow_keys = {(game, "0", "CLAMP", ""), (game, "0.0", "CLAMP", "")}
-        classified_keys = frozenset(shallow_keys | {(game, "1", "CLAMP", "")})
+        shallow_keys = {(game, "0", "3x3", "Why1"), (game, "0.0", "3x3", "Why2")}
+        classified_keys = frozenset(shallow_keys | {(game, "1", "3x3", "Why3")})
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
@@ -438,8 +409,8 @@ class TestSaveModel(unittest.TestCase):
         calls = ctrl.replace_entries_at_path_for_game.call_args_list
         shown_calls = {(c[0][1], c[0][2]) for c in calls}
         # Both shallow rows touched; deep-but-not-stale "1" not touched
-        self.assertIn(("0", "CLAMP"), shown_calls)
-        self.assertIn(("0.0", "CLAMP"), shown_calls)
+        self.assertIn(("0", "3x3"), shown_calls)
+        self.assertIn(("0.0", "3x3"), shown_calls)
         for c in calls:
             if c[0][1] in ("0", "0.0"):
                 self.assertTrue(all(e.get("is_shallow") for e in c[0][3]))
@@ -447,13 +418,13 @@ class TestSaveModel(unittest.TestCase):
     def test_save_clears_stale_is_shallow_for_non_shown_entries(self):
         """Plan test 14: DEEP entry with stale is_shallow=True gets cleared on Save."""
         game = _make_game()
-        stale_entry = dict(_make_entry("CLAMP", "C", "deep now"), is_shallow=True)
+        stale_entry = dict(_make_entry("3x3", "Why1", "deep now"), is_shallow=True)
         tags = {
-            "0": [_make_entry("CLAMP", "L", "still shallow")],
+            "0": [_make_entry("3x3", "Why2", "still shallow")],
             "0.0": [stale_entry],
         }
-        shallow_keys = {(game, "0", "CLAMP", "")}
-        classified_keys = frozenset({(game, "0", "CLAMP", ""), (game, "0.0", "CLAMP", "")})
+        shallow_keys = {(game, "0", "3x3", "Why1")}
+        classified_keys = frozenset({(game, "0", "3x3", "Why1"), (game, "0.0", "3x3", "Why1")})
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
@@ -473,8 +444,8 @@ class TestSaveModel(unittest.TestCase):
     def test_cancel_discards_pending_shallow_results(self):
         """Plan test 15: Cancel makes no writes."""
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         classified_keys = frozenset(shallow_keys)
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
@@ -489,8 +460,8 @@ class TestSaveModel(unittest.TestCase):
     def test_close_button_discards(self):
         """Plan test 16: close() routes to reject, making no writes."""
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         classified_keys = frozenset(shallow_keys)
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
@@ -505,8 +476,8 @@ class TestSaveModel(unittest.TestCase):
     def test_ignore_toggle_persists_only_on_save(self):
         """Plan test 17: Ignore toggle saved on Save, discarded on Cancel."""
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow", ignore_shallow=False)]}
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow", ignore_shallow=False)]}
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         classified_keys = frozenset(shallow_keys)
 
         # Cancel: toggle, then cancel → not persisted
@@ -514,7 +485,7 @@ class TestSaveModel(unittest.TestCase):
             [game], {1: tags}, shallow_keys, classified_keys
         )
         ctrl_c.save_games = MagicMock(return_value=(1, 0))
-        dlg_c._row_widgets[0]._ignore_check.setChecked(True)
+        dlg_c._row_widgets[0]._ignore_checks["Why1"].setChecked(True)
         dlg_c.reject()
         ctrl_c.replace_entries_at_path_for_game.assert_not_called()
 
@@ -523,7 +494,7 @@ class TestSaveModel(unittest.TestCase):
             [game], {1: tags}, shallow_keys, classified_keys
         )
         ctrl_s.save_games = MagicMock(return_value=(1, 0))
-        dlg_s._row_widgets[0]._ignore_check.setChecked(True)
+        dlg_s._row_widgets[0]._ignore_checks["Why1"].setChecked(True)
         dlg_s._on_save()
         calls = ctrl_s.replace_entries_at_path_for_game.call_args_list
         self.assertTrue(len(calls) > 0)
@@ -534,14 +505,14 @@ class TestSaveModel(unittest.TestCase):
         """Plan test 19: entry not in classified_keys keeps is_shallow=True after Save."""
         game = _make_game()
         # Entry at "0.0" was not classified this run (unparsed) → must not be touched
-        prior_shallow = dict(_make_entry("CLAMP", "A", "hard to parse"), is_shallow=True)
+        prior_shallow = dict(_make_entry("3x3", "Why3", "hard to parse"), is_shallow=True)
         tags = {
-            "0": [_make_entry("CLAMP", "C", "shallow")],
+            "0": [_make_entry("3x3", "Why1", "shallow")],
             "0.0": [prior_shallow],
         }
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         # classified_keys does NOT include "0.0" — it was unparsed
-        classified_keys = frozenset({(game, "0", "CLAMP", "")})
+        classified_keys = frozenset({(game, "0", "3x3", "Why1")})
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
@@ -557,16 +528,16 @@ class TestSaveModel(unittest.TestCase):
         """Plan test 20: entry with ignore_shallow=True keeps its flags after Save."""
         game = _make_game()
         ignored_entry = dict(
-            _make_entry("CLAMP", "L", "ignored", ignore_shallow=True),
+            _make_entry("3x3", "Why2", "ignored", ignore_shallow=True),
             is_shallow=True,
         )
         tags = {
-            "0": [_make_entry("CLAMP", "C", "shallow")],
+            "0": [_make_entry("3x3", "Why1", "shallow")],
             "0.0": [ignored_entry],
         }
-        shallow_keys = {(game, "0", "CLAMP", "")}
+        shallow_keys = {(game, "0", "3x3", "Why1")}
         # "0.0" skipped by classifier (ignore_shallow=True) → not in classified_keys
-        classified_keys = frozenset({(game, "0", "CLAMP", "")})
+        classified_keys = frozenset({(game, "0", "3x3", "Why1")})
         dlg, ctrl = _make_dialog_with_classified(
             [game], {1: tags}, shallow_keys, classified_keys
         )
@@ -583,9 +554,9 @@ class TestSaveModel(unittest.TestCase):
         from unittest.mock import call as mock_call
         game_a = _make_game(game_number=1)
         game_b = _make_game(game_number=2)
-        tags_a = {"0": [_make_entry("CLAMP", "C", "shallow a")]}
-        tags_b = {"0": [_make_entry("CLAMP", "C", "shallow b")]}
-        shallow_keys = {(game_a, "0", "CLAMP", ""), (game_b, "0", "CLAMP", "")}
+        tags_a = {"0": [_make_entry("3x3", "Why1", "shallow a")]}
+        tags_b = {"0": [_make_entry("3x3", "Why1", "shallow b")]}
+        shallow_keys = {(game_a, "0", "3x3", "Why1"), (game_b, "0", "3x3", "Why1")}
         classified_keys = frozenset(shallow_keys)
 
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
@@ -632,40 +603,37 @@ class TestChipLabels(unittest.TestCase):
 
     def test_shallow_chip_present_when_is_shallow(self):
         game = _make_game()
-        entries = {"0": [_make_entry("CLAMP", "C", "shallow one")]}
+        entries = {"0": [_make_entry("3x3", "Why1", "shallow one")]}
         ctrl = _make_controller({1: entries})
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
-        sk = frozenset({(game, "0", "CLAMP", "")})
+        sk = frozenset({(game, "0", "3x3", "Why1")})
         ck = frozenset(sk)
         dlg = ShowShallowTagsDialog(config={}, games=[game], controller=ctrl,
                                     shallow_keys=sk, vague_keys=frozenset(), classified_keys=ck)
         row = dlg._row_widgets[0]
-        self.assertTrue(row._preserved_is_shallow)
         self.assertIsNotNone(row._shallow_chip)
         self.assertIsNone(row._vague_chip)
 
     def test_vague_chip_present_when_is_vague(self):
         game = _make_game()
-        entries = {"0": [_make_entry("CLAMP", "C", "specific + filler lesson")]}
+        entries = {"0": [_make_entry("3x3", "Why4", "specific + filler lesson")]}
         ctrl = _make_controller({1: entries})
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
-        vk = frozenset({(game, "0", "CLAMP", "")})
+        vk = frozenset({(game, "0", "3x3", "Why4")})
         ck = frozenset(vk)
         dlg = ShowShallowTagsDialog(config={}, games=[game], controller=ctrl,
                                     shallow_keys=frozenset(), vague_keys=vk, classified_keys=ck)
         row = dlg._row_widgets[0]
-        self.assertFalse(row._preserved_is_shallow)
-        self.assertTrue(row._preserved_is_vague)
         self.assertIsNone(row._shallow_chip)
         self.assertIsNotNone(row._vague_chip)
 
     def test_both_chips_present_when_both_flags(self):
         game = _make_game()
-        entries = {"0": [_make_entry("CLAMP", "C", "generic + filler")]}
+        entries = {"0": [_make_entry("3x3", "Why1", "generic"), _make_entry("3x3", "Why4", "filler")]}
         ctrl = _make_controller({1: entries})
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
-        sk = frozenset({(game, "0", "CLAMP", "")})
-        vk = frozenset({(game, "0", "CLAMP", "")})
+        sk = frozenset({(game, "0", "3x3", "Why1")})
+        vk = frozenset({(game, "0", "3x3", "Why4")})
         ck = frozenset(sk | vk)
         dlg = ShowShallowTagsDialog(config={}, games=[game], controller=ctrl,
                                     shallow_keys=sk, vague_keys=vk, classified_keys=ck)
@@ -675,30 +643,29 @@ class TestChipLabels(unittest.TestCase):
 
     def test_no_chips_when_neither_flag(self):
         game = _make_game()
-        entries = {"0": [_make_entry("CLAMP", "C", "deep specific real")]}
+        entries = {"0": [_make_entry("3x3", "Why1", "deep specific real")]}
         ctrl = _make_controller({1: entries})
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
-        sk = frozenset({(game, "0", "CLAMP", "")})
+        sk = frozenset({(game, "0", "3x3", "Why1")})
         ck = frozenset(sk)
         dlg = ShowShallowTagsDialog(config={}, games=[game], controller=ctrl,
                                     shallow_keys=sk, vague_keys=frozenset(), classified_keys=ck)
         row = dlg._row_widgets[0]
-        self.assertFalse(row._preserved_is_vague)
         self.assertIsNone(row._vague_chip)
 
     def test_chip_text_from_config(self):
         from PyQt6.QtWidgets import QLabel
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entries = {"0": [_make_entry("CLAMP", "C", "shallow")]}
+        entries = {"0": [_make_entry("3x3", "Why1", "shallow")]}
         ctrl = _make_controller({1: entries})
         config = {"ui": {"dialogs": {"shallow": {"labels": {
             "shallow": {"text": "FLAGGED", "background_color": [100, 0, 0], "text_color": [255, 255, 255]},
         }}}}}
         dlg = ShowShallowTagsDialog(
             config=config, games=[game], controller=ctrl,
-            shallow_keys={(game, "0", "CLAMP", "")}, vague_keys=frozenset(),
-            classified_keys=frozenset({(game, "0", "CLAMP", "")}),
+            shallow_keys={(game, "0", "3x3", "Why1")}, vague_keys=frozenset(),
+            classified_keys=frozenset({(game, "0", "3x3", "Why1")}),
         )
         row = dlg._row_widgets[0]
         self.assertIsNotNone(row._shallow_chip)
@@ -707,27 +674,27 @@ class TestChipLabels(unittest.TestCase):
     def test_chip_tooltip_from_config(self):
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entries = {"0": [_make_entry("CLAMP", "C", "shallow")]}
+        entries = {"0": [_make_entry("3x3", "Why1", "shallow")]}
         ctrl = _make_controller({1: entries})
         config = {"ui": {"dialogs": {"shallow": {"labels": {
-            "shallow": {"text": "S", "tooltip_clamp_cct": "Custom tip",
+            "shallow": {"text": "S", "tooltip_3x3": "Custom tip",
                         "background_color": [100, 0, 0], "text_color": [255, 255, 255]},
         }}}}}
         dlg = ShowShallowTagsDialog(
             config=config, games=[game], controller=ctrl,
-            shallow_keys={(game, "0", "CLAMP", "")}, vague_keys=frozenset(),
-            classified_keys=frozenset({(game, "0", "CLAMP", "")}),
+            shallow_keys={(game, "0", "3x3", "Why1")}, vague_keys=frozenset(),
+            classified_keys=frozenset({(game, "0", "3x3", "Why1")}),
         )
         self.assertEqual(dlg._row_widgets[0]._shallow_chip.toolTip(), "Custom tip")
 
 
 # ---------------------------------------------------------------------------
-# Chip tooltips — preset-aware (CLAMP/CCT vs 3x3)
+# Chip tooltips
 # ---------------------------------------------------------------------------
 
 @requires_qt
 class TestChipTooltips(unittest.TestCase):
-    """Chip tooltips pick the correct key based on preset."""
+    """Chip tooltips come from config."""
 
     @classmethod
     def setUpClass(cls):
@@ -737,20 +704,8 @@ class TestChipTooltips(unittest.TestCase):
             cls._cfg.get("ui", {}).get("dialogs", {})
             .get("shallow", {}).get("labels", {})
         )
-        cls._tooltip_clamp_cct = shallow_cfg.get("shallow", {}).get("tooltip_clamp_cct", "")
         cls._tooltip_3x3 = shallow_cfg.get("shallow", {}).get("tooltip_3x3", "")
         cls._tooltip_vague = shallow_cfg.get("vague_lesson", {}).get("tooltip", "")
-
-    def _make_clamp_shallow_dlg(self, preset="CLAMP"):
-        from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
-        game = _make_game()
-        entries = {"0": [_make_entry(preset, "C", "I blundered the knight")]}
-        ctrl = _make_controller({1: entries})
-        sk = frozenset({(game, "0", preset, "")})
-        return ShowShallowTagsDialog(
-            config=self._cfg, games=[game], controller=ctrl,
-            shallow_keys=sk, classified_keys=sk,
-        )
 
     def _make_3x3_shallow_dlg(self):
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
@@ -774,18 +729,6 @@ class TestChipTooltips(unittest.TestCase):
             shallow_keys=frozenset(), vague_keys=vk, classified_keys=vk,
         )
 
-    def test_clamp_shallow_chip_tooltip(self):
-        dlg = self._make_clamp_shallow_dlg("CLAMP")
-        row = dlg._row_widgets[0]
-        self.assertIsNotNone(row._shallow_chip)
-        self.assertEqual(row._shallow_chip.toolTip(), self._tooltip_clamp_cct)
-
-    def test_cct_shallow_chip_tooltip(self):
-        dlg = self._make_clamp_shallow_dlg("CCT")
-        row = dlg._row_widgets[0]
-        self.assertIsNotNone(row._shallow_chip)
-        self.assertEqual(row._shallow_chip.toolTip(), self._tooltip_clamp_cct)
-
     def test_3x3_shallow_chip_tooltip(self):
         dlg = self._make_3x3_shallow_dlg()
         row = dlg._row_widgets[0]
@@ -797,14 +740,6 @@ class TestChipTooltips(unittest.TestCase):
         row = dlg._row_widgets[0]
         self.assertIsNotNone(row._vague_chip)
         self.assertEqual(row._vague_chip.toolTip(), self._tooltip_vague)
-
-    def test_config_tooltip_clamp_cct_exact_text(self):
-        expected = (
-            "This note doesn't diagnose the move. Say what you missed, "
-            "what you intended, or what you should have played. "
-            "Tick Ignore if you disagree."
-        )
-        self.assertEqual(self._tooltip_clamp_cct, expected)
 
     def test_config_tooltip_3x3_exact_text(self):
         expected = (
@@ -878,15 +813,15 @@ class TestVagueKeysSaveModel(unittest.TestCase):
     def test_stale_clear_removes_is_vague_from_non_flagged_classified_entry(self):
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        stale = dict(_make_entry("CLAMP", "C", "deep now"), is_vague=True)
+        stale = dict(_make_entry("3x3", "Why1", "deep now"), is_vague=True)
         tags = {
-            "0": [_make_entry("CLAMP", "L", "shallow")],
+            "0": [_make_entry("3x3", "Why2", "shallow")],
             "0.0": [stale],
         }
         ctrl = _make_controller({1: tags})
         ctrl.save_games = MagicMock(return_value=(1, 0))
-        sk = frozenset({(game, "0", "CLAMP", "")})
-        ck = frozenset({(game, "0", "CLAMP", ""), (game, "0.0", "CLAMP", "")})
+        sk = frozenset({(game, "0", "3x3", "Why1")})
+        ck = frozenset({(game, "0", "3x3", "Why1"), (game, "0.0", "3x3", "Why1")})
         dlg = ShowShallowTagsDialog(
             config={}, games=[game], controller=ctrl,
             shallow_keys=sk, vague_keys=frozenset(), classified_keys=ck,
@@ -908,32 +843,6 @@ class TestVagueKeysSaveModel(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # Snapshot fields is_shallow / is_vague for PDF
 # ---------------------------------------------------------------------------
-
-@requires_qt
-class TestSnapshotFlags(unittest.TestCase):
-
-    def test_snapshot_carries_is_shallow(self):
-        game = _make_game()
-        entry = dict(_make_entry("CLAMP", "C", "shallow"), is_shallow=True)
-        tags = {"0": [entry]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "CLAMP", "")})
-        snap = dlg._row_widgets[0].snapshot()
-        self.assertTrue(snap.is_shallow)
-
-    def test_snapshot_carries_is_vague(self):
-        from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
-        game = _make_game()
-        entry = dict(_make_entry("CLAMP", "C", "vague"), is_vague=True)
-        tags = {"0": [entry]}
-        ctrl = _make_controller({1: tags})
-        dlg = ShowShallowTagsDialog(
-            config={}, games=[game], controller=ctrl,
-            shallow_keys=frozenset(), vague_keys={(game, "0", "CLAMP", "")},
-            classified_keys=frozenset({(game, "0", "CLAMP", "")}),
-        )
-        snap = dlg._row_widgets[0].snapshot()
-        self.assertTrue(snap.is_vague)
-
 
 # ---------------------------------------------------------------------------
 # B12 — per-cat chip rendering and Ignore for 3x3 rows
@@ -980,7 +889,7 @@ class TestPerCatChip3x3(unittest.TestCase):
         self.assertIsNotNone(why4_entry)
         self.assertFalse(why4_entry.get("is_vague", False))
 
-    def test_chip_eligibility_clamp_why4_no_shallow_chip(self):
+    def test_chip_eligibility_why4_no_shallow_chip(self):
         """B4 rule 3: cat=Why4 entry with stored is_shallow=True → no Shallow chip rendered."""
         from app.views.dialogs.show_tags_dialog import _TagRowWidget
         entry = dict(_make_entry("3x3", "Why4", "Look at all captures"), is_shallow=True)
@@ -1112,8 +1021,8 @@ class TestHelpIcon(unittest.TestCase):
         """ShowShallowTagsDialog has a help button wired to show help."""
         from PyQt6.QtWidgets import QToolButton
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
-        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "CLAMP", "")})
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
+        dlg, _ = _make_dialog([game], {1: tags}, {(game, "0", "3x3", "Why1")})
         buttons = dlg.findChildren(QToolButton)
         self.assertTrue(len(buttons) > 0, "Expected at least one QToolButton (help icon)")
 
@@ -1126,7 +1035,7 @@ class TestPartialNotice(unittest.TestCase):
         """A non-None partial_notice produces a QLabel with the notice text."""
         from PyQt6.QtWidgets import QLabel
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
         ctrl = _make_controller({1: tags})
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         msg = "2 of 5 notes could not be classified — they remain unchanged."
@@ -1134,7 +1043,7 @@ class TestPartialNotice(unittest.TestCase):
             config={},
             games=[game],
             controller=ctrl,
-            shallow_keys={(game, "0", "CLAMP", "")},
+            shallow_keys={(game, "0", "3x3", "Why1")},
             partial_notice=msg,
         )
         labels = [w.text() for w in dlg.findChildren(QLabel) if msg in (w.text() or "")]
@@ -1144,14 +1053,14 @@ class TestPartialNotice(unittest.TestCase):
         """When partial_notice=None (default), no extra notice label is added."""
         from PyQt6.QtWidgets import QLabel
         game = _make_game()
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow")]}
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow")]}
         ctrl = _make_controller({1: tags})
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         dlg = ShowShallowTagsDialog(
             config={},
             games=[game],
             controller=ctrl,
-            shallow_keys={(game, "0", "CLAMP", "")},
+            shallow_keys={(game, "0", "3x3", "Why1")},
             partial_notice=None,
         )
         sentinel = "could not be classified"
@@ -1903,13 +1812,13 @@ class TestSingleGameHeader(unittest.TestCase):
         )
         game = GameData(game_number=1, pgn=pgn, white=white, black=black,
                         result="1-0", date="2026.06.01", moves=2)
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow note")]}
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow note")]}
         ctrl = _make_controller({1: tags})
         return ShowShallowTagsDialog(
             config={},
             games=[game],
             controller=ctrl,
-            shallow_keys={(game, "0", "CLAMP", "")},
+            shallow_keys={(game, "0", "3x3", "Why1")},
         ), game
 
     def test_single_game_dialog_shows_game_header(self):
@@ -1934,13 +1843,13 @@ class TestSingleGameHeader(unittest.TestCase):
         )
         game = GameData(game_number=1, pgn=pgn, white="PDFSolo", black="Opponent",
                         result="1-0", date="2026.06.01", moves=2)
-        tags = {"0": [_make_entry("CLAMP", "C", "shallow note")]}
+        tags = {"0": [_make_entry("3x3", "Why1", "shallow note")]}
         ctrl = _make_controller({1: tags})
         dlg = ShowShallowTagsDialog(
             config={},
             games=[game],
             controller=ctrl,
-            shallow_keys={(game, "0", "CLAMP", "")},
+            shallow_keys={(game, "0", "3x3", "Why1")},
         )
 
         captured = {}
@@ -1970,9 +1879,9 @@ class TestChessLogMiniatureBoardSettingsShallow(unittest.TestCase):
         from unittest.mock import patch, MagicMock
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entries = {"0": [_make_entry("CLAMP", "C", "shallow note")]}
+        entries = {"0": [_make_entry("3x3", "Why1", "shallow note")]}
         ctrl = _make_controller({1: entries})
-        sk = frozenset({(game, "0", "CLAMP", "")})
+        sk = frozenset({(game, "0", "3x3", "Why1")})
 
         mock_uss = MagicMock()
         mock_uss.get_miniature_boards.return_value = {"chess_log": scale}
@@ -2004,9 +1913,9 @@ class TestChessLogMiniatureBoardSettingsShallow(unittest.TestCase):
         """Without mocking UserSettingsService, rows default to 1.25."""
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entries = {"0": [_make_entry("CLAMP", "C", "shallow note")]}
+        entries = {"0": [_make_entry("3x3", "Why1", "shallow note")]}
         ctrl = _make_controller({1: entries})
-        sk = frozenset({(game, "0", "CLAMP", "")})
+        sk = frozenset({(game, "0", "3x3", "Why1")})
         dlg = ShowShallowTagsDialog(
             config={},
             games=[game],
@@ -2069,23 +1978,10 @@ class TestChipFadeInShallowDialog(unittest.TestCase):
         self._pump()
         self.assertTrue(chip_col.isHidden(), "chip must be explicitly hidden after fade")
 
-    def test_clamp_chip_fade_in_shallow_dialog_row(self):
-        """CLAMP chip fades in a row created with show_ignore_checkbox=True (shallow dialog)."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "shallow note", is_shallow=True)
-        row = self._make_shallow_row("CLAMP", [entry])
-
-        chip = row._shallow_chip
-        self.assertIsNotNone(chip)
-        self.assertFalse(chip.isHidden(), "chip must not be hidden before edit")
-        row._why_texts["why"].setPlainText("edited note")
-        self._pump()
-        self.assertTrue(chip.isHidden(), "chip must be explicitly hidden after fade")
-        self.assertTrue(row._ignore_check.isHidden(), "Ignore checkbox must be hidden after fade")
 
 
 # ---------------------------------------------------------------------------
-# F5 regression: no cross-database verdict contamination (CLAMP and 3x3)
+# F5 regression: no cross-database verdict contamination
 # ---------------------------------------------------------------------------
 
 _ONE_MOVE_PGN = (
@@ -2142,19 +2038,19 @@ def _make_shallow_dialog(games, tags_by_game_id, shallow_keys, classified_keys):
 
 
 @requires_qt
-class TestF5ClamNoContamination(unittest.TestCase):
-    """F5/CLAMP: game_1 SHALLOW verdict must not propagate to game_2 when both
-    share (game_number=1, path_key="0", preset="CLAMP")."""
+class TestF5NoContamination(unittest.TestCase):
+    """F5: game_1 SHALLOW verdict must not propagate to game_2 when both
+    share (game_number=1, path_key="0", preset="3x3")."""
 
     def test_only_shallow_game_row_is_shown(self):
         """Dialog must show exactly 1 row (game_1), not 2."""
         game_1, game_2 = _two_same_gn_games()
         tags = {
-            id(game_1): {"0": [_make_entry("CLAMP", "C", "vague note")]},
-            id(game_2): {"0": [_make_entry("CLAMP", "L", "specific insight")]},
+            id(game_1): {"0": [_make_entry("3x3", "Why1", "vague note")]},
+            id(game_2): {"0": [_make_entry("3x3", "Why2", "specific insight")]},
         }
-        sk = frozenset([(game_1, "0", "CLAMP", "")])
-        ck = frozenset([(game_1, "0", "CLAMP", ""), (game_2, "0", "CLAMP", "")])
+        sk = frozenset([(game_1, "0", "3x3", "Why1")])
+        ck = frozenset([(game_1, "0", "3x3", "Why1"), (game_2, "0", "3x3", "Why1")])
         dlg, _ = _make_shallow_dialog([game_1, game_2], tags, sk, ck)
         self.assertEqual(len(dlg._row_widgets), 1,
                          "Only game_1 is shallow — game_2 must not appear")
@@ -2164,11 +2060,11 @@ class TestF5ClamNoContamination(unittest.TestCase):
         """After Save, game_2's replace call must not carry is_shallow=True."""
         game_1, game_2 = _two_same_gn_games()
         tags = {
-            id(game_1): {"0": [_make_entry("CLAMP", "C", "vague note")]},
-            id(game_2): {"0": [_make_entry("CLAMP", "L", "specific insight")]},
+            id(game_1): {"0": [_make_entry("3x3", "Why1", "vague note")]},
+            id(game_2): {"0": [_make_entry("3x3", "Why2", "specific insight")]},
         }
-        sk = frozenset([(game_1, "0", "CLAMP", "")])
-        ck = frozenset([(game_1, "0", "CLAMP", ""), (game_2, "0", "CLAMP", "")])
+        sk = frozenset([(game_1, "0", "3x3", "Why1")])
+        ck = frozenset([(game_1, "0", "3x3", "Why1"), (game_2, "0", "3x3", "Why1")])
         dlg, ctrl = _make_shallow_dialog([game_1, game_2], tags, sk, ck)
         dlg._on_save()
         for c in ctrl.replace_entries_at_path_for_game.call_args_list:
@@ -2181,11 +2077,11 @@ class TestF5ClamNoContamination(unittest.TestCase):
         """game_1 (SHALLOW) must receive is_shallow=True — positive control."""
         game_1, game_2 = _two_same_gn_games()
         tags = {
-            id(game_1): {"0": [_make_entry("CLAMP", "C", "vague note")]},
-            id(game_2): {"0": [_make_entry("CLAMP", "L", "specific insight")]},
+            id(game_1): {"0": [_make_entry("3x3", "Why1", "vague note")]},
+            id(game_2): {"0": [_make_entry("3x3", "Why2", "specific insight")]},
         }
-        sk = frozenset([(game_1, "0", "CLAMP", "")])
-        ck = frozenset([(game_1, "0", "CLAMP", ""), (game_2, "0", "CLAMP", "")])
+        sk = frozenset([(game_1, "0", "3x3", "Why1")])
+        ck = frozenset([(game_1, "0", "3x3", "Why1"), (game_2, "0", "3x3", "Why1")])
         dlg, ctrl = _make_shallow_dialog([game_1, game_2], tags, sk, ck)
         dlg._on_save()
         game_1_calls = [c for c in ctrl.replace_entries_at_path_for_game.call_args_list
@@ -2256,10 +2152,10 @@ class TestF3SnapshotNoCollision(unittest.TestCase):
     def test_snapshot_keyed_by_row_index_not_game_number(self):
         game_1, game_2 = _two_same_gn_games()
         tags = {
-            id(game_1): {"0": [_make_entry("CLAMP", "C", "game1-why")]},
-            id(game_2): {"0": [_make_entry("CLAMP", "L", "game2-why")]},
+            id(game_1): {"0": [_make_entry("3x3", "Why1", "game1-why")]},
+            id(game_2): {"0": [_make_entry("3x3", "Why2", "game2-why")]},
         }
-        sk = frozenset([(game_1, "0", "CLAMP", ""), (game_2, "0", "CLAMP", "")])
+        sk = frozenset([(game_1, "0", "3x3", "Why1"), (game_2, "0", "3x3", "Why1")])
         ck = frozenset(sk)
         dlg, _ = _make_shallow_dialog([game_1, game_2], tags, sk, ck)
         # Two rows shown → two distinct snapshot entries
@@ -2269,7 +2165,7 @@ class TestF3SnapshotNoCollision(unittest.TestCase):
         snap_1 = dlg._original_snapshot.get(1, [])
         # Each row's snapshot must match the correct game's entry
         cats = {snap_0[0]["cat"] if snap_0 else None, snap_1[0]["cat"] if snap_1 else None}
-        self.assertEqual(cats, {"C", "L"},
+        self.assertEqual(cats, {"Why1", "Why2"},
                          "Both games' entries must be preserved separately in the snapshot")
 
 
@@ -2284,8 +2180,8 @@ class TestF5SortScenario(unittest.TestCase):
         from unittest.mock import patch
         from PyQt6.QtCore import Qt
         from app.models.database_model import DatabaseModel, GameData
-        from app.controllers.chess_log_charts_controller import ChessLogChartsController
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.controllers.chess_log_tab_controller import ChessLogTabController
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
 
         cfg_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
@@ -2303,10 +2199,10 @@ class TestF5SortScenario(unittest.TestCase):
         db_ctrl = MagicMock()
         db_ctrl.get_panel_model.return_value = None
         db_ctrl.get_active_database.return_value = db
-        ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+        ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
 
-        sk = frozenset([(game_a, "0", "CLAMP", "")])
-        ck = frozenset([(game_a, "0", "CLAMP", ""), (game_b, "0", "CLAMP", "")])
+        sk = frozenset([(game_a, "0", "3x3", "Why1")])
+        ck = frozenset([(game_a, "0", "3x3", "Why1"), (game_b, "0", "3x3", "Why1")])
         ctrl._on_shallow_thread_ready(sk, frozenset(), ck, None)
 
         # Sort descending: game_b (number 2) moves ahead of game_a (number 1)
@@ -2314,15 +2210,15 @@ class TestF5SortScenario(unittest.TestCase):
 
         # Simulate theme-rebuild: new view restores cache via set_controller
         with patch.object(ctrl, "_start_dropdown_worker"):
-            view = DetailChessLogChartsView({})
+            view = DetailChessLogTabView({})
             view.set_controller(ctrl)
 
         restored_keys = ctrl.get_last_shallow_result()[0]
         self.assertEqual(restored_keys, sk, "the controller keeps the session result across the rebuild")
 
         tags = {
-            id(game_a): {"0": [_make_entry("CLAMP", "C", "vague note")]},
-            id(game_b): {"0": [_make_entry("CLAMP", "L", "specific insight")]},
+            id(game_a): {"0": [_make_entry("3x3", "Why1", "vague note")]},
+            id(game_b): {"0": [_make_entry("3x3", "Why2", "specific insight")]},
         }
         dlg, dlg_ctrl = _make_shallow_dialog(
             [game_a, game_b], tags, restored_keys, ck,
@@ -2366,7 +2262,7 @@ class TestF5StaleCacheScenario(unittest.TestCase):
         game_a = GameData(game_number=0, pgn=_ONE_MOVE_PGN)
         db_a.add_game(game_a, tags=set())  # game_a.game_number = 1
 
-        stale_shallow_keys = frozenset([(game_a, "0", "CLAMP", "")])
+        stale_shallow_keys = frozenset([(game_a, "0", "3x3", "Why1")])
         stale_classified_keys = frozenset(stale_shallow_keys)
 
         # Simulate DB-A close: remove game_A
@@ -2378,7 +2274,7 @@ class TestF5StaleCacheScenario(unittest.TestCase):
         self.assertEqual(game_b.game_number, game_a.game_number,
                          "Both games must have game_number=1 to reproduce the false-positive risk")
 
-        tags = {id(game_b): {"0": [_make_entry("CLAMP", "C", "specific insight")]}}
+        tags = {id(game_b): {"0": [_make_entry("3x3", "Why1", "specific insight")]}}
         dlg, _ = _make_shallow_dialog([game_b], tags, stale_shallow_keys, stale_classified_keys)
 
         self.assertEqual(len(dlg._row_widgets), 0,
@@ -2404,9 +2300,9 @@ class TestUncheckedBanner(unittest.TestCase):
     def test_banner_absent_in_live_mode(self):
         """In live mode (classified_keys non-empty) no unchecked banner is shown."""
         game = _make_game()
-        entry = _make_entry("CLAMP", "C", "a note")
-        sk = frozenset([(game, "0", "CLAMP", "")])
-        ck = frozenset([(game, "0", "CLAMP", "")])
+        entry = _make_entry("3x3", "Why1", "a note")
+        sk = frozenset([(game, "0", "3x3", "Why1")])
+        ck = frozenset([(game, "0", "3x3", "Why1")])
         dlg, _ = _make_dialog_with_classified(
             [game], {game.game_number: {"0": [entry]}}, sk, ck
         )
@@ -2415,8 +2311,8 @@ class TestUncheckedBanner(unittest.TestCase):
     def test_banner_present_in_saved_mode(self):
         """In Saved mode (classified_keys empty) an unchecked banner appears."""
         game = _make_game()
-        entry = _make_entry("CLAMP", "C", "unchecked note")
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = _make_entry("3x3", "Why1", "unchecked note")
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, _ = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk
         )
@@ -2425,8 +2321,8 @@ class TestUncheckedBanner(unittest.TestCase):
     def test_banner_singular(self):
         """N=1 uses singular wording: '1 note hasn't been checked yet'."""
         game = _make_game()
-        entry = _make_entry("CLAMP", "C", "one unchecked note")
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = _make_entry("3x3", "Why1", "one unchecked note")
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, _ = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk
         )
@@ -2439,9 +2335,9 @@ class TestUncheckedBanner(unittest.TestCase):
         """N=2 uses plural wording: '2 notes haven't been checked yet'."""
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
-        e1 = ChessLogStorageService.make_entry("CLAMP", "C", "note alpha")
-        e2 = ChessLogStorageService.make_entry("CLAMP", "L", "note beta")
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        e1 = ChessLogStorageService.make_entry("3x3", "Why1", "note alpha")
+        e2 = ChessLogStorageService.make_entry("3x3", "Why2", "note beta")
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, _ = _make_dialog(
             [game], {game.game_number: {"0": [e1, e2]}}, sk
         )
@@ -2449,20 +2345,6 @@ class TestUncheckedBanner(unittest.TestCase):
         self.assertIsNotNone(banner)
         self.assertIn("2 notes haven't been checked yet", banner.text())
 
-    def test_clamp_two_cats_same_note_counts_once(self):
-        """One note shared by C and L categories counts as one unchecked, not two."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        game = _make_game()
-        shared_note = "shared note text"
-        e_c = ChessLogStorageService.make_entry("CLAMP", "C", shared_note)
-        e_l = ChessLogStorageService.make_entry("CLAMP", "L", shared_note)
-        sk = frozenset([(game, "0", "CLAMP", "")])
-        dlg, _ = _make_dialog(
-            [game], {game.game_number: {"0": [e_c, e_l]}}, sk
-        )
-        banner = self._find_banner(dlg)
-        self.assertIsNotNone(banner)
-        self.assertIn("1 note hasn't been checked yet", banner.text())
 
 
 # ---------------------------------------------------------------------------
@@ -2499,36 +2381,6 @@ class TestClearStaleFlagsAfterEdit(unittest.TestCase):
             args, kw = call_args
             all_written.extend(kw.get("entries") or (args[3] if len(args) > 3 else []))
         return all_written
-
-    def test_clamp_live_edit_clears_flag_preserves_check_hash(self):
-        """CLAMP, live mode: edit text → is_shallow cleared, check_hash preserved."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "original", is_shallow=True)
-        entry["check_hash"] = ChessLogStorageService.compute_check_hash("original")
-        sk = frozenset([(game, "0", "CLAMP", "")])
-        ck = frozenset([(game, "0", "CLAMP", "")])
-        written = self._run_edit_test(game, entry, sk, ck, saved_mode=False, cat_key="why")
-        self.assertTrue(written)
-        for e in written:
-            self.assertFalse(e.get("is_shallow"), f"is_shallow must be cleared; got {e}")
-            self.assertIn("check_hash", e,
-                f"check_hash must survive the edit; got {e}")
-
-    def test_clamp_saved_edit_clears_flag_preserves_check_hash(self):
-        """CLAMP, Saved mode: edit text → is_shallow cleared, check_hash preserved."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "original", is_shallow=True)
-        entry["check_hash"] = ChessLogStorageService.compute_check_hash("original")
-        sk = frozenset([(game, "0", "CLAMP", "")])
-        written = self._run_edit_test(game, entry, sk, ck=frozenset(), saved_mode=True,
-                                       cat_key="why")
-        self.assertTrue(written)
-        for e in written:
-            self.assertFalse(e.get("is_shallow"), f"is_shallow must be cleared; got {e}")
-            self.assertIn("check_hash", e,
-                f"check_hash must survive the edit; got {e}")
 
     def test_3x3_live_edit_clears_flag_preserves_check_hash(self):
         """3x3, live mode: edit Why1 → is_shallow cleared, check_hash preserved."""
@@ -2575,8 +2427,8 @@ class TestSavedModeNoWrite(unittest.TestCase):
         """After Save in Saved mode, no entry passed to replace_entries has check_hash."""
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "some note", is_shallow=True)
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "some note", is_shallow=True)
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk
         )
@@ -2592,8 +2444,8 @@ class TestSavedModeNoWrite(unittest.TestCase):
         """set_check_run_for_game must never be called in Saved mode."""
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "a note", is_shallow=True)
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "a note", is_shallow=True)
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk
         )
@@ -2611,7 +2463,7 @@ class TestPDFHeaderSavedMode(unittest.TestCase):
 
     def _open_and_export(self, game, entry, check_run_side_effect):
         from unittest.mock import patch, MagicMock
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk
         )
@@ -2633,7 +2485,7 @@ class TestPDFHeaderSavedMode(unittest.TestCase):
         """When no game has _check_run, model_label is 'Saved Check Logs results'."""
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "note", is_shallow=True)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "note", is_shallow=True)
         result = self._open_and_export(game, entry, lambda g: None)
         self.assertEqual(result.get("model_label"), "Saved Check Logs results")
 
@@ -2641,7 +2493,7 @@ class TestPDFHeaderSavedMode(unittest.TestCase):
         """Single run (same model+date) shows model name and a formatted date."""
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "note", is_shallow=True)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "note", is_shallow=True)
         cr = {"model": "claude-sonnet-4-6", "date": "2026-10-30T12:00:00Z"}
         result = self._open_and_export(game, entry, lambda g: cr)
         self.assertEqual(result.get("model_label"), "claude-sonnet-4-6")
@@ -2667,12 +2519,12 @@ class TestPDFHeaderSavedMode(unittest.TestCase):
 
         game1 = _make_game(game_number=1)
         game2 = _make_game(game_number=2)
-        entry1 = ChessLogStorageService.make_entry("CLAMP", "C", "note1", is_shallow=True)
-        entry2 = ChessLogStorageService.make_entry("CLAMP", "C", "note2", is_shallow=True)
+        entry1 = ChessLogStorageService.make_entry("3x3", "Why1", "note1", is_shallow=True)
+        entry2 = ChessLogStorageService.make_entry("3x3", "Why1", "note2", is_shallow=True)
 
         sk = frozenset([
-            (game1, "0", "CLAMP", ""),
-            (game2, "0", "CLAMP", ""),
+            (game1, "0", "3x3", "Why1"),
+            (game2, "0", "3x3", "Why1"),
         ])
         ctrl = _make_controller({
             game1.game_number: {"0": [entry1]},
@@ -2726,8 +2578,8 @@ class TestExplicitSavedMode(unittest.TestCase):
         must not show the unchecked banner — a parse all-fail is not Saved mode."""
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entry = _make_entry("CLAMP", "C", "an unchecked note")
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = _make_entry("3x3", "Why1", "an unchecked note")
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         # classified_keys empty but saved_mode=False (default) → live mode, no banner
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         dlg = ShowShallowTagsDialog(
@@ -2743,8 +2595,8 @@ class TestExplicitSavedMode(unittest.TestCase):
     def test_saved_mode_flag_shows_banner(self):
         """saved_mode=True with an unchecked entry shows the unchecked banner."""
         game = _make_game()
-        entry = _make_entry("CLAMP", "C", "unchecked note")
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = _make_entry("3x3", "Why1", "unchecked note")
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, _ = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk, saved_mode=True
         )
@@ -2763,15 +2615,15 @@ class TestNoAICallInSavedMode(unittest.TestCase):
         """No AI-related controller methods are called during open/edit/save in Saved mode."""
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "some note", is_shallow=True)
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "some note", is_shallow=True)
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk, saved_mode=True
         )
         # Edit text in the row widget
         if dlg._row_widgets:
-            dlg._row_widgets[0]._why_texts.get("why") and \
-                dlg._row_widgets[0]._why_texts["why"].setPlainText("edited text")
+            dlg._row_widgets[0]._why_texts.get("Why1") and \
+                dlg._row_widgets[0]._why_texts["Why1"].setPlainText("edited text")
         dlg._on_save()
         # Controller methods that belong to the AI pipeline must never be called
         ctrl.request_flag_shallow_notes.assert_not_called()
@@ -2781,10 +2633,10 @@ class TestNoAICallInSavedMode(unittest.TestCase):
         from unittest.mock import patch
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "a note", is_shallow=True)
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "a note", is_shallow=True)
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         with patch(
-            "app.controllers.chess_log_charts_controller.ChessLogShallowThread",
+            "app.controllers.chess_log_tab_controller.ChessLogShallowThread",
             side_effect=AssertionError("ShallowThread must not be constructed in Saved mode"),
         ):
             dlg, ctrl = _make_dialog(
@@ -2807,10 +2659,10 @@ class TestEditSinceCheck(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
         original_text = "original text"
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", original_text, is_shallow=True)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", original_text, is_shallow=True)
         entry["check_hash"] = ChessLogStorageService.compute_check_hash(original_text)
-        sk = frozenset([(game, "0", "CLAMP", "")])
-        ck = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
+        ck = frozenset([(game, "0", "3x3", "Why1")])
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         dlg = ShowShallowTagsDialog(
@@ -2822,7 +2674,7 @@ class TestEditSinceCheck(unittest.TestCase):
         )
         # Edit the why text
         self.assertTrue(dlg._row_widgets, "Expected at least one row widget")
-        why_edit = dlg._row_widgets[0]._why_texts.get("why")
+        why_edit = dlg._row_widgets[0]._why_texts.get("Why1")
         self.assertIsNotNone(why_edit, "Expected _why_texts['why'] to be a QPlainTextEdit")
         why_edit.setPlainText("edited text")
 
@@ -2845,14 +2697,14 @@ class TestEditSinceCheck(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
         original_text = "original text"
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", original_text, is_shallow=True)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", original_text, is_shallow=True)
         entry["check_hash"] = ChessLogStorageService.compute_check_hash(original_text)
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk, saved_mode=True
         )
         self.assertTrue(dlg._row_widgets, "Expected at least one row widget")
-        why_edit = dlg._row_widgets[0]._why_texts.get("why")
+        why_edit = dlg._row_widgets[0]._why_texts.get("Why1")
         self.assertIsNotNone(why_edit)
         why_edit.setPlainText("different text entirely")
 
@@ -2874,14 +2726,14 @@ class TestEditSinceCheck(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
         original_text = "original text"
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", original_text, is_shallow=True)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", original_text, is_shallow=True)
         entry["check_hash"] = ChessLogStorageService.compute_check_hash(original_text)
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk, saved_mode=True
         )
         self.assertTrue(dlg._row_widgets)
-        why_edit = dlg._row_widgets[0]._why_texts.get("why")
+        why_edit = dlg._row_widgets[0]._why_texts.get("Why1")
         self.assertIsNotNone(why_edit)
         why_edit.setPlainText("new text here")
         dlg._on_save()
@@ -2910,10 +2762,10 @@ class TestRestoreExactText(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
         exact_text = "exact text"
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", exact_text, is_shallow=True)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", exact_text, is_shallow=True)
         entry["check_hash"] = ChessLogStorageService.compute_check_hash(exact_text)
-        sk = frozenset([(game, "0", "CLAMP", "")])
-        ck = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
+        ck = frozenset([(game, "0", "3x3", "Why1")])
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         dlg = ShowShallowTagsDialog(
@@ -2924,7 +2776,7 @@ class TestRestoreExactText(unittest.TestCase):
             classified_keys=ck,
         )
         self.assertTrue(dlg._row_widgets)
-        why_edit = dlg._row_widgets[0]._why_texts.get("why")
+        why_edit = dlg._row_widgets[0]._why_texts.get("Why1")
         self.assertIsNotNone(why_edit)
         # Simulate: edit then restore to original
         why_edit.setPlainText("different text")
@@ -2963,7 +2815,7 @@ class TestParseFailureUnchecked(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "a note")
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "a note")
         # Not in shallow_keys or classified_keys
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         dlg = ShowShallowTagsDialog(
@@ -2992,11 +2844,11 @@ class TestHonouredIgnoreChecked(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
         note = "the note"
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", note)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", note)
         entry["ignore_shallow"] = True
         # ignore_text_hash uses full sha256 (not the truncated compute_check_hash)
         entry["ignore_text_hash"] = hashlib.sha256(note.encode("utf-8")).hexdigest()
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk, saved_mode=True
         )
@@ -3014,14 +2866,14 @@ class TestHonouredIgnoreChecked(unittest.TestCase):
 class TestDeepAnswersGetCheckHash(unittest.TestCase):
     """Non-flagged entries that are in classified_keys get check_hash stamped (Phase b)."""
 
-    def test_clamp_deep_entry_gets_check_hash_on_live_save(self):
-        """CLAMP entry in classified_keys but not in shallow_keys: Phase b stamps check_hash."""
+    def test_deep_entry_gets_check_hash_on_live_save(self):
+        """Entry in classified_keys but not in shallow_keys: Phase b stamps check_hash."""
         from app.services.chess_log_storage_service import ChessLogStorageService
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "deep note")
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "deep note")
         # In classified_keys (parsed), but not in shallow_keys (not flagged)
-        ck = frozenset([(game, "0", "CLAMP", "")])
+        ck = frozenset([(game, "0", "3x3", "Why1")])
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         dlg = ShowShallowTagsDialog(
             config={},
@@ -3094,16 +2946,16 @@ class TestSavedModeRealEditsWritten(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         game = _make_game()
         original = "original"
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", original, is_shallow=True)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", original, is_shallow=True)
         original_hash = ChessLogStorageService.compute_check_hash(original)
         entry["check_hash"] = original_hash
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk, saved_mode=True
         )
         self.assertTrue(dlg._row_widgets, "Expected a row widget")
         row_widget = dlg._row_widgets[0]
-        why_edit = row_widget._why_texts.get("why")
+        why_edit = row_widget._why_texts.get("Why1")
         self.assertIsNotNone(why_edit)
         why_edit.setPlainText("new text")
 
@@ -3145,9 +2997,9 @@ class TestPDFHeaderLiveMode(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "note", is_shallow=True)
-        sk = frozenset([(game, "0", "CLAMP", "")])
-        ck = frozenset([(game, "0", "CLAMP", "")])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "note", is_shallow=True)
+        sk = frozenset([(game, "0", "3x3", "Why1")])
+        ck = frozenset([(game, "0", "3x3", "Why1")])
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         check_run_info = {"model": "claude-opus-4-7", "date": "2026-10-30T12:00:00Z"}
         dlg = ShowShallowTagsDialog(
@@ -3336,19 +3188,19 @@ class TestEndToEndRealDatabaseModel(unittest.TestCase):
         ctrl, dc = self._make_ctrl(game1, game2)
 
         # Seed the controller's cache with unflagged entries (pre-Check-Logs state)
-        entry1 = ChessLogStorageService.make_entry("CLAMP", "C", "note one")
-        entry2 = ChessLogStorageService.make_entry("CLAMP", "C", "note two")
+        entry1 = ChessLogStorageService.make_entry("3x3", "Why1", "note one")
+        entry2 = ChessLogStorageService.make_entry("3x3", "Why1", "note two")
         ctrl._multi_cache[id(game1)] = {"0": [dict(entry1)]}
         ctrl._multi_cache[id(game2)] = {"0": [dict(entry2)]}
 
         # ---- Step 1: Live Check Logs Save (both games in shallow_keys + classified_keys) ----
         sk = frozenset([
-            (game1, "0", "CLAMP", ""),
-            (game2, "0", "CLAMP", ""),
+            (game1, "0", "3x3", "Why1"),
+            (game2, "0", "3x3", "Why1"),
         ])
         ck = frozenset([
-            (game1, "0", "CLAMP", ""),
-            (game2, "0", "CLAMP", ""),
+            (game1, "0", "3x3", "Why1"),
+            (game2, "0", "3x3", "Why1"),
         ])
         check_run_info = {"model": "claude-sonnet-4-6", "date": "2026-10-31T10:00:00Z"}
 
@@ -3381,12 +3233,12 @@ class TestEndToEndRealDatabaseModel(unittest.TestCase):
         self.assertEqual(len(saved_dlg._row_widgets), 2, "Expected 2 rows in saved-mode dialog")
 
         # Row 0 = game1: edit the text
-        why_edit = saved_dlg._row_widgets[0]._why_texts.get("why")
+        why_edit = saved_dlg._row_widgets[0]._why_texts.get("Why1")
         self.assertIsNotNone(why_edit)
         why_edit.setPlainText("note one edited")
 
         # Row 1 = game2: tick Ignore
-        ignore_cb = saved_dlg._row_widgets[1]._ignore_check
+        ignore_cb = saved_dlg._row_widgets[1]._ignore_checks["Why1"]
         self.assertIsNotNone(ignore_cb)
         ignore_cb.setChecked(True)
 
@@ -3433,9 +3285,9 @@ class TestEndToEndRealDatabaseModel(unittest.TestCase):
         self.assertEqual(len(reopen_dlg._row_widgets), 1,
             "Reopen: only game2's row should be shown")
         row2 = reopen_dlg._row_widgets[0]
-        # game2 row is dimmed (ignore_shallow=True → _preserved_ignore_shallow)
-        self.assertTrue(row2._preserved_ignore_shallow,
-            "Reopen: game2 row must be dimmed (_preserved_ignore_shallow=True)")
+        # game2's flagged answer is ignored → its Ignore box is ticked
+        self.assertTrue(row2._ignore_checks["Why1"].isChecked(),
+            "Reopen: game2's answer must show Ignore ticked")
         # Banner: 1 note hasn't been checked yet (game1 was edited)
         self.assertEqual(reopen_dlg.get_unchecked_count(), 1,
             "Reopen: unchecked count must be 1")
@@ -3467,27 +3319,27 @@ class TestNoAICallInSavedModeExport(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "a note", is_shallow=True)
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "a note", is_shallow=True)
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
             [game], {game.game_number: {"0": [entry]}}, sk, saved_mode=True
         )
         if dlg._row_widgets:
-            w = dlg._row_widgets[0]._why_texts.get("why")
+            w = dlg._row_widgets[0]._why_texts.get("Why1")
             if w:
                 w.setPlainText("edited text")
         dlg._on_save()
 
         # Patch AI constructors/functions to fail if called during export
         with patch(
-            "app.controllers.chess_log_charts_controller.ChessLogShallowThread.__init__",
+            "app.controllers.chess_log_tab_controller.ChessLogShallowThread.__init__",
             side_effect=AssertionError("ChessLogShallowThread must not be created in Saved mode"),
         ), patch(
             "app.services.ai_service.AIService.__init__",
             side_effect=AssertionError("AIService must not be created in Saved mode"),
         ), patch(
-            "app.services.chess_log_shallow_service.classify_notes",
-            side_effect=AssertionError("classify_notes must not be called in Saved mode"),
+            "app.services.chess_log_shallow_service.classify_notes_3x3",
+            side_effect=AssertionError("classify_notes_3x3 must not be called in Saved mode"),
         ), patch(
             "PyQt6.QtWidgets.QFileDialog.getSaveFileName",
             return_value=("/tmp/test_export_saved.pdf", "PDF Files (*.pdf)"),
@@ -3512,10 +3364,10 @@ class TestRestoreExactTextReopen(unittest.TestCase):
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
         exact_text = "exact text"
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", exact_text, is_shallow=True)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", exact_text, is_shallow=True)
         entry["check_hash"] = ChessLogStorageService.compute_check_hash(exact_text)
-        sk = frozenset([(game, "0", "CLAMP", "")])
-        ck = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
+        ck = frozenset([(game, "0", "3x3", "Why1")])
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         live_dlg = ShowShallowTagsDialog(
             config={},
@@ -3525,7 +3377,7 @@ class TestRestoreExactTextReopen(unittest.TestCase):
             classified_keys=ck,
         )
         self.assertTrue(live_dlg._row_widgets)
-        why_edit = live_dlg._row_widgets[0]._why_texts.get("why")
+        why_edit = live_dlg._row_widgets[0]._why_texts.get("Why1")
         self.assertIsNotNone(why_edit)
         why_edit.setPlainText("different text")
         why_edit.setPlainText(exact_text)  # restore
@@ -3561,7 +3413,7 @@ class TestParseFailureUncheckedCount(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "a note")
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "a note")
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         dlg = ShowShallowTagsDialog(
             config={},
@@ -3592,11 +3444,11 @@ class TestHonouredIgnoreAfterLiveSave(unittest.TestCase):
         from app.views.dialogs.show_shallow_tags_dialog import ShowShallowTagsDialog
         game = _make_game()
         note = "the note"
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", note)
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", note)
         entry["ignore_shallow"] = True
         entry["ignore_text_hash"] = hashlib.sha256(note.encode("utf-8")).hexdigest()
         # In classified_keys (classifier ran) but not in shallow_keys (Ignore honoured)
-        ck = frozenset([(game, "0", "CLAMP", "")])
+        ck = frozenset([(game, "0", "3x3", "Why1")])
         ctrl = _make_controller({game.game_number: {"0": [entry]}})
         live_dlg = ShowShallowTagsDialog(
             config={},
@@ -3634,9 +3486,9 @@ class TestMixedRunsPDFDate(unittest.TestCase):
             cfg = json.load(f)
         game1 = _make_game(game_number=1)
         game2 = _make_game(game_number=2)
-        e1 = ChessLogStorageService.make_entry("CLAMP", "C", "note1", is_shallow=True)
-        e2 = ChessLogStorageService.make_entry("CLAMP", "C", "note2", is_shallow=True)
-        sk = frozenset([(game1, "0", "CLAMP", ""), (game2, "0", "CLAMP", "")])
+        e1 = ChessLogStorageService.make_entry("3x3", "Why1", "note1", is_shallow=True)
+        e2 = ChessLogStorageService.make_entry("3x3", "Why1", "note2", is_shallow=True)
+        sk = frozenset([(game1, "0", "3x3", "Why1"), (game2, "0", "3x3", "Why1")])
         ctrl = _make_controller({
             game1.game_number: {"0": [e1]},
             game2.game_number: {"0": [e2]},
@@ -3676,9 +3528,9 @@ class TestCheckRunReadThroughController(unittest.TestCase):
     def test_resolve_model_generated_calls_controller(self):
         from unittest.mock import patch
         game = _make_game(1)
-        sk = frozenset([(game, "0", "CLAMP", "")])
+        sk = frozenset([(game, "0", "3x3", "Why1")])
         dlg, ctrl = _make_dialog(
-            [game], {1: {"0": [_make_entry("CLAMP", "C", "n")]}}, sk
+            [game], {1: {"0": [_make_entry("3x3", "Why1", "n")]}}, sk
         )
         ctrl.get_check_run_for_game.return_value = {
             "model": "m1", "date": "2026-10-28T10:00:00Z"

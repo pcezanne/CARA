@@ -6,12 +6,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from tests.chess_log_ai_settings_helper import current_service, isolate_module
-from tests.chess_log_charts_helper import StorageBackedChessLogController
+from tests.chess_log_tab_helper import StorageBackedChessLogController
 
 try:
     from PyQt6.QtWidgets import QApplication
     _QApp = QApplication.instance() or QApplication([])
-    from app.controllers.chess_log_charts_controller import ChessLogChartsController
+    from app.controllers.chess_log_tab_controller import ChessLogTabController
     _QT = True
 except Exception:  # pragma: no cover
     _QT = False
@@ -32,7 +32,7 @@ def _config():
 
 
 def _controller(config=None):
-    ctrl = ChessLogChartsController(config=_config() if config is None else config, database_controller=MagicMock())
+    ctrl = ChessLogTabController(config=_config() if config is None else config, database_controller=MagicMock())
     ctrl.set_chess_log_controller(StorageBackedChessLogController())
     ctrl._source_selection = 1
     ctrl._current_player = "Alice"
@@ -56,12 +56,12 @@ class TestNoSharedKeyInChessLogCode(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_charts_view_does_not_reference_shared_key(self):
-        text = (_REPO / "app/views/detail_chess_log_charts_view.py").read_text(encoding="utf-8")
+        text = (_REPO / "app/views/detail_chess_log_tab_view.py").read_text(encoding="utf-8")
         self.assertNotIn("request_timeout_seconds", text)
         self.assertNotIn("update_ai_summary_settings", text)
 
     def test_controller_has_no_literal_default_timeout(self):
-        text = (_REPO / "app/controllers/chess_log_charts_controller.py").read_text(encoding="utf-8")
+        text = (_REPO / "app/controllers/chess_log_tab_controller.py").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"\b120\b", text))
 
 
@@ -79,7 +79,7 @@ class TestChessLogTimeoutSetting(unittest.TestCase):
 
     def test_default_comes_from_config_value(self):
         cfg = _config()
-        cfg["ui"]["panels"]["detail"]["chess_log_charts"]["ai"]["default_timeout_seconds"] = 77
+        cfg["ui"]["panels"]["detail"]["chess_log_tab"]["ai"]["default_timeout_seconds"] = 77
         self.assertEqual(_controller(cfg).get_narrative_timeout_seconds(), 77)
 
     def test_default_falls_back_to_loaded_config_for_empty_config(self):
@@ -118,8 +118,8 @@ class TestChessLogTimeoutSetting(unittest.TestCase):
         current_service().update_ai_summary_settings({"request_timeout_seconds": 45})
         ctrl = _controller()
         ctrl.set_narrative_timeout_seconds(150)
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider", return_value=_PROVIDER), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogNarrativeThread") as thread_cls:
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider", return_value=_PROVIDER), \
+             patch("app.controllers.chess_log_tab_controller.ChessLogNarrativeThread") as thread_cls:
             ctrl.request_narrative()
         self.assertEqual(thread_cls.call_args.kwargs["timeout_seconds"], 150)
 
@@ -127,10 +127,10 @@ class TestChessLogTimeoutSetting(unittest.TestCase):
         current_service().update_ai_summary_settings({"request_timeout_seconds": 45})
         ctrl = _controller()
         ctrl.set_narrative_timeout_seconds(150)
-        with patch("app.controllers.chess_log_charts_controller.resolve_default_provider", return_value=_PROVIDER), \
+        with patch("app.controllers.chess_log_tab_controller.resolve_default_provider", return_value=_PROVIDER), \
              patch("app.services.chess_log_shallow_service.build_notes",
-                   return_value=([("n", "why")], [], [])), \
-             patch("app.controllers.chess_log_charts_controller.ChessLogShallowThread") as thread_cls:
+                   return_value=([("n", "why")], [])), \
+             patch("app.controllers.chess_log_tab_controller.ChessLogShallowThread") as thread_cls:
             ctrl.request_flag_shallow_notes()
         self.assertEqual(thread_cls.call_args.kwargs["timeout_seconds"], 150)
 

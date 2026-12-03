@@ -17,8 +17,6 @@ from app.models.database_model import GameData
 from app.services.ai_service import AIResult
 from app.services.chess_log_storage_service import ChessLogStorageService
 from app.services.chess_log_narrative_service import (
-    _bin_month_label,
-    _format_trend_counts,
     build_prompt,
     build_system_prompt,
     generate_narrative,
@@ -37,7 +35,6 @@ with open(_get_resource_path("app/config/config.json"), "r", encoding="utf-8") a
 _cl = _CONFIG["prompts"]["chess_log"]
 _SYSTEM_PROMPT = _cl["narrative_system"]
 _NARRATIVE_STEP = _cl["narrative_step"]
-_PRESET_GLOSSARIES = _cl["narrative_glossaries"]
 _3X3_STRUCTURE_BLOCK = _cl["narrative_3x3_structure"]
 
 
@@ -71,14 +68,6 @@ def _make_game(
     return game
 
 
-def _clamp(cat: str, why: str = "") -> dict:
-    return ChessLogStorageService.make_entry("CLAMP", cat, why)
-
-
-def _cct(cat: str, why: str = "") -> dict:
-    return ChessLogStorageService.make_entry("CCT", cat, why)
-
-
 def _threex(key: str, why: str = "") -> dict:
     return ChessLogStorageService.make_entry("3x3", key, why)
 
@@ -91,32 +80,20 @@ class TestBuildPromptCategoryCounts(unittest.TestCase):
 
     def test_category_count_in_prompt(self):
         game = _make_game(entries_per_path={
-            "0": [_clamp("C"), _clamp("L"), _clamp("C")],
+            "0": [_threex("Why1"), _threex("Why2"), _threex("Why1")],
         })
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("CLAMP", prompt)
-        # New format: percentages, not raw "C:N" counts
-        self.assertIn("%", prompt)
-        # C appears twice, L once → C 67%, L 33%
-        self.assertIn("C 67%", prompt)
-        self.assertIn("L 33%", prompt)
+        self.assertIn("**3x3**", prompt)
+        self.assertIn("  - Why1: 2", prompt)
+        self.assertIn("  - Why2: 1", prompt)
 
     def test_uncategorized_labelled_in_prompt(self):
-        game = _make_game(entries_per_path={"0": [_clamp("")]})
+        game = _make_game(entries_per_path={"0": [_threex("")]})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn("uncategorized", prompt.lower())
 
-    def test_multiple_presets_both_in_prompt(self):
-        game = _make_game(entries_per_path={
-            "0": [_clamp("M")],
-            "0.0": [_cct("Checks")],
-        })
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("CLAMP", prompt)
-        self.assertIn("CCT", prompt)
-
     def test_no_moments_produces_no_moments_placeholder(self):
-        game = _make_game()  # no tags
+        game = _make_game()  # no moments
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn("no moments logged", prompt)
 
@@ -129,13 +106,13 @@ class TestBuildPromptWhyNotes(unittest.TestCase):
 
     def test_why_note_present_in_prompt(self):
         game = _make_game(entries_per_path={
-            "0": [_clamp("C", "I rushed without checking the whole board")],
+            "0": [_threex("Why1", "I rushed without checking the whole board")],
         })
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn("rushed without checking", prompt)
 
     def test_empty_why_not_in_prompt(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C", "")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1", "")]})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertNotIn("C/uncategorized", prompt)
         # No why-notes section body (only the placeholder)
@@ -143,10 +120,10 @@ class TestBuildPromptWhyNotes(unittest.TestCase):
 
     def test_why_note_label_includes_preset_and_cat(self):
         game = _make_game(entries_per_path={
-            "0": [_clamp("L", "I miscounted the tempo")],
+            "0": [_threex("Why2", "I miscounted the tempo")],
         })
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("CLAMP/L", prompt)
+        self.assertIn("3x3/Why2", prompt)
 
 
 # ---------------------------------------------------------------------------
@@ -174,18 +151,18 @@ class TestBuildPromptPlayerFilter(unittest.TestCase):
 
     def test_player_filter_excludes_unrelated_games(self):
         g1 = _make_game(white="Alice", black="Bob",
-                        entries_per_path={"0": [_clamp("C", "note from alice")]})
+                        entries_per_path={"0": [_threex("Why1", "note from alice")]})
         g2 = _make_game(white="Carlos", black="Dave",
-                        entries_per_path={"0": [_clamp("L", "note from carlos")]})
+                        entries_per_path={"0": [_threex("Why2", "note from carlos")]})
         prompt = build_prompt([g1, g2], player="Alice", config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn("note from alice", prompt)
         self.assertNotIn("note from carlos", prompt)
 
     def test_empty_player_includes_all(self):
         g1 = _make_game(white="Alice", black="Bob",
-                        entries_per_path={"0": [_clamp("C", "alice note")]})
+                        entries_per_path={"0": [_threex("Why1", "alice note")]})
         g2 = _make_game(white="Carlos", black="Dave",
-                        entries_per_path={"0": [_clamp("L", "carlos note")]})
+                        entries_per_path={"0": [_threex("Why2", "carlos note")]})
         prompt = build_prompt([g1, g2], player="", config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn("alice note", prompt)
         self.assertIn("carlos note", prompt)
@@ -195,82 +172,54 @@ class TestBuildPromptPlayerFilter(unittest.TestCase):
 # build_prompt — glossary
 # ---------------------------------------------------------------------------
 
-class TestBuildPromptGlossary(unittest.TestCase):
+class TestBuildPromptHasNoGlossary(unittest.TestCase):
 
-    def test_clamp_glossary_emitted_when_clamp_data_present(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("Checks", prompt)
-        self.assertIn("Loose Pieces and Loose Squares", prompt)
-        self.assertIn("Alignments", prompt)
-        self.assertIn("Mobility Restrictions", prompt)
-        self.assertIn("Passed Pawns", prompt)
+    def test_no_glossary_section_for_any_data(self):
+        for entries in ({}, {"0": [_threex("Why1", "text")]}):
+            with self.subTest(entries=bool(entries)):
+                game = _make_game(entries_per_path=entries)
+                prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
+                self.assertNotIn("## Glossary", prompt)
 
-    def test_clamp_glossary_uses_verbatim_source_text(self):
-        # Guards against future paraphrase drift by pinning distinctive phrases
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("knight's reach", prompt)
-        self.assertIn("no opposing pawn in front of it on its own file or on the files next to it", prompt)
-        self.assertIn("boxed in by their candidate move", prompt)
-
-    def test_no_glossary_when_no_data(self):
-        game = _make_game()  # no tags → no preset in data
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertNotIn("## Glossary", prompt)
-
-    def test_glossary_only_for_presets_in_data(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("## Glossary — CLAMP", prompt)
-        self.assertNotIn("## Glossary — CCT", prompt)
-        self.assertNotIn("## Glossary — 3x3", prompt)
-
-    def test_glossary_registry_extensible(self):
-        self.assertIsInstance(_PRESET_GLOSSARIES, dict)
-        self.assertIn("CLAMP", _PRESET_GLOSSARIES)
-        self.assertTrue(len(_PRESET_GLOSSARIES["CLAMP"]) > 0)
-        self.assertIn("CCT", _PRESET_GLOSSARIES)
-        self.assertIn("3x3", _PRESET_GLOSSARIES)
-        self.assertNotIn("Custom", _PRESET_GLOSSARIES)
+    def test_config_has_no_glossary_or_method_note_tables(self):
+        self.assertNotIn("narrative_glossaries", _cl)
+        self.assertNotIn("narrative_method_notes", _cl)
 
 
 # ---------------------------------------------------------------------------
-# build_prompt — trend counts
+# build_prompt — category counts block (no trend bins)
 # ---------------------------------------------------------------------------
 
 class TestBuildPromptTrendCounts(unittest.TestCase):
 
-    def test_category_counts_by_preset_are_trend_binned(self):
-        # 8 games across 8 different months → multiple time bins
+    def test_dated_games_still_get_the_trend_unavailable_line(self):
+        # The prompt never carries trend bins: it says so and lists the flat counts.
         dates_and_cats = [
-            ("2025.02.01", "C"), ("2025.03.01", "L"),
-            ("2025.04.01", "A"), ("2025.05.01", "M"),
-            ("2025.06.01", "P"), ("2025.07.01", "C"),
-            ("2025.08.01", "L"), ("2025.09.01", "A"),
+            ("2025.02.01", "Why1"), ("2025.03.01", "Why2"),
+            ("2025.04.01", "Why3"), ("2025.05.01", "Why4"),
         ]
         games = [
-            _make_game(date=d, entries_per_path={"0": [_clamp(cat)]})
+            _make_game(date=d, entries_per_path={"0": [_threex(cat)]})
             for d, cat in dates_and_cats
         ]
         prompt = build_prompt(games, config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        # Multiple "N moments)" occurrences confirm trend structure, not flat totals
-        self.assertGreaterEqual(prompt.count("moments)"), 2)
-        # "Bin 1", "Bin 2", etc. must not appear — periods use calendar labels.
-        # (The instruction text contains the literal string "Bin N" as an example,
-        # which is fine — it's a numbered form like "Bin 1" that must be absent.)
+        self.assertIn("(trend data unavailable — insufficient dated games)", prompt)
+        self.assertEqual(prompt.count("moments)"), 0)
         self.assertNotIn("Bin 1", prompt)
-        self.assertNotIn("Bin 2", prompt)
-        self.assertNotIn("Bin 3", prompt)
-        self.assertNotIn("Bin 4", prompt)
 
-    def test_trend_falls_back_gracefully_when_aggregator_empty(self):
-        # PGN "????.??.??" → _game_date_ordinal_for_trends returns None
-        # → aggregate skips the game → series_map empty → fallback to flat counts
-        game = _make_game(date="????.??.??", entries_per_path={"0": [_clamp("C")]})
+    def test_undated_game_falls_back_to_flat_counts(self):
+        game = _make_game(date="????.??.??", entries_per_path={"0": [_threex("Why1")]})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)  # must not raise
         self.assertIn("trend data unavailable", prompt)
-        self.assertIn("CLAMP", prompt)
+        self.assertIn("3x3", prompt)
+
+    def test_counts_block_text_is_unchanged_for_3x3_data(self):
+        game = _make_game(entries_per_path={"0": [_threex("Why1", "a"), _threex("Why2", "b")]})
+        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
+        self.assertIn(
+            "(trend data unavailable — insufficient dated games)\n\n**3x3**\n  - Why1: 1\n  - Why2: 1\n",
+            prompt,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +297,7 @@ class TestSystemPromptInstructions(unittest.TestCase):
             ("2025.08.01", "A"), ("2025.09.01", "M"),
         ]
         games = [
-            _make_game(date=d, entries_per_path={"0": [_clamp(cat)]})
+            _make_game(date=d, entries_per_path={"0": [_threex(cat)]})
             for d, cat in dates_and_cats
         ]
         prompt = build_prompt(games, config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
@@ -366,7 +315,7 @@ class TestSystemPromptInstructions(unittest.TestCase):
 class TestBuildPromptNarrativeInstruction(unittest.TestCase):
 
     def test_narrative_step_asks_for_three_sections_in_order(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn("## Patterns & Recurrent Themes", prompt)
         self.assertIn("## Tactical Breakdown", prompt)
@@ -420,10 +369,10 @@ class TestParseResponse(unittest.TestCase):
 
 class TestGenerateNarrative(unittest.TestCase):
 
-    def _game_with_clamp(self) -> GameData:
+    def _game_with_notes(self) -> GameData:
         return _make_game(entries_per_path={
-            "0": [_clamp("C", "I blundered a piece because I stopped calculating")],
-            "0.0": [_clamp("L", "I rushed a pawn push")],
+            "0": [_threex("Why1", "I blundered a piece because I stopped calculating")],
+            "0.0": [_threex("Why2", "I rushed a pawn push")],
         })
 
     @patch("app.services.chess_log_narrative_service.AIService")
@@ -438,7 +387,7 @@ class TestGenerateNarrative(unittest.TestCase):
         MockAIService.return_value = mock_service
 
         result = generate_narrative(
-            games=[self._game_with_clamp()],
+            games=[self._game_with_notes()],
             provider="openai",
             model="gpt-4o",
             api_key="sk-test",
@@ -459,7 +408,7 @@ class TestGenerateNarrative(unittest.TestCase):
         MockAIService.return_value = mock_service
 
         result = generate_narrative(
-            games=[self._game_with_clamp()],
+            games=[self._game_with_notes()],
             provider="openai",
             model="gpt-4o",
             api_key="sk-test",
@@ -479,7 +428,7 @@ class TestGenerateNarrative(unittest.TestCase):
         MockAIService.return_value = mock_service
 
         generate_narrative(
-            games=[self._game_with_clamp()],
+            games=[self._game_with_notes()],
             provider="openai",
             model="gpt-4o",
             api_key="sk-test",
@@ -500,7 +449,7 @@ class TestGenerateNarrative(unittest.TestCase):
         MockAIService.return_value = mock_service
 
         generate_narrative(
-            games=[self._game_with_clamp()],
+            games=[self._game_with_notes()],
             provider="openai",
             model="gpt-4o",
             api_key="sk-test",
@@ -521,7 +470,7 @@ class TestGenerateNarrative(unittest.TestCase):
         MockAIService.return_value = mock_service
 
         generate_narrative(
-            games=[self._game_with_clamp()],
+            games=[self._game_with_notes()],
             provider="custom",
             model="llama3",
             api_key="",
@@ -555,7 +504,7 @@ class TestGenerateNarrative(unittest.TestCase):
         MockAIService.return_value = mock_service
 
         generate_narrative(
-            games=[self._game_with_clamp()],
+            games=[self._game_with_notes()],
             provider="openai",
             model="gpt-4o",
             api_key="sk-test",
@@ -575,7 +524,7 @@ class TestGenerateNarrative(unittest.TestCase):
         MockAIService.return_value = mock_service
 
         generate_narrative(
-            games=[self._game_with_clamp()],
+            games=[self._game_with_notes()],
             provider="openai",
             model="gpt-4o",
             api_key="sk-test",
@@ -590,123 +539,16 @@ class TestGenerateNarrative(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# _bin_month_label — natural calendar labels
+# Calendar-label instruction
 # ---------------------------------------------------------------------------
 
-class TestBinMonthLabel(unittest.TestCase):
-
-    def test_same_month_same_year(self):
-        self.assertEqual(_bin_month_label("2025-06-01", "2025-06-30"), "June 2025")
-
-    def test_adjacent_months_same_year(self):
-        self.assertEqual(_bin_month_label("2025-06-01", "2025-07-15"), "June-July 2025")
-
-    def test_non_adjacent_months_same_year(self):
-        self.assertEqual(_bin_month_label("2025-03-01", "2025-08-31"), "March-August 2025")
-
-    def test_cross_year_uses_short_names(self):
-        label = _bin_month_label("2025-12-01", "2026-01-31")
-        self.assertIn("Dec", label)
-        self.assertIn("Jan", label)
-        self.assertIn("2025", label)
-        self.assertIn("2026", label)
-
-    def test_invalid_date_falls_back_to_raw(self):
-        result = _bin_month_label("????.??.??", "2025-06-30")
-        self.assertIsInstance(result, str)
-        self.assertGreater(len(result), 0)
-
-    def test_both_invalid_falls_back(self):
-        result = _bin_month_label("????.??.??", "????.??.??")
-        self.assertIsInstance(result, str)
-
-
-# ---------------------------------------------------------------------------
-# _format_trend_counts — percentages, overall average, no "Bin N"
-# ---------------------------------------------------------------------------
-
-class TestFormatTrendCounts(unittest.TestCase):
-
-    def _make_series_map(self, bins_data: list) -> dict:
-        """bins_data: list of (lab0, lab1, counts_dict) tuples."""
-        from app.services.chess_log_stats_service import ChessLogCategoryBin, ChessLogPresetSeries
-        bins = [
-            ChessLogCategoryBin(
-                time_pct=float(i * 25),
-                total=sum(counts.values()),
-                lab0=lab0,
-                lab1=lab1,
-                counts=dict(counts),
-            )
-            for i, (lab0, lab1, counts) in enumerate(bins_data)
-        ]
-        all_cats = sorted({cat for _, _, cts in bins_data for cat in cts})
-        series = ChessLogPresetSeries(preset="CLAMP", categories=all_cats, bins=bins)
-        return {"CLAMP": series}
-
-    def test_percentages_not_raw_counts(self):
-        # 3 C, 1 L in a single bin → C 75%, L 25%
-        sm = self._make_series_map([("2025-06-01", "2025-06-30", {"C": 3, "L": 1})])
-        text = _format_trend_counts(sm)
-        self.assertIn("75%", text)
-        self.assertIn("25%", text)
-        self.assertNotIn("C:3", text)
-        self.assertNotIn("L:1", text)
-
-    def test_overall_average_present(self):
-        sm = self._make_series_map([
-            ("2025-06-01", "2025-06-30", {"C": 3, "L": 1}),
-            ("2025-07-01", "2025-07-31", {"C": 1, "L": 3}),
-        ])
-        text = _format_trend_counts(sm)
-        self.assertIn("Overall average:", text)
-        self.assertNotIn("Lifetime average:", text)
-
-    def test_overall_average_is_total_weighted(self):
-        # Bin 1: C=9, L=1 (total 10). Bin 2: C=1, L=999 (total 1000).
-        # Total-weighted: C = 10/1010 ≈ 1%, L = 1000/1010 ≈ 99%.
-        # Average-of-pcts: C = (90% + 0.1%)/2 ≈ 45% — clearly wrong.
-        sm = self._make_series_map([
-            ("2025-06-01", "2025-06-30", {"C": 9, "L": 1}),
-            ("2025-07-01", "2025-07-31", {"C": 1, "L": 999}),
-        ])
-        text = _format_trend_counts(sm)
-        # Overall average line must show C 1% and L 99% (total-weighted)
-        avg_line = next(l for l in text.splitlines() if "Overall average" in l)
-        self.assertIn("C 1%", avg_line)
-        self.assertIn("L 99%", avg_line)
-
-    def test_no_bin_n_in_output(self):
-        sm = self._make_series_map([
-            ("2025-06-01", "2025-06-30", {"C": 2}),
-            ("2025-07-01", "2025-07-31", {"C": 3}),
-        ])
-        text = _format_trend_counts(sm)
-        self.assertNotIn("Bin 1", text)
-        self.assertNotIn("Bin 2", text)
-        self.assertNotIn("Bin ", text)
-
-    def test_bin_line_uses_month_label(self):
-        sm = self._make_series_map([
-            ("2025-06-01", "2025-06-30", {"C": 2}),
-            ("2025-07-01", "2025-07-31", {"C": 3}),
-        ])
-        text = _format_trend_counts(sm)
-        self.assertIn("June 2025", text)
-        self.assertIn("July 2025", text)
+class TestCalendarLabelInstruction(unittest.TestCase):
 
     def test_calendar_label_instruction_in_prompt(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn('"Bin N"', prompt)
         self.assertIn("never", prompt.lower())
-
-    def test_zero_count_categories_omitted(self):
-        # Only C appears — A, L, M, P should not appear in output
-        sm = self._make_series_map([("2025-06-01", "2025-06-30", {"C": 4})])
-        text = _format_trend_counts(sm)
-        self.assertNotIn("L ", text)
-        self.assertNotIn("A ", text)
 
 
 # ---------------------------------------------------------------------------
@@ -718,7 +560,7 @@ class TestBuildPromptNoCap(unittest.TestCase):
     def test_all_why_notes_present_beyond_old_cap(self):
         # 50 distinct why-notes exceeds the old _MAX_WHY_NOTES = 40 cap.
         # All must appear in the assembled prompt.
-        entries = [_clamp("C", f"unique why note index {i}") for i in range(50)]
+        entries = [_threex("Why1", f"unique why note index {i}") for i in range(50)]
         game = _make_game(entries_per_path={"0": entries})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         for i in range(50):
@@ -732,7 +574,7 @@ class TestBuildPromptNoCap(unittest.TestCase):
             _make_game(
                 date=f"2025.0{(i % 9) + 1}.{(i // 9) * 10 + 1:02d}",
                 notes=f"game level note index {i}",
-                entries_per_path={"0": [_clamp("C")]},
+                entries_per_path={"0": [_threex("Why1")]},
             )
             for i in range(12)
         ]
@@ -855,56 +697,24 @@ class TestGenerateNarrativeThinkingGating(unittest.TestCase):
         return captured.get("thinking")
 
     def test_sonnet5_disables_thinking(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         self.assertEqual(self._run("claude-sonnet-5", game), {"type": "disabled"})
 
     def test_opus5_disables_thinking(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         self.assertEqual(self._run("claude-opus-5", game), {"type": "disabled"})
 
     def test_sonnet46_does_not_disable_thinking(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         self.assertIsNone(self._run("claude-sonnet-4-6", game))
 
     def test_opus47_does_not_disable_thinking(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         self.assertIsNone(self._run("claude-opus-4-7", game))
 
     def test_dated_sonnet5_variant_disables_thinking(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         self.assertEqual(self._run("claude-sonnet-5-20260901", game), {"type": "disabled"})
-
-
-# ---------------------------------------------------------------------------
-# CCT glossary — content and conditional emission
-# ---------------------------------------------------------------------------
-
-class TestCCTGlossary(unittest.TestCase):
-
-    def test_cct_glossary_appears_when_cct_data_present(self):
-        game = _make_game(entries_per_path={"0": [_cct("Checks")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("## Glossary — CCT", prompt)
-
-    def test_cct_glossary_threats_definition_verbatim(self):
-        game = _make_game(entries_per_path={"0": [_cct("Threats")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("forces the opponent to respond defensively on their very next turn", prompt)
-
-    def test_cct_glossary_checks_wording(self):
-        game = _make_game(entries_per_path={"0": [_cct("Checks")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("C — Checks: A checking move", prompt)
-
-    def test_cct_glossary_captures_wording(self):
-        game = _make_game(entries_per_path={"0": [_cct("Captures")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("C — Captures: A piece or square left undefended", prompt)
-
-    def test_cct_glossary_absent_when_no_cct_data(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertNotIn("## Glossary — CCT", prompt)
 
 
 # ---------------------------------------------------------------------------
@@ -942,8 +752,8 @@ class Test3x3StructureBlock(unittest.TestCase):
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn("GM Noël Studer", prompt)
 
-    def test_3x3_block_absent_when_no_3x3_data(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+    def test_3x3_block_absent_when_no_moments(self):
+        game = _make_game()
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertNotIn("## Why-note structure — 3x3", prompt)
 
@@ -1006,29 +816,22 @@ class Test3x3NarrativePromptBuilding(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# _SYSTEM_PROMPT — CCT disambiguation and bidirectional-framing rules
+# _SYSTEM_PROMPT — Skill column rules
 # ---------------------------------------------------------------------------
 
-class TestSystemPromptCCTRules(unittest.TestCase):
+class TestSystemPromptSkillColumnRules(unittest.TestCase):
 
     def _get_system_prompt(self) -> str:
-        return build_system_prompt({"CCT"}, _cl)
+        return build_system_prompt(_cl)
 
-    def test_letter_disambiguation_rule_present(self):
-        sp = self._get_system_prompt()
-        self.assertIn("never use a bare letter as shorthand", sp)
-        self.assertIn("Checks, Captures, Threats", sp)
+    def test_system_prompt_is_the_base_text(self):
+        self.assertEqual(self._get_system_prompt(), _SYSTEM_PROMPT.rstrip())
 
-    def test_bidirectional_framing_rule_present(self):
-        sp = self._get_system_prompt()
-        self.assertIn("A logged category can describe either side of the board", sp)
-        self.assertIn("do not assume an entry always means", sp)
-
-    def test_skill_column_forbids_clamp_labels(self):
+    def test_skill_column_forbids_category_labels(self):
         sp = self._get_system_prompt()
         self.assertIn("Do NOT use the logging method's category letters", sp)
-        self.assertNotIn("CLAMP", _SYSTEM_PROMPT)
-        self.assertNotIn("Use the exact CLAMP/CCT/3x3 category or question labels", sp)
+        self.assertNotIn("CLAMP", sp)
+        self.assertNotIn("CCT", sp)
 
     def test_skill_column_requires_generic_concept_labels(self):
         sp = self._get_system_prompt()
@@ -1078,7 +881,7 @@ class TestBulletAndLeadInDirectives(unittest.TestCase):
 class TestNarrativeMissingConfig(unittest.TestCase):
 
     def test_generate_narrative_empty_config_returns_failure(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         result = generate_narrative(
             [game],
             provider="anthropic",
@@ -1092,7 +895,7 @@ class TestNarrativeMissingConfig(unittest.TestCase):
         self.assertIn("config.json", result.text)
 
     def test_generate_narrative_none_config_returns_failure(self):
-        game = _make_game(entries_per_path={"0": [_clamp("C")]})
+        game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         result = generate_narrative(
             [game],
             provider="anthropic",
@@ -1210,8 +1013,8 @@ class TestBuildPromptExcludesOrphans(unittest.TestCase):
         'ghost note'."""
         game = _make_game(
             entries_per_path={
-                "0":     [_clamp("C", "real note")],
-                "99999": [_clamp("M", "ghost note")],   # orphan
+                "0":     [_threex("Why1", "real note")],
+                "99999": [_threex("Why4", "ghost note")],   # orphan
             },
         )
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
@@ -1224,21 +1027,16 @@ if __name__ == "__main__":
 
 
 # ---------------------------------------------------------------------------
-# Method-aware prompts — a prompt names only the methods in the data
+# A 3x3 prompt never names another method
 # ---------------------------------------------------------------------------
 
-_METHOD_TERMS = {
-    "CLAMP": ["CLAMP", "Loose Pieces", "Alignments", "Mobility Restrictions", "Passed Pawns"],
-    "CCT": ["CCT", "Captures", "Threats"],
-    "3x3": ["3x3", "Why1", "Why-question", "Studer"],
-}
+_OTHER_METHOD_TERMS = ["CLAMP", "CCT", "Loose Pieces", "Alignments", "Mobility Restrictions", "Passed Pawns"]
 
 
-class TestPromptsNameOnlyMethodsInUse(unittest.TestCase):
+class TestPromptsNameOnly3x3(unittest.TestCase):
 
-    def _prompts(self, entry_factory) -> tuple[str, str]:
-        """Return (system_prompt, user_prompt) for a single-method library."""
-        game = _make_game(entries_per_path={"0": [entry_factory()]})
+    def test_prompts_do_not_name_another_method(self):
+        game = _make_game(entries_per_path={"0": [_threex("Why1", "wanted to develop")]})
         user = build_prompt(
             [game], config=_CONFIG,
             get_tags_for_game=ChessLogStorageService.load_resolved_paths,
@@ -1254,32 +1052,22 @@ class TestPromptsNameOnlyMethodsInUse(unittest.TestCase):
                 get_tags_for_game=ChessLogStorageService.load_resolved_paths,
             )
             system = service.send_message.call_args[1]["system_prompt"]
-        return system, user
+        for term in _OTHER_METHOD_TERMS:
+            self.assertNotIn(term, system, f"{term!r} in system prompt")
+            self.assertNotIn(term, user, f"{term!r} in user prompt")
 
-    def _assert_names_only(self, method: str, system: str, user: str):
-        for other, terms in _METHOD_TERMS.items():
-            if other == method:
-                continue
-            for term in terms:
-                self.assertNotIn(term, system, f"{term!r} in system prompt for {method}-only data")
-                self.assertNotIn(term, user, f"{term!r} in user prompt for {method}-only data")
+    def test_every_config_prompt_is_free_of_other_methods(self):
+        def strings(node):
+            if isinstance(node, str):
+                yield node
+            elif isinstance(node, dict):
+                for v in node.values():
+                    yield from strings(v)
 
-    def test_3x3_only_prompt_does_not_name_clamp_or_cct(self):
-        system, user = self._prompts(lambda: _threex("Why1", "wanted to develop"))
-        self._assert_names_only("3x3", system, user)
-
-    def test_clamp_only_prompt_does_not_name_cct_or_3x3(self):
-        system, user = self._prompts(lambda: _clamp("C", "missed a check"))
-        self._assert_names_only("CLAMP", system, user)
-
-    def test_cct_only_prompt_does_not_name_clamp_or_3x3(self):
-        system, user = self._prompts(lambda: _cct("Checks", "missed a check"))
-        self._assert_names_only("CCT", system, user)
-        self.assertIn("Captures", system)  # the CCT letter note is still sent
-
-    def test_mixed_library_gets_each_methods_note(self):
-        system = build_system_prompt({"CLAMP", "CCT"}, _cl)
-        self.assertIn("Captures", system)
+        for key, value in _cl.items():
+            for text in strings(value):
+                for term in ("CLAMP", "CCT"):
+                    self.assertNotIn(term, text, f"prompts.chess_log.{key} names {term}")
 
 
 # ---------------------------------------------------------------------------
@@ -1293,14 +1081,14 @@ class TestPromptsSayLoggedNotTagged(unittest.TestCase):
     def test_built_prompts_contain_no_tag_wording(self):
         import re
         game = _make_game(entries_per_path={
-            "0": [_clamp("C", "missed a check")],
-            "0.0": [_cct("Checks", "missed a check")],
+            "0": [_threex("Why1", "missed a check")],
+            "0.0": [_threex("Why2", "missed a check")],
             "0.0.0": [_threex("Why1", "wanted to develop")],
         })
         user = build_prompt(
             [game], config=_CONFIG,
             get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        system = build_system_prompt({"CLAMP", "CCT", "3x3"}, _cl)
+        system = build_system_prompt(_cl)
         empty = build_prompt(
             [_make_game()], config=_CONFIG,
             get_tags_for_game=ChessLogStorageService.load_resolved_paths)

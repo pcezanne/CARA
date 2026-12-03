@@ -26,16 +26,17 @@ def _svc(config=None):
     return ChessLogHTMLService(config or _CONFIG)
 
 
-def _clamp_snap(move_label="1. e4", cats=("C",), why="a note", is_shallow=False):
-    entries = [{"preset": "CLAMP", "cat": c, "why": (why if c == cats[0] else "")} for c in cats]
+def _snap(move_label="1. e4", why="a note", shallow=False):
+    """A 3x3 row whose Why1 answer is *why* (Shallow-flagged when *shallow*)."""
+    entries = [{"preset": "3x3", "cat": "Why1", "why": why}]
     return TagRowSnapshot(
         move_label=move_label,
-        preset="CLAMP",
+        preset="3x3",
         entries=entries,
         fen=None,
         played_move=None,
         show_ignore=False,
-        is_shallow=is_shallow,
+        shallow_cats=frozenset({"Why1"}) if shallow else frozenset(),
     )
 
 
@@ -64,13 +65,13 @@ def _groups(snaps, header="White - Black * (2026.01.01 - 40 moves)"):
 # ---------------------------------------------------------------------------
 
 class TestEscaping(unittest.TestCase):
-    def test_lt_gt_amp_escaped_in_clamp_note(self):
-        snap = _clamp_snap(why="<b>A & B</b>")
+    def test_lt_gt_amp_escaped_in_answer(self):
+        snap = _snap(why="<b>A & B</b>")
         h = _svc().logged_moments_html(_groups([snap]))
         self.assertIn("&lt;b&gt;A &amp; B&lt;/b&gt;", h)
 
     def test_lt_gt_amp_escaped_in_move_label(self):
-        snap = _clamp_snap(move_label="1. <e4>")
+        snap = _snap(move_label="1. <e4>")
         h = _svc().logged_moments_html(_groups([snap]))
         self.assertIn("&lt;e4&gt;", h)
 
@@ -80,18 +81,18 @@ class TestEscaping(unittest.TestCase):
         self.assertIn("A &lt; B &amp; C &gt; D", h)
 
     def test_lt_gt_amp_escaped_in_game_header(self):
-        groups = [{"header": "A & B < C > D 1-0 (2026 - 30 moves)", "rows": [_clamp_snap()]}]
+        groups = [{"header": "A & B < C > D 1-0 (2026 - 30 moves)", "rows": [_snap()]}]
         h = _svc().logged_moments_html(groups)
         self.assertIn("A &amp; B &lt; C &gt; D", h)
 
     def test_plain_text_flavor_has_no_html_tags_when_no_special_chars(self):
-        snap = _clamp_snap(why="a plain note")
+        snap = _snap(why="a plain note")
         plain = _svc().logged_moments_plain(_groups([snap]))
         self.assertNotIn("<", plain)
         self.assertNotIn(">", plain)
 
     def test_special_chars_escaped_in_html_literal_in_plain(self):
-        snap = _clamp_snap(why="<b>bold</b> & rest")
+        snap = _snap(why="<b>bold</b> & rest")
         html_out = _svc().logged_moments_html(_groups([snap]))
         plain_out = _svc().logged_moments_plain(_groups([snap]))
         self.assertIn("&lt;", html_out)
@@ -104,25 +105,25 @@ class TestEscaping(unittest.TestCase):
 class TestFigurinesAndDashes(unittest.TestCase):
     def test_figurines_encoded_as_ncr_in_html(self):
         # ♘ (U+2658) must appear as the numeric character reference in HTML
-        snap = _clamp_snap(why="Knight ♘ on f3")
+        snap = _snap(why="Knight ♘ on f3")
         h = _svc().logged_moments_html(_groups([snap]))
         self.assertIn("&#9816;", h)
         self.assertNotIn("♘", h)
 
     def test_en_dash_encoded_as_ncr_in_html(self):
-        snap = _clamp_snap(why="moves 10–20")
+        snap = _snap(why="moves 10–20")
         h = _svc().logged_moments_html(_groups([snap]))
         self.assertIn("&#8211;", h)
         self.assertNotIn("–", h)
 
     def test_em_dash_encoded_as_ncr_in_html(self):
-        snap = _clamp_snap(why="idea — but")
+        snap = _snap(why="idea — but")
         h = _svc().logged_moments_html(_groups([snap]))
         self.assertIn("&#8212;", h)
         self.assertNotIn("—", h)
 
     def test_non_ascii_in_plain_text_is_real_character(self):
-        snap = _clamp_snap(why="Knight ♘ on f3")
+        snap = _snap(why="Knight ♘ on f3")
         plain = _svc().logged_moments_plain(_groups([snap]))
         self.assertIn("♘", plain)
 
@@ -184,17 +185,17 @@ class TestChips3x3(unittest.TestCase):
         self.assertNotIn("#1d4ed8", h)
 
 # ---------------------------------------------------------------------------
-# 9: Chips — CLAMP/CCT
+# 9: Chips on a single answer
 # ---------------------------------------------------------------------------
 
-class TestChipsCLAMPCCT(unittest.TestCase):
-    def test_shallow_chip_on_clamp_row(self):
-        snap = _clamp_snap(is_shallow=True)
+class TestChipOnAnAnswer(unittest.TestCase):
+    def test_shallow_chip_on_flagged_answer(self):
+        snap = _snap(shallow=True)
         h = _svc().logged_moments_html(_groups([snap]))
         self.assertIn("#9a4400", h)
 
     def test_no_chip_when_not_shallow(self):
-        snap = _clamp_snap(is_shallow=False)
+        snap = _snap(shallow=False)
         h = _svc().logged_moments_html(_groups([snap]))
         self.assertNotIn("#9a4400", h)
         self.assertNotIn("#1d4ed8", h)
@@ -204,36 +205,12 @@ class TestChipsCLAMPCCT(unittest.TestCase):
             "shallow": {"text": "MyShallow"},
             "vague_lesson": {"text": "MyVague"},
         }}}}}
-        snap = _clamp_snap(is_shallow=True)
+        snap = _snap(shallow=True)
         h = ChessLogHTMLService(config).logged_moments_html(_groups([snap]))
         self.assertIn("MyShallow", h)
 
 # ---------------------------------------------------------------------------
-# 10: Multiple categories CLAMP
 # ---------------------------------------------------------------------------
-
-class TestMultipleCategories(unittest.TestCase):
-    def test_two_clamp_cats_space_separated(self):
-        snap = _clamp_snap(cats=("C", "L"), why="note")
-        h = _svc().logged_moments_html(_groups([snap]))
-        self.assertIn("C L", h)
-
-    def test_cct_full_names(self):
-        entries = [
-            {"preset": "CCT", "cat": "Checks", "why": "note"},
-            {"preset": "CCT", "cat": "Threats", "why": ""},
-        ]
-        snap = TagRowSnapshot(
-            move_label="5. Nf3",
-            preset="CCT",
-            entries=entries,
-            fen=None,
-            played_move=None,
-            show_ignore=False,
-        )
-        h = _svc().logged_moments_html(_groups([snap]))
-        self.assertIn("Checks", h)
-        self.assertIn("Threats", h)
 
 # ---------------------------------------------------------------------------
 # 11: Game header and <hr> placement
@@ -242,7 +219,7 @@ class TestMultipleCategories(unittest.TestCase):
 class TestGameHeaderAndHr(unittest.TestCase):
     def test_game_header_in_h3(self):
         header = "Alice - Bob 1-0 (2026.01.01 - 30 moves)"
-        groups = [{"header": header, "rows": [_clamp_snap()]}]
+        groups = [{"header": header, "rows": [_snap()]}]
         h = _svc().logged_moments_html(groups)
         self.assertIn(header, h)
         self.assertIn("<h3 ", h)
@@ -250,19 +227,19 @@ class TestGameHeaderAndHr(unittest.TestCase):
     def test_no_hr_at_start(self):
         # logged_moments_html puts a report-header <hr> before any game group;
         # no additional <hr> should precede the first game's <h3>
-        groups = _groups([_clamp_snap()])
+        groups = _groups([_snap()])
         h = _svc().logged_moments_html(groups)
         # Only the report-header <hr> exists (one game → no inter-game <hr>)
         self.assertEqual(h.count("<hr>"), 1)
 
     def test_no_hr_at_end(self):
-        groups = _groups([_clamp_snap()])
+        groups = _groups([_snap()])
         h = _svc().logged_moments_html(groups)
         self.assertFalse(h.rstrip().endswith("<hr>"))
 
     def test_hr_between_two_games(self):
-        g1 = {"header": "G1 header", "rows": [_clamp_snap("1. e4")]}
-        g2 = {"header": "G2 header", "rows": [_clamp_snap("2. d4")]}
+        g1 = {"header": "G1 header", "rows": [_snap("1. e4")]}
+        g2 = {"header": "G2 header", "rows": [_snap("2. d4")]}
         h = _svc().logged_moments_html([g1, g2])
         # The inter-game <hr> must appear between the two game headers
         idx_g1 = h.index("G1 header")
@@ -272,27 +249,35 @@ class TestGameHeaderAndHr(unittest.TestCase):
 
     def test_no_hr_between_moments_same_game(self):
         # Multiple moments in one game: no <hr> after the first <h3>
-        snaps = [_clamp_snap("1. e4"), _clamp_snap("3. Bb5")]
+        snaps = [_snap("1. e4"), _snap("3. Bb5")]
         h = _svc().logged_moments_html(_groups(snaps))
         idx_h3 = h.index("<h3 ")
         self.assertNotIn("<hr>", h[idx_h3:])
 
 # ---------------------------------------------------------------------------
-# 12: CLAMP no-note row
+# 12: Row without an answer
 # ---------------------------------------------------------------------------
 
-class TestNoNote(unittest.TestCase):
-    def test_empty_note_no_paragraph(self):
-        snap = _clamp_snap(why="")
+class TestNoAnswerRow(unittest.TestCase):
+    def test_empty_answer_no_answer_paragraph(self):
+        snap = _snap(why="")
         h = _svc().logged_moments_html(_groups([snap]))
-        # Move line present, no second <p> with content after it
+        # Move line and the four questions present; no answer paragraph for the blank Why1
         self.assertIn("<strong>1. e4</strong>", h)
-        # No <p></p> or <p> with just whitespace after the move
         import re
         paras = re.findall(r"<p>(.*?)</p>", h)
-        # The only para should contain the move line itself
         empty = [p for p in paras if not p.strip()]
         self.assertEqual(empty, [])
+        self.assertEqual(len(paras), 1 + len(THREE_BY_THREE_PROMPTS))
+
+class TestNoNote3x3(unittest.TestCase):
+    def test_blank_answers_add_no_empty_paragraph(self):
+        import re
+        snap = _3x3_snap(answers={"Why1": "", "Why2": "", "Why3": "", "Why4": ""})
+        h = _svc().logged_moments_html(_groups([snap]))
+        self.assertIn("<strong>3. Bb5</strong>", h)
+        self.assertEqual([p for p in re.findall(r"<p>(.*?)</p>", h) if not p.strip()], [])
+
 
 # ---------------------------------------------------------------------------
 # 13: 3x3 question labels
@@ -359,7 +344,7 @@ class TestNarrativeTable(unittest.TestCase):
 
 class TestNewlinesInNotes(unittest.TestCase):
     def test_newline_in_clamp_note_becomes_br(self):
-        snap = _clamp_snap(why="line one\nline two")
+        snap = _snap(why="line one\nline two")
         h = _svc().logged_moments_html(_groups([snap]))
         self.assertIn("<br>", h)
         self.assertIn("line one", h)
@@ -377,26 +362,26 @@ class TestNewlinesInNotes(unittest.TestCase):
 class TestNarrativeHeaderLines(unittest.TestCase):
     def test_narrative_html_header_player_source_counts(self):
         h = _svc().narrative_html(
-            "Alice", "62-game CLAMP", "## Heading\n\nBody.",
+            "Alice", "62-game library", "## Heading\n\nBody.",
             n_games=62, g_games=47, m_moments=120, s_flagged=115,
             generated_at="2026-10-31 14:22",
             model_label="claude-sonnet-4-6",
         )
         self.assertIn("Chess Log &#8212; Narrative Summary", h)
         self.assertIn("Player: Alice", h)
-        self.assertIn("Source: 62-game CLAMP", h)
+        self.assertIn("Source: 62-game library", h)
         self.assertIn("62 games", h)
         self.assertIn("47 with logged moments", h)
         self.assertIn("120 moments", h)
-        self.assertIn("115 Shallow", h)
+        self.assertIn("115 Shallow/Vague", h)
         self.assertNotIn("not flagged", h)
         self.assertIn("Generated: 2026-10-31 14:22", h)
         self.assertIn("AI model: claude-sonnet-4-6", h)
 
-    def test_has_3x3_produces_shallow_vague_label(self):
+    def test_flagged_count_uses_the_shallow_vague_label(self):
         h = _svc().narrative_html(
-            "Alice", "CLAMP + 3x3", "## Summary\n\nText.",
-            n_games=10, g_games=8, m_moments=25, s_flagged=5, has_3x3=True,
+            "Alice", "my-library", "## Summary\n\nText.",
+            n_games=10, g_games=8, m_moments=25, s_flagged=5,
             generated_at="2026-11-01 10:00",
             model_label="claude-sonnet-4-6",
         )
@@ -404,7 +389,7 @@ class TestNarrativeHeaderLines(unittest.TestCase):
 
     def test_check_logs_html_header_source_model_generated(self):
         h = _svc().check_logs_html(
-            _groups([_clamp_snap()]),
+            _groups([_snap()]),
             source_label="my-library",
             model_label="claude-haiku-4-5",
             generated_at="2026-10-31 10:00",
@@ -415,7 +400,7 @@ class TestNarrativeHeaderLines(unittest.TestCase):
         self.assertIn("Generated: 2026-10-31 10:00", h)
 
     def test_logged_moments_html_title(self):
-        h = _svc().logged_moments_html(_groups([_clamp_snap()]))
+        h = _svc().logged_moments_html(_groups([_snap()]))
         self.assertIn("Chess Log &#8212; Logged Moments", h)
 
 
@@ -425,13 +410,13 @@ class TestNarrativeHeaderLines(unittest.TestCase):
 
 class TestPlainText(unittest.TestCase):
     def test_plain_text_has_no_html_tags(self):
-        snap = _clamp_snap(why="a plain note")
+        snap = _snap(why="a plain note")
         plain = _svc().logged_moments_plain(_groups([snap]))
         self.assertNotIn("<", plain)
         self.assertNotIn(">", plain)
 
     def test_html_has_escaped_special_chars_plain_has_literal(self):
-        snap = _clamp_snap(why="<bad> & stuff")
+        snap = _snap(why="<bad> & stuff")
         html_out = _svc().logged_moments_html(_groups([snap]))
         plain_out = _svc().logged_moments_plain(_groups([snap]))
         self.assertIn("&lt;", html_out)
@@ -439,7 +424,7 @@ class TestPlainText(unittest.TestCase):
 
     def test_check_logs_plain_header_lines(self):
         plain = _svc().check_logs_plain(
-            _groups([_clamp_snap()]),
+            _groups([_snap()]),
             source_label="src", model_label="m", generated_at="2026-01-01 10:00",
         )
         self.assertIn("Chess Log — Check Logs", plain)
@@ -448,7 +433,7 @@ class TestPlainText(unittest.TestCase):
 
     def test_logged_moments_plain_has_game_header(self):
         header = "White - Black 1-0 (2026.01.01 - 30 moves)"
-        groups = [{"header": header, "rows": [_clamp_snap()]}]
+        groups = [{"header": header, "rows": [_snap()]}]
         plain = _svc().logged_moments_plain(groups)
         self.assertIn(header, plain)
 
@@ -604,7 +589,7 @@ class TestHtmlDocumentWrapper(unittest.TestCase):
     """_wrap_html_document wraps body in a full UTF-8 document and NCR-encodes non-ASCII."""
 
     def _html(self, why="ok"):
-        snap = _clamp_snap(why=why)
+        snap = _snap(why=why)
         return _svc().logged_moments_html(_groups([snap]))
 
     def test_html_is_complete_document(self):
@@ -615,7 +600,7 @@ class TestHtmlDocumentWrapper(unittest.TestCase):
 
     def test_html_is_ascii_only(self):
         # Notes with figurine, em dash, and middle dot — all converted to NCR
-        snap = _clamp_snap(why="♘ — ·")
+        snap = _snap(why="♘ — ·")
         h = _svc().logged_moments_html(_groups([snap]))
         h.encode("ascii")  # raises UnicodeEncodeError if any non-ASCII survives
 
@@ -639,16 +624,16 @@ class TestHtmlDocumentWrapper(unittest.TestCase):
         self.assertNotIn("♘", h)
 
     def test_non_ascii_in_plain_text_stays_real(self):
-        snap = _clamp_snap(why="Knight ♘")
+        snap = _snap(why="Knight ♘")
         plain = _svc().logged_moments_plain(_groups([snap]))
         self.assertIn("♘", plain)
 
     def test_check_logs_html_has_meta_charset(self):
-        h = _svc().check_logs_html(_groups([_clamp_snap()]))
+        h = _svc().check_logs_html(_groups([_snap()]))
         self.assertIn('<meta charset="utf-8">', h)
 
-    def test_charts_log_html_has_meta_charset(self):
-        h = _svc().charts_log_html("Player", "src", [], "", [])
+    def test_report_html_has_meta_charset(self):
+        h = _svc().report_html("Player", "src", "", [])
         self.assertIn('<meta charset="utf-8">', h)
 
 
@@ -724,7 +709,7 @@ class TestHeadingMargins(unittest.TestCase):
     _H3_STYLE = "margin-top:1.2em;font-weight:bold;font-size:1.2em"
 
     def test_game_header_h3_has_correct_style(self):
-        groups = [{"header": "Game header", "rows": [_clamp_snap()]}]
+        groups = [{"header": "Game header", "rows": [_snap()]}]
         h = _svc().logged_moments_html(groups)
         self.assertIn(f'style="{self._H3_STYLE}"', h)
 
@@ -735,16 +720,16 @@ class TestHeadingMargins(unittest.TestCase):
         self.assertIn("font-size:1.2em", h)
 
     def test_report_title_h2_has_correct_style(self):
-        h = _svc().logged_moments_html(_groups([_clamp_snap()]))
+        h = _svc().logged_moments_html(_groups([_snap()]))
         self.assertIn(f'style="{self._H2_STYLE}"', h)
 
     def test_h3_text_wrapped_in_strong(self):
-        groups = [{"header": "Game header", "rows": [_clamp_snap()]}]
+        groups = [{"header": "Game header", "rows": [_snap()]}]
         h = _svc().logged_moments_html(groups)
         self.assertIn("<strong>Game header</strong>", h)
 
     def test_h2_text_wrapped_in_strong(self):
-        h = _svc().logged_moments_html(_groups([_clamp_snap()]))
+        h = _svc().logged_moments_html(_groups([_snap()]))
         self.assertIn("<strong>Chess Log &#8212; Logged Moments</strong>", h)
 
     def test_no_double_style_on_h3_with_id(self):

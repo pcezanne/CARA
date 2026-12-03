@@ -43,12 +43,6 @@ def make_game_controller_mock(game_model: MagicMock) -> MagicMock:
     return gc
 
 
-def make_user_settings_mock(active_preset="CLAMP") -> MagicMock:
-    uss = MagicMock()
-    uss.get_chess_log.return_value = {"active_preset": active_preset}
-    return uss
-
-
 def make_controller(game=None, active_path=(), user_settings_service=None) -> tuple[ChessLogController, MagicMock]:
     gm = make_game_model_mock(game, active_path)
     gc = make_game_controller_mock(gm)
@@ -58,33 +52,6 @@ def make_controller(game=None, active_path=(), user_settings_service=None) -> tu
     return ctrl, gm
 
 
-class TestPresetAccessors(unittest.TestCase):
-    def test_get_active_preset_reads_from_user_settings(self):
-        uss = make_user_settings_mock(active_preset="CCT")
-        ctrl, _ = make_controller(user_settings_service=uss)
-        self.assertEqual(ctrl.get_active_preset(), "CCT")
-
-    def test_get_active_preset_defaults_to_3x3_when_no_service(self):
-        ctrl, _ = make_controller(user_settings_service=None)
-        self.assertEqual(ctrl.get_active_preset(), "3x3")
-
-    def test_get_active_preset_defaults_to_3x3_when_key_missing(self):
-        uss = MagicMock()
-        uss.get_chess_log.return_value = {}  # chess_log key exists but active_preset missing
-        ctrl, _ = make_controller(user_settings_service=uss)
-        self.assertEqual(ctrl.get_active_preset(), "3x3")
-
-    def test_get_active_preset_coerces_unknown_preset_to_3x3(self):
-        uss = make_user_settings_mock(active_preset="Custom")
-        ctrl, _ = make_controller(user_settings_service=uss)
-        self.assertEqual(ctrl.get_active_preset(), "3x3")
-
-    def test_get_active_preset_keeps_saved_clamp(self):
-        uss = make_user_settings_mock(active_preset="CLAMP")
-        ctrl, _ = make_controller(user_settings_service=uss)
-        self.assertEqual(ctrl.get_active_preset(), "CLAMP")
-
-
 class TestAddMomentBelowCap(unittest.TestCase):
     def test_add_first_moment(self):
         game = make_game()
@@ -92,7 +59,7 @@ class TestAddMomentBelowCap(unittest.TestCase):
         ctrl._cached_game_id = id(game)
 
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            result = ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "M", "why": ""}])
+            result = ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why4", "why": ""}])
 
         self.assertTrue(result)
         self.assertEqual(ChessLogStorageService.count_tags(ctrl._cached_paths_data), 1)
@@ -104,7 +71,7 @@ class TestAddMomentBelowCap(unittest.TestCase):
         for path_key in ("0", "0.0", "0.0.0"):
             with patch("app.controllers.chess_log_controller.encode_path", return_value=path_key):
                 self.assertTrue(
-                    ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "L", "why": ""}])
+                    ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why2", "why": ""}])
                 )
         self.assertEqual(ChessLogStorageService.count_tags(ctrl._cached_paths_data), 3)
 
@@ -114,7 +81,7 @@ class TestAddMomentBelowCap(unittest.TestCase):
 
     def test_no_active_game_returns_false(self):
         ctrl, _ = make_controller(game=None)
-        self.assertFalse(ctrl.add_moment_at_active_path([{"preset": "CCT", "cat": "C", "why": ""}]))
+        self.assertFalse(ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": ""}]))
 
 
 class TestAddMomentNagRemoved(unittest.TestCase):
@@ -125,9 +92,9 @@ class TestAddMomentNagRemoved(unittest.TestCase):
         ctrl, _ = make_controller(game)
         ctrl._cached_game_id = id(game)
         ctrl._cached_paths_data = {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "M")],
-            "0.0": [ChessLogStorageService.make_entry("CLAMP", "L")],
-            "0.0.0": [ChessLogStorageService.make_entry("CCT", "C")],
+            "0": [ChessLogStorageService.make_entry("3x3", "Why4")],
+            "0.0": [ChessLogStorageService.make_entry("3x3", "Why2")],
+            "0.0.0": [ChessLogStorageService.make_entry("3x3", "Why1")],
         }
         return ctrl
 
@@ -135,7 +102,7 @@ class TestAddMomentNagRemoved(unittest.TestCase):
         ctrl = self._ctrl_with_three_moments()
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0.0.0.0"), \
              patch("app.views.dialogs.confirmation_dialog.ConfirmationDialog.show_confirmation") as mock_dlg:
-            result = ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "P", "why": ""}])
+            result = ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": ""}])
         self.assertTrue(result)
         self.assertEqual(ChessLogStorageService.count_tags(ctrl._cached_paths_data), 4)
         mock_dlg.assert_not_called()
@@ -143,10 +110,11 @@ class TestAddMomentNagRemoved(unittest.TestCase):
     def test_adding_to_existing_path_succeeds(self):
         ctrl = self._ctrl_with_three_moments()
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0.0"):
-            result = ctrl.add_moment_at_active_path([{"preset": "CCT", "cat": "T", "why": ""}])
+            result = ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why3", "why": ""}])
         self.assertTrue(result)
         self.assertEqual(ChessLogStorageService.count_tags(ctrl._cached_paths_data), 3)
-        self.assertEqual(len(ctrl._cached_paths_data["0.0"]), 2)
+        # Same preset at the same path: the new answers replace the old ones.
+        self.assertEqual([e["cat"] for e in ctrl._cached_paths_data["0.0"]], ["Why3"])
 
 
 class TestShouldConfirmExtraMoment(unittest.TestCase):
@@ -157,9 +125,9 @@ class TestShouldConfirmExtraMoment(unittest.TestCase):
         ctrl, gm = make_controller(game)
         ctrl._cached_game_id = id(game)
         ctrl._cached_paths_data = {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "M")],
-            "0.0": [ChessLogStorageService.make_entry("CLAMP", "L")],
-            "0.0.0": [ChessLogStorageService.make_entry("CCT", "C")],
+            "0": [ChessLogStorageService.make_entry("3x3", "Why4")],
+            "0.0": [ChessLogStorageService.make_entry("3x3", "Why2")],
+            "0.0.0": [ChessLogStorageService.make_entry("3x3", "Why1")],
         }
         return ctrl, gm
 
@@ -209,8 +177,8 @@ class TestShouldConfirmExtraMoment(unittest.TestCase):
         ctrl, gm = make_controller(game)
         ctrl._cached_game_id = id(game)
         ctrl._cached_paths_data = {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "M")],
-            "0.0": [ChessLogStorageService.make_entry("CLAMP", "L")],
+            "0": [ChessLogStorageService.make_entry("3x3", "Why4")],
+            "0.0": [ChessLogStorageService.make_entry("3x3", "Why2")],
         }
         gm.get_active_path.return_value = ()
         with patch("app.controllers.chess_log_controller.encode_path", return_value="fresh"), \
@@ -235,7 +203,7 @@ class TestShouldConfirmExtraMoment(unittest.TestCase):
         gm.get_active_path.return_value = ()
         with patch("app.controllers.chess_log_controller.encode_path", return_value="fresh"), \
              patch("app.views.dialogs.confirmation_dialog.ConfirmationDialog.show_confirmation") as mock_dlg:
-            ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "A", "why": ""}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why3", "why": ""}])
         mock_dlg.assert_not_called()
 
 
@@ -257,7 +225,7 @@ class TestStep3ClearedGameLog(unittest.TestCase):
         gm.active_game = game
 
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0.0.0"):
-            ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "M", "why": ""}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why4", "why": ""}])
         ctrl.save_games([game])
         self.assertTrue(game.has_chess_log_tags, "precondition: saved moment sets True")
 
@@ -265,7 +233,7 @@ class TestStep3ClearedGameLog(unittest.TestCase):
         self.assertFalse(game.has_chess_log_tags, "clear sets False immediately")
 
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0.0"):
-            ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "new"}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": "new"}])
 
         self.assertTrue(
             game.has_chess_log_tags,
@@ -283,7 +251,7 @@ class TestStep3ClearedGameLog(unittest.TestCase):
         self.assertFalse(game.has_chess_log_tags, "precondition: new game starts False")
 
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "M", "why": ""}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why4", "why": ""}])
 
         self.assertTrue(
             game.has_chess_log_tags,
@@ -303,18 +271,18 @@ class TestGetEntriesAtActivePath(unittest.TestCase):
         game = make_game()
         ctrl, _ = make_controller(game)
         ctrl._cached_game_id = id(game)
-        entry = ChessLogStorageService.make_entry("CLAMP", "M")
+        entry = ChessLogStorageService.make_entry("3x3", "Why4")
         ctrl._cached_paths_data = {"0": [entry]}
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
             result = ctrl.get_entries_at_active_path()
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["cat"], "M")
+        self.assertEqual(result[0]["cat"], "Why4")
 
     def test_returns_copy_not_reference(self):
         game = make_game()
         ctrl, _ = make_controller(game)
         ctrl._cached_game_id = id(game)
-        ctrl._cached_paths_data = {"0": [ChessLogStorageService.make_entry("CLAMP", "C")]}
+        ctrl._cached_paths_data = {"0": [ChessLogStorageService.make_entry("3x3", "Why1")]}
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
             result = ctrl.get_entries_at_active_path()
         result.clear()
@@ -327,27 +295,26 @@ class TestRetagSamePresetReplaces(unittest.TestCase):
         ctrl, _ = make_controller(game)
         ctrl._cached_game_id = id(game)
         ctrl._cached_paths_data = {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "M")],
+            "0": [ChessLogStorageService.make_entry("3x3", "Why4")],
         }
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": ""}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": ""}])
         entries = ctrl._cached_paths_data["0"]
         self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["cat"], "C")
+        self.assertEqual(entries[0]["cat"], "Why1")
 
-    def test_retag_different_preset_preserves_existing(self):
+    def test_retag_keeps_an_ignored_preset_entry_at_the_same_path(self):
+        """An entry of another preset (CLAMP from an earlier version) is hidden but never deleted."""
         game = make_game()
         ctrl, _ = make_controller(game)
         ctrl._cached_game_id = id(game)
         ctrl._cached_paths_data = {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "M")],
+            "0": [ChessLogStorageService.make_entry("CLAMP", "M", "old note")],
         }
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            ctrl.add_moment_at_active_path([{"preset": "CCT", "cat": "Threats", "why": ""}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why3", "why": ""}])
         entries = ctrl._cached_paths_data["0"]
-        self.assertEqual(len(entries), 2)
-        presets = {e["preset"] for e in entries}
-        self.assertEqual(presets, {"CLAMP", "CCT"})
+        self.assertEqual({e["preset"] for e in entries}, {"CLAMP", "3x3"})
 
     def test_retag_still_counts_as_one_moment(self):
         """Re-tagging an existing path doesn't increase the moment count."""
@@ -355,10 +322,10 @@ class TestRetagSamePresetReplaces(unittest.TestCase):
         ctrl, _ = make_controller(game)
         ctrl._cached_game_id = id(game)
         ctrl._cached_paths_data = {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "M")],
+            "0": [ChessLogStorageService.make_entry("3x3", "Why4")],
         }
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": ""}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": ""}])
         self.assertEqual(ChessLogStorageService.count_tags(ctrl._cached_paths_data), 1)
 
 
@@ -366,7 +333,7 @@ class TestCacheReloadOnGameChange(unittest.TestCase):
     def test_cache_reloads_when_game_changes(self):
         game2 = make_game(game_number=2)
         ChessLogStorageService.store_tags(
-            game2, {"0": [ChessLogStorageService.make_entry("CLAMP", "P")]}
+            game2, {"0": [ChessLogStorageService.make_entry("3x3", "Why1")]}
         )
         ctrl, gm = make_controller(game=None)
 
@@ -386,7 +353,7 @@ class TestCacheReloadOnGameChange(unittest.TestCase):
         game = make_game()
         ctrl, gm = make_controller(game)
         ctrl._cached_game_id = id(game)
-        ctrl._cached_paths_data = {"0": [ChessLogStorageService.make_entry("CCT", "C")]}
+        ctrl._cached_paths_data = {"0": [ChessLogStorageService.make_entry("3x3", "Why1")]}
 
         gm.active_game = None
         ctrl._on_active_game_changed(None)
@@ -399,7 +366,7 @@ class TestGameHasAnyTags(unittest.TestCase):
         game = make_game()
         ctrl, _ = make_controller(game)
         ctrl._cached_game_id = id(game)
-        ctrl._cached_paths_data = {"0": [ChessLogStorageService.make_entry("CLAMP", "C")]}
+        ctrl._cached_paths_data = {"0": [ChessLogStorageService.make_entry("3x3", "Why1")]}
         self.assertTrue(ctrl.game_has_any_tags())
 
     def test_false_when_cache_empty(self):
@@ -436,18 +403,18 @@ class TestMultiGameCache(unittest.TestCase):
         (resolved copy — not the raw dict reference)."""
         game = make_game(1)
         ctrl, _ = self._make_ctrl(game)
-        entry = ChessLogStorageService.make_entry("CLAMP", "C")
+        entry = ChessLogStorageService.make_entry("3x3", "Why1")
         ctrl._cached_paths_data = {"0": [entry]}
         result = ctrl.get_tags_for_game(game)
         # Returns a resolved copy; verify the expected entry is present.
         self.assertIn("0", result)
-        self.assertEqual(result["0"][0]["cat"], "C")
+        self.assertEqual(result["0"][0]["cat"], "Why1")
 
     def test_get_tags_for_game_inactive_loads_and_caches(self):
         game_a = make_game(1)
         game_b = make_game(2)
         ChessLogStorageService.store_tags(
-            game_b, {"0": [ChessLogStorageService.make_entry("CCT", "C")]}, {}
+            game_b, {"0": [ChessLogStorageService.make_entry("3x3", "Why1")]}, {}
         )
         ctrl, _ = self._make_ctrl(game_a)
         result = ctrl.get_tags_for_game(game_b)
@@ -459,7 +426,7 @@ class TestMultiGameCache(unittest.TestCase):
         game_b = make_game(2)
         ctrl, _ = self._make_ctrl(game_a)
         ctrl.replace_entries_at_path_for_game(
-            game_b, "0", "CLAMP", [{"preset": "CLAMP", "cat": "P", "why": ""}]
+            game_b, "0", "3x3", [{"preset": "3x3", "cat": "Why1", "why": ""}]
         )
         self.assertIn(id(game_b), ctrl._multi_cache)
         self.assertIn("0", ctrl._multi_cache[id(game_b)])
@@ -477,8 +444,8 @@ class TestIgnoreShallowPreservation(unittest.TestCase):
         game_b = make_game(2)
         ctrl, _ = make_controller(game_a)
         ctrl._cached_game_id = id(game_a)
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "note", ignore_shallow=True)
-        ctrl.replace_entries_at_path_for_game(game_b, "0", "CLAMP", [entry])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "note", ignore_shallow=True)
+        ctrl.replace_entries_at_path_for_game(game_b, "0", "3x3", [entry])
         result = ctrl._multi_cache[id(game_b)]["0"]
         self.assertTrue(result[0].get("ignore_shallow"))
 
@@ -492,8 +459,8 @@ class TestShallowFlagPersistence(unittest.TestCase):
         ctrl._cached_game_id = id(game)
         gm.active_game = game
 
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "note", is_shallow=True)
-        ctrl.replace_entries_at_path_for_game(game, "0", "CLAMP", [entry])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "note", is_shallow=True)
+        ctrl.replace_entries_at_path_for_game(game, "0", "3x3", [entry])
         ctrl.save_games([game])
 
         loaded = ChessLogStorageService.load_tags(game)
@@ -505,8 +472,8 @@ class TestShallowFlagPersistence(unittest.TestCase):
         ctrl._cached_game_id = id(game)
         gm.active_game = game
 
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "note", ignore_shallow=True)
-        ctrl.replace_entries_at_path_for_game(game, "0", "CLAMP", [entry])
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "note", ignore_shallow=True)
+        ctrl.replace_entries_at_path_for_game(game, "0", "3x3", [entry])
         ctrl.save_games([game])
 
         loaded = ChessLogStorageService.load_tags(game)
@@ -520,11 +487,11 @@ class TestShallowFlagPersistence(unittest.TestCase):
         ctrl._cached_game_id = id(game_a)
         gm.active_game = game_a
 
-        entry_a = ChessLogStorageService.make_entry("CLAMP", "M", "active-note", is_shallow=True)
-        ctrl.replace_entries_at_path_for_game(game_a, "0", "CLAMP", [entry_a])
+        entry_a = ChessLogStorageService.make_entry("3x3", "Why4", "active-note", is_shallow=True)
+        ctrl.replace_entries_at_path_for_game(game_a, "0", "3x3", [entry_a])
 
-        entry_b = ChessLogStorageService.make_entry("CCT", "Checks", "inactive-note", ignore_shallow=True)
-        ctrl.replace_entries_at_path_for_game(game_b, "0", "CCT", [entry_b])
+        entry_b = ChessLogStorageService.make_entry("3x3", "Why1", "inactive-note", ignore_shallow=True)
+        ctrl.replace_entries_at_path_for_game(game_b, "0", "3x3", [entry_b])
 
         saved, failed = ctrl.save_games([game_a, game_b])
         self.assertEqual(saved, 2)
@@ -547,9 +514,9 @@ class TestNagRoundTrip(unittest.TestCase):
 
         # Three moments to put us at the threshold
         ctrl._cached_paths_data = {
-            "0":     [ChessLogStorageService.make_entry("CLAMP", "M")],
-            "0.0":   [ChessLogStorageService.make_entry("CLAMP", "L")],
-            "0.0.0": [ChessLogStorageService.make_entry("CCT",   "C")],
+            "0":     [ChessLogStorageService.make_entry("3x3", "Why4")],
+            "0.0":   [ChessLogStorageService.make_entry("3x3", "Why2")],
+            "0.0.0": [ChessLogStorageService.make_entry("3x3",   "Why1")],
         }
 
         # Trigger the nag for a fourth new path — sets _nag_shown_by_game[id(game)]
@@ -598,11 +565,11 @@ class TestIdentityKeyingCrossDatabase(unittest.TestCase):
 
         # Tag game_a via replace_entries_at_path_for_game (inactive game path)
         ctrl.replace_entries_at_path_for_game(
-            game_a, "0", "CLAMP", [{"preset": "CLAMP", "cat": "M", "why": "a-tag"}]
+            game_a, "0", "3x3", [{"preset": "3x3", "cat": "Why4", "why": "a-tag"}]
         )
         # Tag game_b with a different category
         ctrl.replace_entries_at_path_for_game(
-            game_b, "0", "CLAMP", [{"preset": "CLAMP", "cat": "P", "why": "b-tag"}]
+            game_b, "0", "3x3", [{"preset": "3x3", "cat": "Why1", "why": "b-tag"}]
         )
 
         # Two distinct slots must exist
@@ -613,8 +580,8 @@ class TestIdentityKeyingCrossDatabase(unittest.TestCase):
         # Each slot must contain its own data, not the other's
         tags_a = ctrl.get_tags_for_game(game_a)
         tags_b = ctrl.get_tags_for_game(game_b)
-        self.assertEqual(tags_a["0"][0]["cat"], "M")
-        self.assertEqual(tags_b["0"][0]["cat"], "P")
+        self.assertEqual(tags_a["0"][0]["cat"], "Why4")
+        self.assertEqual(tags_b["0"][0]["cat"], "Why1")
 
     def test_db_switch_resets_active_cache_pointers(self):
         """After switch, active-game pointers must be cleared so a new active
@@ -687,9 +654,9 @@ class TestSaveOrphanGuard(unittest.TestCase):
         original_paths= to store_tags so the orphan guard is active."""
         ctrl, gm, game = self._make_ctrl_with_game()
         # Put a moment in the cache so save goes through store_tags (not clear_tags).
-        ctrl._cached_paths_data = {"0": [ChessLogStorageService.make_entry("CLAMP", "M")]}
+        ctrl._cached_paths_data = {"0": [ChessLogStorageService.make_entry("3x3", "Why4")]}
         # Inject a recognisable sentinel snapshot so we can verify identity.
-        sentinel = {"sentinel": [ChessLogStorageService.make_entry("CLAMP", "M")]}
+        sentinel = {"sentinel": [ChessLogStorageService.make_entry("3x3", "Why4")]}
         ctrl._cached_original_paths[id(game)] = sentinel
 
         captured = {}
@@ -709,7 +676,7 @@ class TestSaveOrphanGuard(unittest.TestCase):
         must not reach the PGN.  LoggingService.error must fire exactly once."""
         ctrl, gm, game = self._make_ctrl_with_game()
         orphan_key = "99999"
-        ctrl._cached_paths_data[orphan_key] = [ChessLogStorageService.make_entry("CLAMP", "M")]
+        ctrl._cached_paths_data[orphan_key] = [ChessLogStorageService.make_entry("3x3", "Why4")]
 
         with patch("app.services.chess_log_storage_service.LoggingService") as mock_ls:
             mock_logger = MagicMock()
@@ -729,7 +696,7 @@ class TestSaveOrphanGuard(unittest.TestCase):
         """
         ctrl, gm, game = self._make_ctrl_with_game()
         orphan_key = "99999"
-        ctrl._cached_paths_data[orphan_key] = [ChessLogStorageService.make_entry("CLAMP", "M")]
+        ctrl._cached_paths_data[orphan_key] = [ChessLogStorageService.make_entry("3x3", "Why4")]
 
         with patch("app.services.chess_log_storage_service.LoggingService") as mock_ls:
             mock_logger = MagicMock()
@@ -749,7 +716,7 @@ class TestSaveOrphanGuard(unittest.TestCase):
         # Pre-seed the PGN with an orphan key — bypass guard with no original_paths.
         ChessLogStorageService.store_tags(
             game,
-            {orphan_key: [ChessLogStorageService.make_entry("CLAMP", "M", "orphan")]},
+            {orphan_key: [ChessLogStorageService.make_entry("3x3", "Why4", "orphan")]},
             {},
         )
 
@@ -759,7 +726,7 @@ class TestSaveOrphanGuard(unittest.TestCase):
 
         # Add a new resolvable moment at path "0" (first move — exists in MINIMAL_PGN).
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "new"}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": "new"}])
 
         ctrl.save_games([game])
 
@@ -783,8 +750,8 @@ class TestResolvedView(unittest.TestCase):
         orphan_key = "99999"
         resolvable_key = "0"
         ChessLogStorageService.store_tags(game, {
-            resolvable_key: [ChessLogStorageService.make_entry("CLAMP", "C", "real note")],
-            orphan_key: [ChessLogStorageService.make_entry("CLAMP", "M", "ghost note")],
+            resolvable_key: [ChessLogStorageService.make_entry("3x3", "Why1", "real note")],
+            orphan_key: [ChessLogStorageService.make_entry("3x3", "Why4", "ghost note")],
         })
         ctrl, gm = make_controller(game)
         gm.active_game = game
@@ -809,10 +776,10 @@ class TestResolvedView(unittest.TestCase):
         """
         game = make_game()
         ChessLogStorageService.store_tags(game, {
-            "0":     [ChessLogStorageService.make_entry("CLAMP", "C", "note1")],
-            "0.0":   [ChessLogStorageService.make_entry("CLAMP", "L", "note2")],
-            "99997": [ChessLogStorageService.make_entry("CLAMP", "A", "orphan1")],
-            "99998": [ChessLogStorageService.make_entry("CLAMP", "M", "orphan2")],
+            "0":     [ChessLogStorageService.make_entry("3x3", "Why1", "note1")],
+            "0.0":   [ChessLogStorageService.make_entry("3x3", "Why2", "note2")],
+            "99997": [ChessLogStorageService.make_entry("3x3", "Why3", "orphan1")],
+            "99998": [ChessLogStorageService.make_entry("3x3", "Why4", "orphan2")],
         })
         # active path is "0.0.0" — a new, not-yet-tagged move
         ctrl, gm = make_controller(game, active_path=(0, 0, 0))
@@ -835,7 +802,7 @@ class TestResolvedView(unittest.TestCase):
 
         game = make_game()
         ChessLogStorageService.store_tags(game, {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "C", "memo test")],
+            "0": [ChessLogStorageService.make_entry("3x3", "Why1", "memo test")],
         })
         ctrl, gm = make_controller(game, active_path=(0,))
         gm.active_game = game
@@ -848,7 +815,7 @@ class TestResolvedView(unittest.TestCase):
 
             # Bump version via add_moment_at_active_path
             with patch("app.controllers.chess_log_controller.encode_path", return_value="0.0"):
-                ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "L", "why": "new"}])
+                ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why2", "why": "new"}])
 
             # Exactly one more parse by the read itself (the write above parses too)
             parses_after_write = spy.call_count
@@ -867,7 +834,7 @@ class TestResolvedView(unittest.TestCase):
 
         game = make_game()
         ChessLogStorageService.store_tags(game, {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "C", "hash test")],
+            "0": [ChessLogStorageService.make_entry("3x3", "Why1", "hash test")],
         })
         ctrl, gm = make_controller(game)
         gm.active_game = game
@@ -891,7 +858,7 @@ class TestResolvedView(unittest.TestCase):
         """Mutating the returned dict must not corrupt the memoized resolved view."""
         game = make_game()
         ChessLogStorageService.store_tags(game, {
-            "0": [ChessLogStorageService.make_entry("CLAMP", "C", "copy test")],
+            "0": [ChessLogStorageService.make_entry("3x3", "Why1", "copy test")],
         })
         ctrl, gm = make_controller(game)
         gm.active_game = game
@@ -908,250 +875,6 @@ class TestResolvedView(unittest.TestCase):
         result2 = ctrl.get_tags_for_current_game()
         self.assertNotIn("bogus_key", result2)
         self.assertIn("0", result2)
-
-
-class TestPickPreset(unittest.TestCase):
-    """Unit tests for the _pick_preset module-level helper."""
-
-    def setUp(self):
-        from app.controllers.chess_log_controller import _pick_preset
-        self._fn = _pick_preset
-
-    def test_single_preset_returned(self):
-        self.assertEqual(self._fn([{"preset": "CLAMP", "cat": "M"}], "3x3"), "CLAMP")
-
-    def test_multiple_entries_same_method_count_once(self):
-        # CLAMP has 2 cats at this path, CCT has 1 — both count as ONE method.
-        # Tie → setting "3x3" not among leaders → alphabetical: "CCT" < "CLAMP"
-        entries = [
-            {"preset": "CLAMP", "cat": "M"},
-            {"preset": "CLAMP", "cat": "A"},
-            {"preset": "CCT", "cat": "T"},
-        ]
-        self.assertEqual(self._fn(entries, "3x3"), "CCT")
-
-    def test_setting_wins_tie(self):
-        entries = [{"preset": "CLAMP", "cat": "M"}, {"preset": "CCT", "cat": "T"}]
-        self.assertEqual(self._fn(entries, "CCT"), "CCT")
-
-    def test_alphabetically_first_wins_tie_when_setting_absent(self):
-        entries = [{"preset": "CLAMP", "cat": "M"}, {"preset": "CCT", "cat": "T"}]
-        self.assertEqual(self._fn(entries, "3x3"), "CCT")  # "CCT" < "CLAMP"
-
-    def test_empty_entries_returns_tiebreak(self):
-        self.assertEqual(self._fn([], "3x3"), "3x3")
-
-    def test_entries_with_empty_preset_ignored(self):
-        entries = [{"preset": "", "cat": "M"}, {"preset": "CCT", "cat": "T"}]
-        self.assertEqual(self._fn(entries, "3x3"), "CCT")
-
-    def test_all_empty_preset_returns_tiebreak(self):
-        self.assertEqual(self._fn([{"preset": "", "cat": "M"}], "CLAMP"), "CLAMP")
-
-    def test_three_way_tie_setting_wins(self):
-        entries = [
-            {"preset": "CLAMP", "cat": "M"},
-            {"preset": "CCT", "cat": "T"},
-            {"preset": "3x3", "cat": "W"},
-        ]
-        self.assertEqual(self._fn(entries, "CCT"), "CCT")
-
-    def test_three_way_tie_alphabetically_first(self):
-        entries = [
-            {"preset": "CLAMP", "cat": "M"},
-            {"preset": "CCT", "cat": "T"},
-            {"preset": "3x3", "cat": "W"},
-        ]
-        self.assertEqual(self._fn(entries, "ZZZZ"), "3x3")
-
-
-class TestPickPresetInGame(unittest.TestCase):
-    """Unit tests for _pick_preset_in_game — game-level path counting."""
-
-    def setUp(self):
-        from app.controllers.chess_log_controller import _pick_preset_in_game
-        self._fn = _pick_preset_in_game
-
-    def test_empty_tags_returns_tiebreak(self):
-        self.assertEqual(self._fn({}, "CLAMP"), "CLAMP")
-
-    def test_single_path_single_preset(self):
-        tags = {"0": [{"preset": "CLAMP", "cat": "M"}]}
-        self.assertEqual(self._fn(tags, "3x3"), "CLAMP")
-
-    def test_two_clamp_paths_beat_one_3x3_path(self):
-        tags = {
-            "0": [{"preset": "CLAMP", "cat": "M"}],
-            "0.0": [{"preset": "CLAMP", "cat": "A"}],
-            "0.0.0": [{"preset": "3x3", "cat": "Why1"},
-                      {"preset": "3x3", "cat": "Why2"},
-                      {"preset": "3x3", "cat": "Why3"}],
-        }
-        # CLAMP=2 paths, 3x3=1 path → CLAMP wins regardless of entry count
-        self.assertEqual(self._fn(tags, "3x3"), "CLAMP")
-
-    def test_path_with_multicategory_clamp_counts_once(self):
-        # One path with [CLAMP-M, CLAMP-A] contributes 1 to CLAMP, not 2
-        tags = {
-            "0": [{"preset": "CLAMP", "cat": "M"}, {"preset": "CLAMP", "cat": "A"}],
-            "0.0": [{"preset": "3x3", "cat": "Why1"},
-                    {"preset": "3x3", "cat": "Why2"},
-                    {"preset": "3x3", "cat": "Why3"}],
-        }
-        # CLAMP=1 path, 3x3=1 path → tie → setting 3x3 → 3x3
-        self.assertEqual(self._fn(tags, "3x3"), "3x3")
-
-    def test_tie_setting_wins(self):
-        tags = {"0": [{"preset": "CLAMP", "cat": "M"}],
-                "0.0": [{"preset": "CCT", "cat": "T"}]}
-        self.assertEqual(self._fn(tags, "CCT"), "CCT")
-
-    def test_tie_alphabetical(self):
-        tags = {"0": [{"preset": "CLAMP", "cat": "M"}],
-                "0.0": [{"preset": "CCT", "cat": "T"}]}
-        # "CCT" < "CLAMP"
-        self.assertEqual(self._fn(tags, "3x3"), "CCT")
-
-    def test_path_with_two_presets_credits_both(self):
-        # A single path that has both CLAMP and 3x3 entries credits 1 to each
-        tags = {"0": [{"preset": "CLAMP", "cat": "M"},
-                      {"preset": "3x3", "cat": "Why1"}]}
-        self.assertEqual(self._fn(tags, "CLAMP"), "CLAMP")
-
-
-class TestPresetForLogging(unittest.TestCase):
-    """Integration tests for ChessLogController.preset_for_logging().
-
-    The tests fail before the fix (method does not exist) and pass after.
-    The core behavioral case: setting=3x3, game has CLAMP entries at the
-    active path → preset_for_logging() must return CLAMP, not 3x3.
-    """
-
-    def _make_ctrl(self, active_preset="3x3"):
-        game = make_game()
-        uss = make_user_settings_mock(active_preset)
-        ctrl, _ = make_controller(game, active_path=(0,), user_settings_service=uss)
-        ctrl._cached_game_id = id(game)
-        return ctrl, game
-
-    def test_no_active_game_returns_setting(self):
-        uss = make_user_settings_mock("3x3")
-        ctrl, _ = make_controller(game=None, user_settings_service=uss)
-        self.assertEqual(ctrl.preset_for_logging(), "3x3")
-
-    def test_no_entries_returns_setting(self):
-        ctrl, _ = self._make_ctrl(active_preset="3x3")
-        ctrl._cached_paths_data = {}
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            self.assertEqual(ctrl.preset_for_logging(), "3x3")
-
-    def test_path_entries_override_setting(self):
-        ctrl, _ = self._make_ctrl(active_preset="3x3")
-        ctrl._cached_paths_data = {"0": [{"preset": "CLAMP", "cat": "M"}]}
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            self.assertEqual(ctrl.preset_for_logging(), "CLAMP")
-
-    def test_game_entries_used_when_path_empty(self):
-        ctrl, _ = self._make_ctrl(active_preset="3x3")
-        # "0.0" is a valid path in MINIMAL_PGN (e5); "0" is the active path
-        ctrl._cached_paths_data = {"0.0": [{"preset": "CLAMP", "cat": "M"}]}
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            self.assertEqual(ctrl.preset_for_logging(), "CLAMP")
-
-    def test_path_takes_precedence_over_game_majority(self):
-        ctrl, _ = self._make_ctrl(active_preset="3x3")
-        ctrl._cached_paths_data = {
-            "0": [{"preset": "CCT", "cat": "T"}],
-            "0.0": [{"preset": "CLAMP", "cat": "M"}],
-            "0.0.0": [{"preset": "CLAMP", "cat": "M"}],
-        }
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            self.assertEqual(ctrl.preset_for_logging(), "CCT")
-
-    def test_game_majority_with_tie_prefers_setting(self):
-        ctrl, _ = self._make_ctrl(active_preset="CCT")
-        ctrl._cached_paths_data = {
-            "0.0": [{"preset": "CLAMP", "cat": "M"}],
-            "0.0.0": [{"preset": "CCT", "cat": "T"}],
-        }
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            self.assertEqual(ctrl.preset_for_logging(), "CCT")
-
-    def test_3x3_at_path_overrides_clamp_game(self):
-        """Case 3: Mostly-CLAMP game; this move has a 3x3 entry → use 3x3."""
-        ctrl, _ = self._make_ctrl(active_preset="CLAMP")
-        ctrl._cached_paths_data = {
-            "0": [{"preset": "3x3", "cat": "Why1"}],   # active path
-            "0.0": [{"preset": "CLAMP", "cat": "M"}],
-            "1": [{"preset": "CLAMP", "cat": "A"}],
-        }
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            self.assertEqual(ctrl.preset_for_logging(), "3x3")
-
-    def test_game_majority_two_clamp_one_3x3(self):
-        """Case 4: 2 CLAMP moments, 1 3x3, no entry at active path → CLAMP."""
-        ctrl, _ = self._make_ctrl(active_preset="3x3")
-        ctrl._cached_paths_data = {
-            "0.0": [{"preset": "CLAMP", "cat": "M"}],
-            "0.0.0": [{"preset": "CLAMP", "cat": "A"}],
-            "1": [{"preset": "3x3", "cat": "Why1"}],
-        }
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            self.assertEqual(ctrl.preset_for_logging(), "CLAMP")
-
-    def test_new_moment_on_clamp_game_stored_as_clamp(self):
-        """Case 6: preset_for_logging returns CLAMP; a moment saved under that
-        preset is stored with preset=CLAMP, not the setting (3x3)."""
-        ctrl, _ = self._make_ctrl(active_preset="3x3")
-        ctrl._cached_paths_data = {"0.0": [{"preset": "CLAMP", "cat": "M"}]}
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            method = ctrl.preset_for_logging()
-        self.assertEqual(method, "CLAMP")
-        new_entries = [{"preset": method, "cat": "A", "why": ""}]
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            ctrl.add_moment_at_active_path(new_entries)
-        stored = ctrl._cached_paths_data.get("0", [])
-        self.assertEqual(len(stored), 1)
-        self.assertEqual(stored[0]["preset"], "CLAMP")
-
-    def test_setting_unchanged_after_preset_for_logging(self):
-        """Case 8: preset_for_logging() never mutates the setting."""
-        ctrl, _ = self._make_ctrl(active_preset="3x3")
-        ctrl._cached_paths_data = {"0": [{"preset": "CLAMP", "cat": "M"}]}
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            ctrl.preset_for_logging()
-        self.assertEqual(ctrl.get_active_preset(), "3x3")
-
-    def test_realistic_counts_clamp_wins_over_3x3_by_paths(self):
-        """Fail-before (entry counting): 3 CLAMP entries vs 3 3x3 entries → tie → '3x3'.
-        Pass-after (path counting): 2 CLAMP paths vs 1 3x3 path → 'CLAMP'."""
-        ctrl, _ = self._make_ctrl(active_preset="3x3")
-        ctrl._cached_paths_data = {
-            # 2 CLAMP moments; one has two categories (2 entries), one has one (1 entry) = 3 entries total
-            "0.0": [{"preset": "CLAMP", "cat": "M"}, {"preset": "CLAMP", "cat": "A"}],
-            "0.0.0": [{"preset": "CLAMP", "cat": "M"}],
-            # 1 3x3 moment with all three entries = 3 entries total
-            "1": [{"preset": "3x3", "cat": "Why1"},
-                  {"preset": "3x3", "cat": "Why2"},
-                  {"preset": "3x3", "cat": "Why3"}],
-        }
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            result = ctrl.preset_for_logging()
-        self.assertEqual(result, "CLAMP")
-
-    def test_move_level_tie_resolved_by_setting(self):
-        """Fail-before (entry counting): 3x3 has 3 entries, CLAMP has 1 → '3x3'.
-        Pass-after (distinct presets at path): tie {CLAMP, 3x3}, setting CLAMP → 'CLAMP'."""
-        ctrl, _ = self._make_ctrl(active_preset="CLAMP")
-        ctrl._cached_paths_data = {
-            "0": [{"preset": "CLAMP", "cat": "M"},
-                  {"preset": "3x3", "cat": "Why1"},
-                  {"preset": "3x3", "cat": "Why2"},
-                  {"preset": "3x3", "cat": "Why3"}],
-        }
-        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            result = ctrl.preset_for_logging()
-        self.assertEqual(result, "CLAMP")
 
 
 class TestGetShallowVagueKeys(unittest.TestCase):
@@ -1173,12 +896,12 @@ class TestGetShallowVagueKeys(unittest.TestCase):
         self.assertEqual(s, frozenset())
         self.assertEqual(v, frozenset())
 
-    def test_shallow_key_for_is_shallow_clamp(self):
+    def test_shallow_key_for_is_shallow_why_answer(self):
         game = make_game()
-        e = ChessLogStorageService.make_entry("CLAMP", "C", "a note", is_shallow=True)
+        e = ChessLogStorageService.make_entry("3x3", "Why1", "a note", is_shallow=True)
         ctrl = self._make_ctrl_with_tags(game, {"0": [e]})
         s, _ = ctrl.get_shallow_vague_keys([game])
-        self.assertIn((game, "0", "CLAMP", ""), s)
+        self.assertIn((game, "0", "3x3", "Why1"), s)
 
     def test_vague_key_for_is_vague_3x3(self):
         game = make_game()
@@ -1195,16 +918,9 @@ class TestGetShallowVagueKeys(unittest.TestCase):
         self.assertIn((game, "0", "3x3", "Why1"), s)
         self.assertNotIn((game, "0", "3x3", ""), s)
 
-    def test_clamp_key_has_empty_cat(self):
-        game = make_game()
-        e = ChessLogStorageService.make_entry("CLAMP", "M", "note", is_shallow=True)
-        ctrl = self._make_ctrl_with_tags(game, {"0": [e]})
-        s, _ = ctrl.get_shallow_vague_keys([game])
-        self.assertIn((game, "0", "CLAMP", ""), s)
-
     def test_false_is_shallow_not_included(self):
         game = make_game()
-        e = ChessLogStorageService.make_entry("CLAMP", "C", "note")  # no is_shallow
+        e = ChessLogStorageService.make_entry("3x3", "Why1", "note")  # no is_shallow
         ctrl = self._make_ctrl_with_tags(game, {"0": [e]})
         s, _ = ctrl.get_shallow_vague_keys([game])
         self.assertEqual(s, frozenset())
@@ -1229,7 +945,7 @@ class TestHasAnyCheckedAnswer(unittest.TestCase):
 
     def test_false_when_no_check_hash_no_flags(self):
         game = make_game()
-        e = ChessLogStorageService.make_entry("CLAMP", "C", "a note")
+        e = ChessLogStorageService.make_entry("3x3", "Why1", "a note")
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertFalse(ctrl.has_any_checked_answer([game]))
 
@@ -1237,13 +953,13 @@ class TestHasAnyCheckedAnswer(unittest.TestCase):
         game = make_game()
         why = "a note"
         h = ChessLogStorageService.compute_check_hash(why)
-        e = ChessLogStorageService.make_entry("CLAMP", "C", why, check_hash=h)
+        e = ChessLogStorageService.make_entry("3x3", "Why1", why, check_hash=h)
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertTrue(ctrl.has_any_checked_answer([game]))
 
     def test_true_for_legacy_is_shallow(self):
         game = make_game()
-        e = ChessLogStorageService.make_entry("CLAMP", "C", "note", is_shallow=True)
+        e = ChessLogStorageService.make_entry("3x3", "Why1", "note", is_shallow=True)
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertTrue(ctrl.has_any_checked_answer([game]))
 
@@ -1252,7 +968,7 @@ class TestHasAnyCheckedAnswer(unittest.TestCase):
         why = "my why"
         h = hashlib.sha256(why.encode("utf-8")).hexdigest()
         e = ChessLogStorageService.make_entry(
-            "CLAMP", "C", why, ignore_shallow=True, ignore_text_hash=h
+            "3x3", "Why1", why, ignore_shallow=True, ignore_text_hash=h
         )
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertTrue(ctrl.has_any_checked_answer([game]))
@@ -1260,13 +976,13 @@ class TestHasAnyCheckedAnswer(unittest.TestCase):
     def test_false_for_blank_why(self):
         game = make_game()
         h = ChessLogStorageService.compute_check_hash("")
-        e = ChessLogStorageService.make_entry("CLAMP", "C", "", check_hash=h)
+        e = ChessLogStorageService.make_entry("3x3", "Why1", "", check_hash=h)
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertFalse(ctrl.has_any_checked_answer([game]))
 
 
 class TestCountUncheckedAnswers(unittest.TestCase):
-    """count_unchecked_answers uses correct units for CLAMP/CCT vs 3x3."""
+    """count_unchecked_answers counts each non-blank Why answer once."""
 
     def _ctrl(self, game, tags):
         ctrl, gm = make_controller(game)
@@ -1280,18 +996,9 @@ class TestCountUncheckedAnswers(unittest.TestCase):
         game = make_game()
         why = "good note"
         h = ChessLogStorageService.compute_check_hash(why)
-        e = ChessLogStorageService.make_entry("CLAMP", "C", why, check_hash=h)
+        e = ChessLogStorageService.make_entry("3x3", "Why1", why, check_hash=h)
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertEqual(ctrl.count_unchecked_answers([game]), 0)
-
-    def test_clamp_two_cats_one_note_counts_once(self):
-        """C and L share one note text — should count as one unchecked, not two."""
-        game = make_game()
-        why = "shared note"
-        e_c = ChessLogStorageService.make_entry("CLAMP", "C", why)
-        e_l = ChessLogStorageService.make_entry("CLAMP", "L", why)
-        ctrl = self._ctrl(game, {"0": [e_c, e_l]})
-        self.assertEqual(ctrl.count_unchecked_answers([game]), 1)
 
     def test_3x3_each_why_counted_separately(self):
         game = make_game()
@@ -1306,7 +1013,7 @@ class TestCountUncheckedAnswers(unittest.TestCase):
 
     def test_blank_why_not_counted(self):
         game = make_game()
-        e = ChessLogStorageService.make_entry("CLAMP", "C", "")
+        e = ChessLogStorageService.make_entry("3x3", "Why1", "")
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertEqual(ctrl.count_unchecked_answers([game]), 0)
 
@@ -1314,7 +1021,7 @@ class TestCountUncheckedAnswers(unittest.TestCase):
         game = make_game()
         why = "checked note"
         h = ChessLogStorageService.compute_check_hash(why)
-        e = ChessLogStorageService.make_entry("CLAMP", "C", why, check_hash=h)
+        e = ChessLogStorageService.make_entry("3x3", "Why1", why, check_hash=h)
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertEqual(ctrl.count_unchecked_answers([game]), 0)
 
@@ -1323,7 +1030,7 @@ class TestCountUncheckedAnswers(unittest.TestCase):
         why = "ignored note"
         h = hashlib.sha256(why.encode("utf-8")).hexdigest()
         e = ChessLogStorageService.make_entry(
-            "CLAMP", "C", why, ignore_shallow=True, ignore_text_hash=h
+            "3x3", "Why1", why, ignore_shallow=True, ignore_text_hash=h
         )
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertEqual(ctrl.count_unchecked_answers([game]), 0)
@@ -1334,7 +1041,7 @@ class TestCountUncheckedAnswers(unittest.TestCase):
         original = "original note"
         h = ChessLogStorageService.compute_check_hash(original)
         edited = "edited note"
-        e = ChessLogStorageService.make_entry("CLAMP", "C", edited, check_hash=h)
+        e = ChessLogStorageService.make_entry("3x3", "Why1", edited, check_hash=h)
         ctrl = self._ctrl(game, {"0": [e]})
         self.assertEqual(ctrl.count_unchecked_answers([game]), 1)
 
@@ -1374,15 +1081,15 @@ class TestLogThisMomentCheckHash(unittest.TestCase):
         game = make_game()
         note = "a checked note"
         h = ChessLogStorageService.compute_check_hash(note)
-        existing = ChessLogStorageService.make_entry("CLAMP", "C", note, check_hash=h)
+        existing = ChessLogStorageService.make_entry("3x3", "Why1", note, check_hash=h)
         ctrl = self._make_ctrl(game, {"0": [existing]})
         # Re-log with the same text (simulating MomentDialog returning unchanged entries)
-        ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": note}])
+        ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": note}])
         new_entries = ctrl._cached_paths_data.get("0", [])
         self.assertTrue(new_entries, "Expected entries after re-log")
         # Known limitation: check_hash is dropped (fresh entry created)
         for e in new_entries:
-            if e.get("preset") == "CLAMP":
+            if e.get("preset") == "3x3":
                 self.assertNotIn(
                     "check_hash", e,
                     "add_moment_at_active_path drops check_hash (known limitation — "
@@ -1394,12 +1101,12 @@ class TestLogThisMomentCheckHash(unittest.TestCase):
         game = make_game()
         original = "original text"
         h = ChessLogStorageService.compute_check_hash(original)
-        existing = ChessLogStorageService.make_entry("CLAMP", "C", original, check_hash=h)
+        existing = ChessLogStorageService.make_entry("3x3", "Why1", original, check_hash=h)
         ctrl = self._make_ctrl(game, {"0": [existing]})
-        ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "C", "why": "changed text"}])
+        ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": "changed text"}])
         new_entries = ctrl._cached_paths_data.get("0", [])
         for e in new_entries:
-            if e.get("preset") == "CLAMP":
+            if e.get("preset") == "3x3":
                 self.assertNotIn(
                     "check_hash", e,
                     "check_hash must not be present in fresh entry from add_moment_at_active_path",
@@ -1409,6 +1116,162 @@ class TestLogThisMomentCheckHash(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # Issue #85 — end-to-end sequences
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Moments of other presets (CLAMP, CCT) are ignored: hidden everywhere, never deleted
+# ---------------------------------------------------------------------------
+
+class TestOtherPresetsAreIgnored(unittest.TestCase):
+    """A game saved by an earlier version may hold CLAMP/CCT moments next to 3x3 ones.
+
+    Every reader sees only the 3x3 moments; every save writes the others back unchanged.
+    """
+
+    def _legacy_game(self, extra=None):
+        """A game whose stored payload holds a CLAMP moment, a CCT moment and a 3x3 moment."""
+        game = make_game()
+        paths = {
+            "0": [ChessLogStorageService.make_entry("CLAMP", "M", "old clamp note")],
+            "0.0": [ChessLogStorageService.make_entry("CCT", "Checks", "old cct note")],
+            "0.0.0": [ChessLogStorageService.make_entry("3x3", "Why1", "kept 3x3 note")],
+        }
+        paths.update(extra or {})
+        self.assertTrue(ChessLogStorageService.store_tags(game, paths, {}))
+        return game
+
+    def _ctrl_for(self, game):
+        ctrl, gm = make_controller(game)
+        gm.active_game = game
+        ctrl._load_into_cache(game)
+        return ctrl, gm
+
+    def _stored(self, game):
+        return ChessLogStorageService.load_tags(game)
+
+    def test_getters_return_only_3x3_moments(self):
+        game = self._legacy_game()
+        ctrl, _ = self._ctrl_for(game)
+        self.assertEqual(list(ctrl.get_tags_for_game(game)), ["0.0.0"])
+        self.assertEqual(list(ctrl.get_tags_for_current_game()), ["0.0.0"])
+
+    def test_getters_return_nothing_for_a_game_with_only_legacy_moments(self):
+        game = make_game()
+        ChessLogStorageService.store_tags(
+            game, {"0": [ChessLogStorageService.make_entry("CLAMP", "C", "n")]}, {}
+        )
+        ctrl, _ = self._ctrl_for(game)
+        self.assertEqual(ctrl.get_tags_for_game(game), {})
+        self.assertFalse(ctrl.game_has_any_tags())
+
+    def test_getters_hide_legacy_moments_when_the_game_has_no_pgn_to_resolve_against(self):
+        game = GameData(game_number=1, pgn="")
+        ctrl, _ = make_controller(game)
+        ctrl._cached_game_id = id(game)
+        ctrl._cached_paths_data = {
+            "0": [ChessLogStorageService.make_entry("CCT", "Threats")],
+            "1": [ChessLogStorageService.make_entry("3x3", "Why1", "x")],
+        }
+        self.assertEqual(list(ctrl.get_tags_for_current_game()), ["1"])
+
+    def test_entries_at_active_path_do_not_include_legacy_entries(self):
+        game = self._legacy_game(
+            {"0.0.0": [
+                ChessLogStorageService.make_entry("CLAMP", "L", "old"),
+                ChessLogStorageService.make_entry("3x3", "Why1", "new"),
+            ]}
+        )
+        ctrl, _ = self._ctrl_for(game)
+        with patch("app.controllers.chess_log_controller.encode_path", return_value="0.0.0"):
+            entries = ctrl.get_entries_at_active_path()
+        self.assertEqual([e["preset"] for e in entries], ["3x3"])
+
+    def test_shallow_vague_keys_and_unchecked_counts_ignore_legacy_entries(self):
+        legacy = ChessLogStorageService.make_entry("CLAMP", "C", "flagged old note", is_shallow=True)
+        game = self._legacy_game({"0": [legacy]})
+        ctrl, _ = self._ctrl_for(game)
+        shallow, vague = ctrl.get_shallow_vague_keys([game])
+        self.assertEqual((shallow, vague), (frozenset(), frozenset()))
+        # Only the 3x3 answer is counted as unchecked.
+        self.assertEqual(ctrl.count_unchecked_answers([game]), 1)
+        self.assertFalse(ctrl.has_any_checked_answer([game]))
+
+    def test_log_column_flag_counts_only_3x3_moments(self):
+        game = make_game()
+        ctrl, _ = make_controller(game)
+        ctrl._cached_game_id = id(game)
+        ctrl._write_store(game, id(game), {"0": [ChessLogStorageService.make_entry("CLAMP", "C")]})
+        self.assertFalse(game.has_chess_log_tags)
+        ctrl._write_store(game, id(game), {
+            "0": [ChessLogStorageService.make_entry("CLAMP", "C")],
+            "0.0": [ChessLogStorageService.make_entry("3x3", "Why1", "x")],
+        })
+        self.assertTrue(game.has_chess_log_tags)
+
+    def test_saving_a_game_keeps_the_legacy_moments_in_the_pgn(self):
+        game = self._legacy_game()
+        ctrl, gm = self._ctrl_for(game)
+        before = self._stored(game)
+        with patch("app.controllers.chess_log_controller.encode_path", return_value="0.0.0.0"):
+            self.assertTrue(
+                ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why2", "why": "fresh"}])
+            )
+        after = self._stored(game)
+        self.assertEqual(after["0"], before["0"])      # CLAMP moment, byte for byte
+        self.assertEqual(after["0.0"], before["0.0"])  # CCT moment, byte for byte
+        self.assertIn("0.0.0.0", after)
+        # A fresh read still hides them.
+        ctrl2, _ = self._ctrl_for(game)
+        self.assertEqual(sorted(ctrl2.get_tags_for_game(game)), ["0.0.0", "0.0.0.0"])
+
+    def test_editing_a_3x3_moment_at_a_path_with_a_legacy_entry_keeps_the_legacy_entry(self):
+        legacy = ChessLogStorageService.make_entry("CLAMP", "L", "old")
+        game = self._legacy_game({"0.0.0": [legacy, ChessLogStorageService.make_entry("3x3", "Why1", "a")]})
+        ctrl, _ = self._ctrl_for(game)
+        ctrl.replace_entries_at_path_for_game(
+            game, "0.0.0", "3x3", [{"preset": "3x3", "cat": "Why1", "why": "edited"}]
+        )
+        self.assertTrue(ctrl.save_games([game]) == (1, 0))
+        stored = self._stored(game)["0.0.0"]
+        self.assertEqual({(e["preset"], e["why"]) for e in stored}, {("CLAMP", "old"), ("3x3", "edited")})
+
+    def test_game_with_only_legacy_moments_stays_unchanged_through_a_save(self):
+        game = make_game()
+        paths = {"0": [ChessLogStorageService.make_entry("CCT", "Captures", "keep me")]}
+        ChessLogStorageService.store_tags(game, paths, {})
+        ctrl, _ = self._ctrl_for(game)
+        self.assertEqual(ctrl.save_games([game]), (1, 0))
+        self.assertEqual(self._stored(game), paths)
+
+    def test_clear_removes_the_legacy_moments_too(self):
+        game = self._legacy_game()
+        ctrl, _ = self._ctrl_for(game)
+        self.assertTrue(ctrl.clear_tags_for_current_game())
+        self.assertEqual(self._stored(game), {})
+        self.assertFalse(ChessLogStorageService.has_chess_log_tags(game))
+
+    def test_legacy_moments_do_not_count_towards_the_three_moment_warning(self):
+        game = self._legacy_game({"1": [ChessLogStorageService.make_entry("CLAMP", "P", "x")]})
+        ctrl, _ = self._ctrl_for(game)
+        # Three legacy moments + one 3x3 moment: four stored paths, but only one logged moment.
+        with patch("app.controllers.chess_log_controller.encode_path", return_value="9"), \
+             patch.object(ctrl, "_confirm_extra_moment") as nag:
+            self.assertTrue(ctrl.should_confirm_extra_moment())
+        nag.assert_not_called()
+
+    def test_logging_at_a_path_that_only_holds_a_legacy_moment_counts_as_a_new_moment(self):
+        # Three 3x3 moments plus a legacy moment at the active path: the active path is new
+        # for the three-moment warning, because the legacy moment is not a logged moment.
+        extra = {
+            "1": [ChessLogStorageService.make_entry("3x3", "Why1", "b")],
+            "0.0.0.0": [ChessLogStorageService.make_entry("3x3", "Why1", "c")],
+        }
+        game = self._legacy_game(extra)
+        ctrl, _ = self._ctrl_for(game)
+        with patch("app.controllers.chess_log_controller.encode_path", return_value="0"), \
+             patch.object(ctrl, "_confirm_extra_moment", return_value=False) as nag:
+            self.assertFalse(ctrl.should_confirm_extra_moment())
+        nag.assert_called_once()
+
 
 # ---------------------------------------------------------------------------
 # Structural test: only _write_store may update cached stores / has_chess_log_tags
@@ -1598,7 +1461,7 @@ class TestWriteStoreIsOnlyMutationPath(unittest.TestCase):
         # Write a moment so the PGN tag exists.
         ChessLogStorageService.store_tags(
             game,
-            {"0": [ChessLogStorageService.make_entry("CLAMP", "M", "hi")]},
+            {"0": [ChessLogStorageService.make_entry("3x3", "Why4", "hi")]},
             {},
         )
         # Simulate a pending Clear: in-memory flag is False, but PGN still has the tag.
@@ -1713,7 +1576,7 @@ class TestLogColumnRealDatabaseModel(unittest.TestCase):
                          "precondition: Log column empty before any moment")
 
         with patch("app.controllers.chess_log_controller.encode_path", return_value="0"):
-            ctrl.add_moment_at_active_path([{"preset": "CLAMP", "cat": "M", "why": ""}])
+            ctrl.add_moment_at_active_path([{"preset": "3x3", "cat": "Why4", "why": ""}])
 
         self.assertTrue(game.has_chess_log_tags,
                         "has_chess_log_tags must be True after Log")
@@ -1725,7 +1588,7 @@ class TestLogColumnRealDatabaseModel(unittest.TestCase):
         game = make_game()
         ChessLogStorageService.store_tags(
             game,
-            {"0": [ChessLogStorageService.make_entry("CLAMP", "M")]},
+            {"0": [ChessLogStorageService.make_entry("3x3", "Why4")]},
             {},
         )
         ctrl, gm, db_model = self._make_ctrl_with_real_db(game)

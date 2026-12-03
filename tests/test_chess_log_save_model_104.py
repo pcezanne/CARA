@@ -1,6 +1,6 @@
 """#104: one save step.  Log/Clear write into the game at once; a Check Logs run records its own results.
 
-Real ChessLogController, real ChessLogChartsController and real PGN round-trips on invented
+Real ChessLogController, real ChessLogTabController and real PGN round-trips on invented
 games; the AI is never called, and only the database controller is a mock.  The golden file
 ``fixtures/chess_log_check_record_golden_104.json`` is what the pre-#104 Check Logs dialog's Save
 with no edits wrote for the same invented data (captured before that path was removed).
@@ -49,8 +49,8 @@ _STORE = "app.controllers.chess_log_controller.ChessLogStorageService.store_tags
 
 
 def _charts(env):
-    from app.controllers.chess_log_charts_controller import ChessLogChartsController
-    charts = ChessLogChartsController(config={}, database_controller=env.dc)
+    from app.controllers.chess_log_tab_controller import ChessLogTabController
+    charts = ChessLogTabController(config={}, database_controller=env.dc)
     charts.set_chess_log_controller(env.clc)
     charts._resolve_games = lambda: list(env.games)
     return charts
@@ -104,7 +104,7 @@ class TestRunRecordsWhatSaveWithNoEditsWrote(unittest.TestCase):
         env = Env("live_partial")
         _record(env, _charts(env))
         snap = env.snapshot()
-        self.assertNotIn("check_hash", snap[0]["tags"]["0.0.0"][0])      # unparsed CLAMP note
+        self.assertNotIn("check_hash", snap[0]["tags"]["0.0.0"][0])      # unparsed note
         self.assertIsNone(snap[2]["check_run"])                        # unparsed 3x3 game
         self.assertNotIn("check_hash", snap[2]["tags"]["0"][0])
 
@@ -154,7 +154,7 @@ class TestDialogSaveAndCancelAreEditsOnly(unittest.TestCase):
         recorded = env.snapshot()
         env.dc.mark_database_unsaved.reset_mock()
         dlg = env.open_dialog()
-        i = next(i for i, (pk, pr, _e) in enumerate(dlg._rows) if pk == "0" and pr == "CLAMP")
+        i = next(i for i, (pk, pr, _e) in enumerate(dlg._rows) if pk == "0" and pr == "3x3")
         original = dlg._pending_entries
 
         def edited(row, _orig=original, _i=i):
@@ -194,14 +194,14 @@ class TestNormalModeSaveAfterAutomaticRecording(unittest.TestCase):
         recorded = env.snapshot()
         env.dc.mark_database_unsaved.reset_mock()
         dlg = env.open_dialog()
-        i = next(i for i, (pk, pr, _e) in enumerate(dlg._rows) if pk == "0" and pr == "CLAMP")
+        i = next(i for i, (pk, pr, _e) in enumerate(dlg._rows) if pk == "0" and pr == "3x3")
         return env, dlg, dlg._widget_for_row[i], recorded
 
     def test_editing_an_answer_drops_its_chip_and_keeps_its_old_check_hash(self):
         from app.services.chess_log_storage_service import ChessLogStorageService as S
         env, dlg, widget, recorded = self._open()
         old_hash = recorded[0]["tags"]["0"][0]["check_hash"]
-        widget._why_texts["why"].setPlainText("I blundered a piece")
+        widget._why_texts["Why1"].setPlainText("I blundered a piece")
         dlg._on_save()
         entry = env.snapshot()[0]["tags"]["0"][0]
         self.assertEqual(entry["why"], "I blundered a piece")
@@ -213,14 +213,14 @@ class TestNormalModeSaveAfterAutomaticRecording(unittest.TestCase):
 
     def test_restoring_the_original_text_keeps_the_chip_and_stays_checked(self):
         env, dlg, widget, recorded = self._open()
-        widget._why_texts["why"].setPlainText("changed")
-        widget._why_texts["why"].setPlainText("I blundered")
+        widget._why_texts["Why1"].setPlainText("changed")
+        widget._why_texts["Why1"].setPlainText("I blundered")
         dlg._on_save()
         self.assertEqual(env.snapshot(), recorded)
 
     def test_ignore_toggle_is_written(self):
         env, dlg, widget, recorded = self._open()
-        widget._ignore_check.setChecked(True)
+        widget._ignore_checks["Why1"].setChecked(True)
         dlg._on_save()
         entry = env.snapshot()[0]["tags"]["0"][0]
         self.assertTrue(entry["ignore_shallow"])
@@ -238,7 +238,7 @@ class TestNormalModeSaveAfterAutomaticRecording(unittest.TestCase):
 
     def test_cancel_asks_nothing_in_normal_mode(self):
         env, dlg, widget, recorded = self._open()
-        widget._why_texts["why"].setPlainText("edit")
+        widget._why_texts["Why1"].setPlainText("edit")
         with patch("app.views.dialogs.show_shallow_tags_dialog.ConfirmationDialog.show_confirmation") as ask:
             dlg.reject()
         ask.assert_not_called()
@@ -318,8 +318,8 @@ class TestRecordingFailure(unittest.TestCase):
         self.assertEqual([o[0] for o in order], ["failed", "ready"])
         self.assertTrue(order[0][1])
 
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-        view = DetailChessLogChartsView({})
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+        view = DetailChessLogTabView({})
         ctl = MagicMock()
         ctl.resolve_games.return_value = env.games
         ctl.get_chess_log_controller.return_value = env.clc
@@ -343,9 +343,9 @@ class TestRecordingFailure(unittest.TestCase):
         self.assertEqual(env.snapshot(), _GOLDEN["live_full"]["after"])
 
     def test_view_with_no_dialog_warns_immediately(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-        view = DetailChessLogChartsView({})
-        with patch("app.views.detail_chess_log_charts_view.MessageDialog.show_warning") as warn:
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+        view = DetailChessLogTabView({})
+        with patch("app.views.detail_chess_log_tab_view.MessageDialog.show_warning") as warn:
             view._on_check_record_failed("not recorded", False)
         warn.assert_called_once()
         self.assertIsNone(view._pending_record_failure)
@@ -365,14 +365,14 @@ def _shallow_result(success=True, unparsed=()):
 
 @requires_qt
 class TestEveryRunEndRecords(unittest.TestCase):
-    def _thread(self, env, with_three=False):
-        from app.controllers.chess_log_charts_controller import ChessLogShallowThread
-        g1, _g2, g3 = env.games
-        legacy = [(0, g1, "0", "CLAMP", "I blundered"), (1, g1, "0.0", "CLAMP", "deeper note")]
-        three = [(0, g3, "0", "3x3", "a", "b", "c", "d")] if with_three else []
+    def _thread(self, env, config=None):
+        from app.controllers.chess_log_tab_controller import ChessLogShallowThread
+        g1 = env.games[0]
+        three = [(0, g1, "0", "3x3", "I blundered", "b", "c", "d"),
+                 (1, g1, "0.0", "3x3", "deeper note", "b", "c", "d")]
         thread = ChessLogShallowThread(
             games=env.games, provider="anthropic", model="m", api_key="k", base_url_override=None,
-            config={}, timeout_seconds=5, legacy_notes=legacy, three_notes=three,
+            config={} if config is None else config, timeout_seconds=5, three_notes=three,
         )
         out = {"ready": [], "failed": [], "salvaged": []}
         thread.shallow_ready.connect(lambda sk, vk, ck, u, ml: out["ready"].append(ck))
@@ -380,19 +380,20 @@ class TestEveryRunEndRecords(unittest.TestCase):
         thread.shallow_salvaged.connect(lambda sk, vk, ck, u, ml: out["salvaged"].append(ck))
         return thread, out
 
-    def test_cancelled_after_the_first_call_hands_back_what_it_classified(self):
+    @staticmethod
+    def _all_answers(g, *path_keys):
+        return frozenset((g, pk, "3x3", cat) for pk in path_keys for cat in ("Why1", "Why2", "Why3", "Why4"))
+
+    def test_cancelled_after_the_call_hands_back_what_it_classified(self):
         env = Env("live_full")
-        thread, out = self._thread(env, with_three=True)
+        thread, out = self._thread(env)
 
         def classify_then_cancel(**kw):
             thread.cancel()
             return _shallow_result()
-        with patch("app.services.chess_log_shallow_service.classify_notes", side_effect=classify_then_cancel), \
-             patch("app.services.chess_log_shallow_service.classify_notes_3x3") as three:
+        with patch("app.services.chess_log_shallow_service.classify_notes_3x3", side_effect=classify_then_cancel):
             thread.run()
-        three.assert_not_called()
-        g1 = env.games[0]
-        self.assertEqual(out["salvaged"], [frozenset({(g1, "0", "CLAMP", ""), (g1, "0.0", "CLAMP", "")})])
+        self.assertEqual(out["salvaged"], [self._all_answers(env.games[0], "0", "0.0")])
         self.assertEqual((out["ready"], out["failed"]), ([], []))
 
     def test_cancelled_before_anything_was_classified_hands_back_nothing(self):
@@ -402,14 +403,17 @@ class TestEveryRunEndRecords(unittest.TestCase):
         thread.run()
         self.assertEqual(out, {"ready": [], "failed": [], "salvaged": []})
 
-    def test_unexpected_error_after_the_first_call_hands_back_the_first_call(self):
+    def test_unexpected_error_after_the_call_hands_back_what_it_classified(self):
+        # Note 1 could not be read, and the shipped "partial" wording is broken: building the
+        # notice raises after the call already returned note 0's answers.
         env = Env("live_full")
-        thread, out = self._thread(env, with_three=True)
-        with patch("app.services.chess_log_shallow_service.classify_notes", return_value=_shallow_result()), \
-             patch("app.services.chess_log_shallow_service.classify_notes_3x3", side_effect=RuntimeError("boom")):
+        broken = {"ui": {"dialogs": {"chess_log_messages": {"shallow_notes": {
+            "partial": {"message_template": "{no_such_field}"}}}}}}
+        thread, out = self._thread(env, config=broken)
+        with patch("app.services.chess_log_shallow_service.classify_notes_3x3",
+                   return_value=_shallow_result(unparsed=(1,))):
             thread.run()
-        g1 = env.games[0]
-        self.assertEqual(out["salvaged"], [frozenset({(g1, "0", "CLAMP", ""), (g1, "0.0", "CLAMP", "")})])
+        self.assertEqual(out["salvaged"], [self._all_answers(env.games[0], "0")])
         self.assertEqual(len(out["failed"]), 1)
         self.assertIn("Unexpected error", out["failed"][0])
         self.assertEqual(out["ready"], [])
@@ -417,31 +421,19 @@ class TestEveryRunEndRecords(unittest.TestCase):
     def test_unexpected_error_with_nothing_classified_hands_back_nothing(self):
         env = Env("live_full")
         thread, out = self._thread(env)
-        with patch("app.services.chess_log_shallow_service.classify_notes", side_effect=RuntimeError("boom")):
+        with patch("app.services.chess_log_shallow_service.classify_notes_3x3", side_effect=RuntimeError("boom")):
             thread.run()
         self.assertEqual(out["salvaged"], [])
         self.assertEqual(len(out["failed"]), 1)
 
-    def test_second_call_failing_or_timing_out_still_ends_in_a_recorded_ready(self):
+    def test_a_failed_call_ends_in_failed_and_classifies_nothing(self):
         env = Env("live_full")
-        thread, out = self._thread(env, with_three=True)
-        with patch("app.services.chess_log_shallow_service.classify_notes", return_value=_shallow_result()), \
-             patch("app.services.chess_log_shallow_service.classify_notes_3x3",
+        thread, out = self._thread(env)
+        with patch("app.services.chess_log_shallow_service.classify_notes_3x3",
                    return_value=_shallow_result(success=False)):
             thread.run()
-        g1 = env.games[0]
-        self.assertEqual(out["ready"], [frozenset({(g1, "0", "CLAMP", ""), (g1, "0.0", "CLAMP", "")})])
-        self.assertEqual((out["failed"], out["salvaged"]), ([], []))
-
-    def test_first_call_failing_does_not_lose_the_second(self):
-        env = Env("live_full")
-        thread, out = self._thread(env, with_three=True)
-        with patch("app.services.chess_log_shallow_service.classify_notes",
-                   return_value=_shallow_result(success=False)), \
-             patch("app.services.chess_log_shallow_service.classify_notes_3x3", return_value=_shallow_result()):
-            thread.run()
-        self.assertEqual(len(out["ready"]), 1)
-        self.assertEqual({k[2] for k in out["ready"][0]}, {"3x3"})
+        self.assertEqual(out["failed"], ["timed out"])
+        self.assertEqual((out["ready"], out["salvaged"]), ([], []))
 
     def test_salvaged_answers_are_recorded_without_a_results_dialog(self):
         env = Env("live_partial")
@@ -485,18 +477,18 @@ class TestEveryRunEndRecords(unittest.TestCase):
 @requires_qt
 class TestNothingFlaggedIsAPlainMessage(unittest.TestCase):
     def test_plain_ok_message_and_results_already_recorded(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
         env = Env("live_full")
         charts = _charts(env)
         classified = frozenset(
-            (g, pk, "CLAMP", "") for g, pk in ((env.games[0], "0"), (env.games[0], "0.0"), (env.games[0], "0.0.0"))
+            (g, pk, "3x3", "Why1") for g, pk in ((env.games[0], "0"), (env.games[0], "0.0"), (env.games[0], "0.0.0"))
         )
-        view = DetailChessLogChartsView({})
+        view = DetailChessLogTabView({})
         view._controller = charts
         done = []
         charts.shallow_ready.connect(lambda *a: (done.append(env.clc.has_any_checked_answer(env.games)),
                                                  view._on_shallow_ready(*a)))
-        with patch("app.views.detail_chess_log_charts_view.MessageDialog.show_information") as info:
+        with patch("app.views.detail_chess_log_tab_view.MessageDialog.show_information") as info:
             charts._finish_shallow_run(frozenset(), frozenset(), classified, None, RUN_INFO["model"])
         info.assert_called_once()
         self.assertEqual(done, [True])                       # recorded before the message appeared
@@ -536,7 +528,7 @@ def _controller_with_active_game():
 
 @requires_qt
 class TestLogAndClearWriteIntoTheGame(unittest.TestCase):
-    ENTRY = [{"preset": "CLAMP", "cat": "C", "why": "forgot to check"}]
+    ENTRY = [{"preset": "3x3", "cat": "Why1", "why": "forgot to check"}]
 
     def test_ok_writes_the_moment_into_the_game_and_marks_the_database_unsaved(self):
         from app.services.chess_log_storage_service import ChessLogStorageService as S

@@ -88,30 +88,29 @@ def _make_dialog(paths_data: dict, pgn: str = MAINLINE_PGN):
 
 @requires_qt
 class TestRowCount(unittest.TestCase):
-    def test_one_row_per_move_preset_pair(self):
-        # Move at path "0" has CLAMP, move at "0.0" has CLAMP+CCT → 3 rows
+    def test_one_row_per_moment(self):
+        # Move at path "0" has one answer, move at "0.0" has two → 2 rows
         paths_data = {
-            "0": [_make_entry("CLAMP", "C")],
+            "0": [_make_entry("3x3", "Why1")],
             "0.0": [
-                _make_entry("CLAMP", "L"),
-                _make_entry("CCT", "Threats"),
+                _make_entry("3x3", "Why2"),
+                _make_entry("3x3", "Why3"),
             ],
         }
         dlg, _ = _make_dialog(paths_data)
-        # "0" → 1 row (CLAMP); "0.0" → 2 rows (CLAMP + CCT)
-        self.assertEqual(len(dlg._row_widgets), 3)
+        self.assertEqual(len(dlg._row_widgets), 2)
 
-    def test_three_clamp_rows_plus_one_cct(self):
+    def test_three_moments_make_three_rows_however_many_answers(self):
         paths_data = {
-            "0": [_make_entry("CLAMP", "C")],
-            "0.0": [_make_entry("CLAMP", "L")],
+            "0": [_make_entry("3x3", "Why1")],
+            "0.0": [_make_entry("3x3", "Why2")],
             "0.0.0": [
-                _make_entry("CLAMP", "M"),
-                _make_entry("CCT", "Checks"),
+                _make_entry("3x3", "Why4"),
+                _make_entry("3x3", "Why1"),
             ],
         }
         dlg, _ = _make_dialog(paths_data)
-        self.assertEqual(len(dlg._row_widgets), 4)
+        self.assertEqual(len(dlg._row_widgets), 3)
 
     def test_empty_tags_means_zero_rows(self):
         dlg, _ = _make_dialog({})
@@ -123,28 +122,15 @@ class TestRowOrdering(unittest.TestCase):
     def test_rows_sorted_by_ply_ascending(self):
         # "0" = ply 1 (White's first move), "0.0.0" = ply 3
         paths_data = {
-            "0.0.0": [_make_entry("CLAMP", "A")],
-            "0": [_make_entry("CLAMP", "C")],
-            "0.0": [_make_entry("CLAMP", "L")],
+            "0.0.0": [_make_entry("3x3", "Why3")],
+            "0": [_make_entry("3x3", "Why1")],
+            "0.0": [_make_entry("3x3", "Why2")],
         }
         dlg, _ = _make_dialog(paths_data)
-        preset_labels = [rw._preset for rw in dlg._row_widgets]
-        # All CLAMP rows sorted by ply — label is CLAMP for all; check via rows_data paths
+        # Rows sorted by ply; check via rows_data paths
         paths = [r[0] for r in dlg._rows_data]
         self.assertEqual(paths, ["0", "0.0", "0.0.0"])
 
-    def test_preset_order_within_same_ply(self):
-        # One move ("0") tagged with CLAMP and CCT
-        paths_data = {
-            "0": [
-                _make_entry("CCT", "Threats"),
-                _make_entry("CLAMP", "C"),
-            ],
-        }
-        dlg, _ = _make_dialog(paths_data)
-        presets = [r[1] for r in dlg._rows_data]
-        # Should be CLAMP first, CCT second
-        self.assertEqual(presets, ["CLAMP", "CCT"])
 
 
 # ---------------------------------------------------------------------------
@@ -163,14 +149,6 @@ class TestThreeXThreeRow(unittest.TestCase):
         }
         dlg, _ = _make_dialog(paths_data)
         self.assertEqual(len(dlg._row_widgets), 1)
-
-    def test_3x3_row_has_no_checkboxes(self):
-        paths_data = {
-            "0": [_make_entry("3x3", "Why1", "text")],
-        }
-        dlg, _ = _make_dialog(paths_data)
-        row = dlg._row_widgets[0]
-        self.assertEqual(len(row._checkboxes), 0)
 
     def test_3x3_row_text_contains_all_four_sentences(self):
         paths_data = {
@@ -194,33 +172,26 @@ class TestThreeXThreeRow(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Always-editable: checkboxes and text are editable on open
+# Always-editable: text is editable on open
 # ---------------------------------------------------------------------------
 
 @requires_qt
 class TestAlwaysEditable(unittest.TestCase):
-    def test_checkboxes_enabled_on_open(self):
-        paths_data = {"0": [_make_entry("CLAMP", "C")]}
-        dlg, _ = _make_dialog(paths_data)
-        row = dlg._row_widgets[0]
-        for cb in row._checkboxes.values():
-            self.assertTrue(cb.isEnabled())
-
     def test_text_editable_on_open(self):
-        paths_data = {"0": [_make_entry("CLAMP", "C", "missed it")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1", "missed it")]}
         dlg, _ = _make_dialog(paths_data)
         row = dlg._row_widgets[0]
         for te in row._why_texts.values():
             self.assertFalse(te.isReadOnly())
 
     def test_no_edit_button(self):
-        paths_data = {"0": [_make_entry("CLAMP", "C")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1")]}
         dlg, _ = _make_dialog(paths_data)
         self.assertFalse(hasattr(dlg, "_edit_btn"))
 
     def test_tag_row_widget_has_no_set_flagged(self):
         from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        paths_data = {"0": [_make_entry("CLAMP", "C")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1")]}
         dlg, _ = _make_dialog(paths_data)
         row = dlg._row_widgets[0]
         self.assertFalse(hasattr(row, "set_flagged"))
@@ -233,62 +204,42 @@ class TestAlwaysEditable(unittest.TestCase):
 @requires_qt
 class TestPersistence(unittest.TestCase):
     def test_ok_with_no_changes_does_not_write(self):
-        paths_data = {"0": [_make_entry("CLAMP", "C")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1", "a note")]}
         dlg, ctrl = _make_dialog(paths_data)
         dlg._save_btn.click()
         ctrl.replace_entries_at_path_for_game.assert_not_called()
 
     def test_ok_after_edit_persists_changed_row(self):
-        paths_data = {"0": [_make_entry("CLAMP", "C", "old why")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1", "old why")]}
         dlg, ctrl = _make_dialog(paths_data)
         # Change the why text (fields always editable — no edit button needed)
         row = dlg._row_widgets[0]
-        row._why_texts["why"].setPlainText("new why")
+        row._why_texts["Why1"].setPlainText("new why")
         dlg._save_btn.click()
         ctrl.replace_entries_at_path_for_game.assert_called_once()
         call_args = ctrl.replace_entries_at_path_for_game.call_args
         _game, path_key, preset, new_entries = call_args[0]
         self.assertEqual(path_key, "0")
-        self.assertEqual(preset, "CLAMP")
+        self.assertEqual(preset, "3x3")
         self.assertTrue(any(e.get("why") == "new why" for e in new_entries))
 
     def test_ok_writes_only_changed_rows(self):
         paths_data = {
-            "0": [_make_entry("CLAMP", "C", "unchanged")],
-            "0.0": [_make_entry("CLAMP", "L", "will change")],
+            "0": [_make_entry("3x3", "Why1", "unchanged")],
+            "0.0": [_make_entry("3x3", "Why2", "will change")],
         }
         dlg, ctrl = _make_dialog(paths_data)
         # Modify only the second row
-        dlg._row_widgets[1]._why_texts["why"].setPlainText("changed!")
+        dlg._row_widgets[1]._why_texts["Why1"].setPlainText("changed!")
         dlg._save_btn.click()
         self.assertEqual(ctrl.replace_entries_at_path_for_game.call_count, 1)
         call_args = ctrl.replace_entries_at_path_for_game.call_args
         self.assertEqual(call_args[0][1], "0.0")
 
-    def test_ok_preserves_other_preset_at_same_path(self):
-        """Editing CLAMP row must NOT write to the CCT preset at the same path."""
-        paths_data = {
-            "0": [
-                _make_entry("CLAMP", "C", "clamp why"),
-                _make_entry("CCT", "Threats", "cct why"),
-            ],
-        }
-        dlg, ctrl = _make_dialog(paths_data)
-        # Edit only the CLAMP row
-        clamp_row_idx = next(
-            i for i, r in enumerate(dlg._rows_data) if r[1] == "CLAMP"
-        )
-        dlg._row_widgets[clamp_row_idx]._why_texts["why"].setPlainText("new clamp")
-        dlg._save_btn.click()
-        # Only one replace call (for CLAMP)
-        self.assertEqual(ctrl.replace_entries_at_path_for_game.call_count, 1)
-        call_args = ctrl.replace_entries_at_path_for_game.call_args
-        self.assertEqual(call_args[0][2], "CLAMP")
-
     def test_cancel_after_edit_does_not_write(self):
-        paths_data = {"0": [_make_entry("CLAMP", "C", "original")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1", "original")]}
         dlg, ctrl = _make_dialog(paths_data)
-        dlg._row_widgets[0]._why_texts["why"].setPlainText("changed but cancelled")
+        dlg._row_widgets[0]._why_texts["Why1"].setPlainText("changed but cancelled")
         dlg._cancel_btn.click()
         ctrl.replace_entries_at_path_for_game.assert_not_called()
 
@@ -303,7 +254,7 @@ class TestScrollability(unittest.TestCase):
         paths_data = {}
         for i in range(40):
             path = ".".join(["0"] * (i + 1))
-            paths_data[path] = [_make_entry("CLAMP", "C", f"moment {i}")]
+            paths_data[path] = [_make_entry("3x3", "Why1", f"moment {i}")]
         dlg, _ = _make_dialog(paths_data)
         scroll_areas = dlg.findChildren(QScrollArea)
         self.assertTrue(len(scroll_areas) >= 1)
@@ -313,74 +264,9 @@ class TestScrollability(unittest.TestCase):
 # Checkbox state reflects saved data
 # ---------------------------------------------------------------------------
 
-@requires_qt
-class TestCheckboxState(unittest.TestCase):
-    def test_clamp_checkbox_ticks_reflect_saved_cat(self):
-        paths_data = {
-            "0": [_make_entry("CLAMP", "C")],
-        }
-        dlg, _ = _make_dialog(paths_data)
-        row = dlg._row_widgets[0]
-        self.assertTrue(row._checkboxes["C"].isChecked())
-        for cat in ("L", "A", "M", "P"):
-            self.assertFalse(row._checkboxes[cat].isChecked())
-
-    def test_multiple_clamp_cats_all_ticked(self):
-        paths_data = {
-            "0": [
-                _make_entry("CLAMP", "C"),
-                _make_entry("CLAMP", "L"),
-            ],
-        }
-        dlg, _ = _make_dialog(paths_data)
-        row = dlg._row_widgets[0]
-        self.assertTrue(row._checkboxes["C"].isChecked())
-        self.assertTrue(row._checkboxes["L"].isChecked())
-        for cat in ("A", "M", "P"):
-            self.assertFalse(row._checkboxes[cat].isChecked())
-
-
 # ---------------------------------------------------------------------------
 # Zero-category round-trip (cat="" legitimate saves must not be deleted on OK)
 # ---------------------------------------------------------------------------
-
-@requires_qt
-class TestZeroCategoryRoundtrip(unittest.TestCase):
-    def test_zero_category_moment_edit_preserves_entry(self):
-        """A moment stored with cat='' survives OK when why text is edited."""
-        paths_data = {"0": [_make_entry("CLAMP", "", "original note")]}
-        dlg, ctrl = _make_dialog(paths_data)
-        dlg._row_widgets[0]._why_texts["why"].setPlainText("updated note")
-        dlg._save_btn.click()
-        ctrl.replace_entries_at_path_for_game.assert_called_once()
-        _, _, _, new_entries = ctrl.replace_entries_at_path_for_game.call_args[0]
-        self.assertEqual(len(new_entries), 1)
-        self.assertEqual(new_entries[0]["cat"], "")
-        self.assertEqual(new_entries[0]["why"], "updated note")
-
-    def test_uncheck_last_box_keeps_why_as_zero_category(self):
-        """Unchecking the last box but leaving why text saves as cat='' (mirrors MomentDialog)."""
-        paths_data = {"0": [_make_entry("CLAMP", "C", "note")]}
-        dlg, ctrl = _make_dialog(paths_data)
-        dlg._row_widgets[0]._checkboxes["C"].setChecked(False)
-        dlg._save_btn.click()
-        ctrl.replace_entries_at_path_for_game.assert_called_once()
-        _, _, _, new_entries = ctrl.replace_entries_at_path_for_game.call_args[0]
-        self.assertEqual(len(new_entries), 1)
-        self.assertEqual(new_entries[0]["cat"], "")
-        self.assertEqual(new_entries[0]["why"], "note")
-
-    def test_uncheck_all_and_clear_why_is_intentional_delete(self):
-        """Unchecking all boxes AND clearing why text deletes the moment (explicit gesture)."""
-        paths_data = {"0": [_make_entry("CLAMP", "C", "note")]}
-        dlg, ctrl = _make_dialog(paths_data)
-        dlg._row_widgets[0]._checkboxes["C"].setChecked(False)
-        dlg._row_widgets[0]._why_texts["why"].setPlainText("")
-        dlg._save_btn.click()
-        ctrl.replace_entries_at_path_for_game.assert_called_once()
-        _, _, _, new_entries = ctrl.replace_entries_at_path_for_game.call_args[0]
-        self.assertEqual(new_entries, [])
-
 
 # ---------------------------------------------------------------------------
 # Single-game dialog: title, header band, row order and save target
@@ -394,8 +280,8 @@ class TestSingleGameDialog(unittest.TestCase):
 
         game = GameData(game_number=1, pgn=MAINLINE_PGN, white="Alice", black="Bob")
         paths = {
-            "0": [_make_entry("CLAMP", "C")],
-            "0.0": [_make_entry("CLAMP", "L")],
+            "0": [_make_entry("3x3", "Why1", "first note")],
+            "0.0": [_make_entry("3x3", "Why2", "second note")],
         }
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = paths
@@ -405,7 +291,7 @@ class TestSingleGameDialog(unittest.TestCase):
         return dlg, ctrl, game
 
     def test_title_is_logged_moments(self):
-        dlg, _ = _make_dialog({"0": [_make_entry("CLAMP", "C")]})
+        dlg, _ = _make_dialog({"0": [_make_entry("3x3", "Why1")]})
         self.assertEqual(dlg.windowTitle(), "Logged Moments")
 
     def test_single_game_shows_game_header(self):
@@ -414,7 +300,7 @@ class TestSingleGameDialog(unittest.TestCase):
 
         game = GameData(game_number=1, pgn=MAINLINE_PGN, white="UniqueNameXYZ", black="Bob")
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {"0": [_make_entry("CLAMP", "C")]}
+        ctrl.get_tags_for_game.return_value = {"0": [_make_entry("3x3", "Why1")]}
         dlg = ShowTagsDialog({}, game, ctrl)
         labels = dlg.findChildren(QLabel)
         label_texts = [lbl.text() for lbl in labels]
@@ -434,7 +320,7 @@ class TestSingleGameDialog(unittest.TestCase):
 
     def test_save_writes_edited_row_to_the_game(self):
         dlg, ctrl, game = self._make_two_row_dialog()
-        dlg._row_widgets[1]._why_texts["why"].setPlainText("edited second row")
+        dlg._row_widgets[1]._why_texts["Why1"].setPlainText("edited second row")
         dlg._save_btn.click()
         ctrl.replace_entries_at_path_for_game.assert_called_once()
         call_args = ctrl.replace_entries_at_path_for_game.call_args[0]
@@ -449,7 +335,7 @@ class TestSingleGameDialog(unittest.TestCase):
         game = GameData(game_number=1, pgn=MAINLINE_PGN, white="PDFWhite", black="PDFBlack",
                         result="1-0", date="2026.01.01", moves=10)
         ctrl = MagicMock()
-        ctrl.get_tags_for_game.return_value = {"0": [_make_entry("CLAMP", "C", "note")]}
+        ctrl.get_tags_for_game.return_value = {"0": [_make_entry("3x3", "Why1", "note")]}
         ctrl.replace_entries_at_path_for_game = MagicMock()
         ctrl.save_games = MagicMock(return_value=(1, 0))
         dlg = ShowTagsDialog({}, game, ctrl)
@@ -477,60 +363,6 @@ class TestSingleGameDialog(unittest.TestCase):
 # Ignore checkbox on _TagRowWidget
 # ---------------------------------------------------------------------------
 
-@requires_qt
-class TestIgnoreCheckbox(unittest.TestCase):
-    def _make_row(self, entries, show_ignore=False):
-        from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        return _TagRowWidget(
-            config={},
-            preset="CLAMP",
-            entries=entries,
-            move_label="1. e4",
-            fen=None,
-            played_move=None,
-            bg_rgb=[40, 40, 45],
-            text_color=[200, 200, 200],
-            show_ignore_checkbox=show_ignore,
-        )
-
-    def test_no_ignore_checkbox_by_default(self):
-        row = self._make_row([_make_entry("CLAMP", "C")])
-        self.assertIsNone(row._ignore_check)
-
-    def test_ignore_checkbox_rendered_when_requested(self):
-        row = self._make_row([_make_entry("CLAMP", "C")], show_ignore=True)
-        self.assertIsNotNone(row._ignore_check)
-        self.assertIsInstance(row._ignore_check, QCheckBox)
-
-    def test_ignore_checkbox_starts_unchecked_when_entry_has_no_flag(self):
-        row = self._make_row([_make_entry("CLAMP", "C")], show_ignore=True)
-        self.assertFalse(row._ignore_check.isChecked())
-
-    def test_ignore_checkbox_starts_checked_when_entry_flagged(self):
-        entry = _make_entry("CLAMP", "C", ignore_shallow=True)
-        row = self._make_row([entry], show_ignore=True)
-        self.assertTrue(row._ignore_check.isChecked())
-
-    def test_get_current_entries_includes_ignore_shallow_when_checked(self):
-        row = self._make_row([_make_entry("CLAMP", "C")], show_ignore=True)
-        row._ignore_check.setChecked(True)
-        entries = row.get_current_entries()
-        self.assertTrue(all(e.get("ignore_shallow") for e in entries))
-
-    def test_get_current_entries_omits_ignore_shallow_when_unchecked(self):
-        row = self._make_row([_make_entry("CLAMP", "C")], show_ignore=True)
-        row._ignore_check.setChecked(False)
-        entries = row.get_current_entries()
-        self.assertFalse(any(e.get("ignore_shallow") for e in entries))
-
-    def test_show_tags_dialog_rows_have_no_ignore_checkbox(self):
-        """ShowTagsDialog never passes show_ignore_checkbox=True to rows."""
-        paths_data = {"0": [_make_entry("CLAMP", "C")]}
-        dlg, _ = _make_dialog(paths_data)
-        for row in dlg._row_widgets:
-            self.assertIsNone(row._ignore_check)
-
-
 # ---------------------------------------------------------------------------
 # ignore_shallow preservation when show_ignore_checkbox=False
 # ---------------------------------------------------------------------------
@@ -541,7 +373,7 @@ class TestIgnoreShallowPreservation(unittest.TestCase):
         from app.views.dialogs.show_tags_dialog import _TagRowWidget
         return _TagRowWidget(
             config={},
-            preset="CLAMP",
+            preset="3x3",
             entries=entries,
             move_label="1. e4",
             fen=None,
@@ -554,17 +386,17 @@ class TestIgnoreShallowPreservation(unittest.TestCase):
     def test_ignore_shallow_cleared_when_text_changes(self):
         """Editing why-text in Show Tags clears the ignore_shallow flag."""
         import hashlib
-        entry = _make_entry("CLAMP", "C", "original note", ignore_shallow=True)
+        entry = _make_entry("3x3", "Why1", "original note", ignore_shallow=True)
         entry["ignore_text_hash"] = hashlib.sha256(b"original note").hexdigest()
         row = self._make_row([entry])
-        row._why_texts["why"].setPlainText("edited note")
+        row._why_texts["Why1"].setPlainText("edited note")
         entries = row.get_current_entries()
         self.assertFalse(any(e.get("ignore_shallow") for e in entries))
 
     def test_ignore_shallow_preserved_when_text_unchanged(self):
         """No text change → ignore_shallow is preserved through get_current_entries."""
         import hashlib
-        entry = _make_entry("CLAMP", "C", "same note", ignore_shallow=True)
+        entry = _make_entry("3x3", "Why1", "same note", ignore_shallow=True)
         entry["ignore_text_hash"] = hashlib.sha256(b"same note").hexdigest()
         row = self._make_row([entry])
         # Text unchanged — widget was initialised with "same note"
@@ -572,7 +404,7 @@ class TestIgnoreShallowPreservation(unittest.TestCase):
         self.assertTrue(all(e.get("ignore_shallow") for e in entries))
 
     def test_no_ignore_shallow_when_entry_never_had_it(self):
-        entry = _make_entry("CLAMP", "C", "note")
+        entry = _make_entry("3x3", "Why1", "note")
         row = self._make_row([entry])
         entries = row.get_current_entries()
         self.assertFalse(any(e.get("ignore_shallow") for e in entries))
@@ -585,10 +417,10 @@ class TestBestMoveArrow(unittest.TestCase):
     def _make_row_with_best(self, best_move=None):
         from app.views.dialogs.show_tags_dialog import _TagRowWidget
         import chess
-        entry = _make_entry("CLAMP", "C", "note")
+        entry = _make_entry("3x3", "Why1", "note")
         return _TagRowWidget(
             config={},
-            preset="CLAMP",
+            preset="3x3",
             entries=[entry],
             move_label="1. e4",
             fen="rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
@@ -624,7 +456,7 @@ class TestBestMoveArrow(unittest.TestCase):
         """ShowTagsDialog calls resolve_best_move_for_path for each row."""
         from unittest.mock import patch
         import chess
-        paths_data = {"0": [_make_entry("CLAMP", "C", "note")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1", "note")]}
         fake_best = chess.Move.from_uci("d2d4")
         with patch(
             "app.views.dialogs.logged_moments.resolve_best_move_for_path",
@@ -637,7 +469,7 @@ class TestBestMoveArrow(unittest.TestCase):
 
     def test_dialog_passes_none_best_move_when_resolver_returns_none(self):
         from unittest.mock import patch
-        paths_data = {"0": [_make_entry("CLAMP", "C", "note")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1", "note")]}
         with patch(
             "app.views.dialogs.logged_moments.resolve_best_move_for_path",
             return_value=None,
@@ -654,8 +486,8 @@ class TestShowTagsDialogThemeColors(unittest.TestCase):
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         config = {"ui": {"dialogs": {"moment": moment_cfg}}}
         paths_data = {
-            "0": [_make_entry("CLAMP", "C", "first")],
-            "0.0": [_make_entry("CLAMP", "L", "second")],
+            "0": [_make_entry("3x3", "Why1", "first")],
+            "0.0": [_make_entry("3x3", "Why2", "second")],
         }
         game_data = _make_game_data(MAINLINE_PGN)
         ctrl = _make_controller(paths_data)
@@ -694,20 +526,20 @@ class TestMiniBoardOrientationMoverAtPly(unittest.TestCase):
 
     def test_white_ply_row_not_flipped(self):
         # MAINLINE_PGN: path "0" is 1.e4 — White to move → not flipped
-        dlg, _ = _make_dialog({"0": [_make_entry("CLAMP", "C")]})
+        dlg, _ = _make_dialog({"0": [_make_entry("3x3", "Why1")]})
         self.assertFalse(dlg._row_widgets[0]._is_flipped)
 
     def test_black_ply_row_is_flipped(self):
         # MAINLINE_PGN: path "0.0" is 1...e5 — Black to move → flipped
-        dlg, _ = _make_dialog({"0.0": [_make_entry("CLAMP", "C")]})
+        dlg, _ = _make_dialog({"0.0": [_make_entry("3x3", "Why1")]})
         self.assertTrue(dlg._row_widgets[0]._is_flipped)
 
     def test_snapshot_carries_flip_for_black_ply(self):
-        dlg, _ = _make_dialog({"0.0": [_make_entry("CLAMP", "C")]})
+        dlg, _ = _make_dialog({"0.0": [_make_entry("3x3", "Why1")]})
         self.assertTrue(dlg._row_widgets[0].snapshot().is_flipped)
 
     def test_snapshot_carries_false_for_white_ply(self):
-        dlg, _ = _make_dialog({"0": [_make_entry("CLAMP", "C")]})
+        dlg, _ = _make_dialog({"0": [_make_entry("3x3", "Why1")]})
         self.assertFalse(dlg._row_widgets[0].snapshot().is_flipped)
 
 
@@ -720,7 +552,7 @@ class TestShowTagsFontAndHeightWiring(unittest.TestCase):
     """_TagRowWidget reads font family/size and text-edit heights from the
     ui.dialogs.show_tags namespace, never from ui.dialogs.moment."""
 
-    def _make_row(self, show_tags_cfg: dict, preset: str = "CLAMP"):
+    def _make_row(self, show_tags_cfg: dict, preset: str = "3x3"):
         from app.views.dialogs.show_tags_dialog import _TagRowWidget
         config = {"ui": {"dialogs": {"show_tags": show_tags_cfg}}}
         entry = _make_entry(preset, "C" if preset != "3x3" else "Why1", "note")
@@ -755,7 +587,7 @@ class TestShowTagsFontAndHeightWiring(unittest.TestCase):
         row = self._make_row({"fit_min_lines": 1, "fit_max_lines": 6})
         self.assertEqual(row._fit_min_lines, 1)
         self.assertEqual(row._fit_max_lines, 6)
-        te = row._why_texts.get("why")
+        te = row._why_texts.get("Why1")
         self.assertIsNotNone(te)
         self.assertGreater(te.minimumHeight(), 0)
 
@@ -778,7 +610,7 @@ class TestShowTagsFontAndHeightWiring(unittest.TestCase):
 
     def test_why_text_edit_has_font_applied(self):
         row = self._make_row({"inputs": {"font_size": 13}})
-        te = row._why_texts.get("why")
+        te = row._why_texts.get("Why1")
         self.assertIsNotNone(te)
         self.assertEqual(te.font().pointSize(), 13)
 
@@ -793,7 +625,7 @@ class TestShowTagsFontAndHeightWiring(unittest.TestCase):
         self.assertEqual(row._input_font_size, 11)
         self.assertEqual(row._fit_min_lines, 1)
         self.assertEqual(row._fit_max_lines, 6)
-        te_why = row._why_texts.get("why")
+        te_why = row._why_texts.get("Why1")
         self.assertIsNotNone(te_why)
         self.assertGreater(te_why.minimumHeight(), 0)
         row3 = self._make_row({}, preset="3x3")
@@ -812,10 +644,10 @@ class TestShowTagsFontAndHeightWiring(unittest.TestCase):
                 }
             }
         }
-        entry = _make_entry("CLAMP", "C", "note")
+        entry = _make_entry("3x3", "Why1", "note")
         row = _TagRowWidget(
             config=config,
-            preset="CLAMP",
+            preset="3x3",
             entries=[entry],
             move_label="1. e4",
             fen=None,
@@ -834,7 +666,7 @@ class TestShowTagsFontAndHeightWiring(unittest.TestCase):
 @requires_qt
 class TestShowTagsDialogResizeGrip(unittest.TestCase):
     def test_resize_grip_installed(self):
-        dlg, _ = _make_dialog({"0": [_make_entry("CLAMP", "C")]})
+        dlg, _ = _make_dialog({"0": [_make_entry("3x3", "Why1")]})
         self.assertTrue(hasattr(dlg, "_cara_themed_resize_grip"))
 
     def test_resize_grip_installed_empty_dialog(self):
@@ -969,8 +801,8 @@ class TestOrphanRowSkipped(unittest.TestCase):
         ('99.0') must produce exactly one row widget — for the valid move — and
         surface a single notice QLabel, never rendering '99.0' verbatim."""
         paths_data = {
-            "0": [_make_entry("CLAMP", "M", "good tag")],
-            "99.0": [_make_entry("CCT", "C", "orphan tag")],
+            "0": [_make_entry("3x3", "Why4", "good tag")],
+            "99.0": [_make_entry("3x3", "Why1", "orphan tag")],
         }
         dlg, _ = _make_dialog(paths_data)
 
@@ -1008,8 +840,8 @@ class TestSaveModelShowTags(unittest.TestCase):
         from app.models.database_model import GameData
         game1 = GameData(game_number=1, pgn=MAINLINE_PGN)
         paths1 = {
-            "0": [_make_entry("CLAMP", "C", "note1")],
-            "0.0": [_make_entry("CLAMP", "L", "note2")],
+            "0": [_make_entry("3x3", "Why1", "note1")],
+            "0.0": [_make_entry("3x3", "Why2", "note2")],
         }
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = paths1
@@ -1021,8 +853,8 @@ class TestSaveModelShowTags(unittest.TestCase):
     def test_save_persists_edits_to_each_games_pgn(self):
         """Save writes each changed row and calls save_games with the one game."""
         dlg, ctrl, game1, _ = self._make_two_game_dialog()
-        dlg._row_widgets[0]._why_texts["why"].setPlainText("edited note1")
-        dlg._row_widgets[1]._why_texts["why"].setPlainText("edited note2")
+        dlg._row_widgets[0]._why_texts["Why1"].setPlainText("edited note1")
+        dlg._row_widgets[1]._why_texts["Why1"].setPlainText("edited note2")
 
         dlg._on_save()
 
@@ -1033,8 +865,8 @@ class TestSaveModelShowTags(unittest.TestCase):
     def test_cancel_discards_all_edits(self):
         """Plan test 10: reject() makes no writes."""
         dlg, ctrl, _, _ = self._make_two_game_dialog()
-        dlg._row_widgets[0]._why_texts["why"].setPlainText("changed")
-        dlg._row_widgets[1]._why_texts["why"].setPlainText("also changed")
+        dlg._row_widgets[0]._why_texts["Why1"].setPlainText("changed")
+        dlg._row_widgets[1]._why_texts["Why1"].setPlainText("also changed")
 
         dlg.reject()
 
@@ -1044,7 +876,7 @@ class TestSaveModelShowTags(unittest.TestCase):
     def test_close_button_equivalent_to_cancel(self):
         """Plan test 11: close() routes to reject, no writes."""
         dlg, ctrl, _, _ = self._make_two_game_dialog()
-        dlg._row_widgets[0]._why_texts["why"].setPlainText("will be closed")
+        dlg._row_widgets[0]._why_texts["Why1"].setPlainText("will be closed")
 
         dlg.close()
 
@@ -1057,9 +889,9 @@ class TestSaveModelShowTags(unittest.TestCase):
         from app.models.database_model import GameData
         game = GameData(game_number=1, pgn=MAINLINE_PGN)
         paths = {
-            "0": [_make_entry("CLAMP", "C", "row1")],
-            "0.0": [_make_entry("CLAMP", "L", "row2")],
-            "0.0.0": [_make_entry("CLAMP", "M", "row3")],
+            "0": [_make_entry("3x3", "Why1", "row1")],
+            "0.0": [_make_entry("3x3", "Why2", "row2")],
+            "0.0.0": [_make_entry("3x3", "Why4", "row3")],
         }
         ctrl = MagicMock()
         ctrl.get_tags_for_game.return_value = paths
@@ -1068,7 +900,7 @@ class TestSaveModelShowTags(unittest.TestCase):
         dlg = ShowTagsDialog({}, game, ctrl)
 
         # Edit only the second row
-        dlg._row_widgets[1]._why_texts["why"].setPlainText("changed row2")
+        dlg._row_widgets[1]._why_texts["Why1"].setPlainText("changed row2")
         dlg._on_save()
 
         self.assertEqual(ctrl.replace_entries_at_path_for_game.call_count, 1)
@@ -1087,21 +919,21 @@ class TestSaveWithLeadingOrphan(unittest.TestCase):
 
         game = GameData(game_number=1, pgn=MAINLINE_PGN)
         paths = {
-            "99": [_make_entry("CCT", "Checks", "orphan")],   # ply 1, no such move: sorts first
-            "0.0": [_make_entry("CLAMP", "C", "first shown")],
-            "0.0.0": [_make_entry("CLAMP", "L", "second shown")],
+            "99": [_make_entry("3x3", "Why1", "orphan")],   # ply 1, no such move: sorts first
+            "0.0": [_make_entry("3x3", "Why1", "first shown")],
+            "0.0.0": [_make_entry("3x3", "Why2", "second shown")],
         }
         ctrl = _make_controller(paths)
         dlg = ShowTagsDialog({}, game, ctrl)
         self.assertEqual(len(dlg._row_widgets), 2)
 
-        dlg._row_widgets[1]._why_texts["why"].setPlainText("edited second")
+        dlg._row_widgets[1]._why_texts["Why2"].setPlainText("edited second")
         dlg._on_save()
 
         ctrl.replace_entries_at_path_for_game.assert_called_once()
         g, path_key, preset, entries = ctrl.replace_entries_at_path_for_game.call_args[0]
         self.assertIs(g, game)
-        self.assertEqual((path_key, preset), ("0.0.0", "CLAMP"))
+        self.assertEqual((path_key, preset), ("0.0.0", "3x3"))
         self.assertEqual([e["why"] for e in entries], ["edited second"])
         ctrl.save_games.assert_called_once()
 
@@ -1207,20 +1039,6 @@ class TestChipRealTimeOpacity(unittest.TestCase):
             show_ignore_checkbox=show_ignore,
         )
 
-    def _make_clamp_row(self, entries, show_ignore=True):
-        from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        return _TagRowWidget(
-            config={},
-            preset="CLAMP",
-            entries=entries,
-            move_label="1. e4",
-            fen=None,
-            played_move=None,
-            bg_rgb=[40, 40, 45],
-            text_color=[200, 200, 200],
-            show_ignore_checkbox=show_ignore,
-        )
-
     def _has_opacity_effect(self, chip) -> bool:
         from PyQt6.QtWidgets import QGraphicsOpacityEffect
         eff = chip.graphicsEffect()
@@ -1271,30 +1089,6 @@ class TestChipRealTimeOpacity(unittest.TestCase):
         row._ignore_checks["Why4"].setChecked(False)
         self.assertFalse(self._has_opacity_effect(chip), "vague chip must undim on untick")
 
-    def test_clamp_chip_dims_when_ignore_ticked(self):
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "Rushed", is_shallow=True)
-        row = self._make_clamp_row([entry], show_ignore=True)
-        chip = row._shallow_chip
-        self.assertIsNotNone(chip)
-        self.assertFalse(self._has_opacity_effect(chip), "CLAMP chip must start undimmed")
-        row._ignore_check.setChecked(True)
-        self.assertTrue(self._has_opacity_effect(chip), "CLAMP chip must dim when Ignore ticked")
-
-    def test_clamp_chip_undims_when_ignore_unticked(self):
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        text = "Rushed development"
-        entry = ChessLogStorageService.make_entry(
-            "CLAMP", "C", text, is_shallow=True, ignore_shallow=True,
-            ignore_text_hash=__import__("hashlib").sha256(text.encode()).hexdigest()
-        )
-        row = self._make_clamp_row([entry], show_ignore=True)
-        chip = row._shallow_chip
-        self.assertIsNotNone(chip)
-        self.assertTrue(self._has_opacity_effect(chip), "CLAMP chip must start dimmed")
-        row._ignore_check.setChecked(False)
-        self.assertFalse(self._has_opacity_effect(chip), "CLAMP chip must undim on untick")
-
     def test_3x3_chip_already_dimmed_on_open_when_ignored(self):
         """Chip renders dimmed immediately on dialog open when entry is already ignored."""
         from app.services.chess_log_storage_service import ChessLogStorageService
@@ -1330,20 +1124,6 @@ class TestClearVerdictOnEdit(unittest.TestCase):
             show_ignore_checkbox=show_ignore,
         )
 
-    def _make_clamp_row(self, entries, show_ignore=False):
-        from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        return _TagRowWidget(
-            config={},
-            preset="CLAMP",
-            entries=entries,
-            move_label="5. d4",
-            fen=None,
-            played_move=None,
-            bg_rgb=[40, 40, 45],
-            text_color=[200, 200, 200],
-            show_ignore_checkbox=show_ignore,
-        )
-
     def _why4_honoured_entry(self):
         import hashlib
         from app.services.chess_log_storage_service import ChessLogStorageService
@@ -1359,15 +1139,6 @@ class TestClearVerdictOnEdit(unittest.TestCase):
         text = "Moved impulsively"
         return ChessLogStorageService.make_entry(
             "3x3", "Why1", text, is_shallow=True, ignore_shallow=True,
-            ignore_text_hash=hashlib.sha256(text.encode()).hexdigest(),
-        )
-
-    def _clamp_honoured_entry(self):
-        import hashlib
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        text = "Calculation error"
-        return ChessLogStorageService.make_entry(
-            "CLAMP", "C", text, is_shallow=True, ignore_shallow=True,
             ignore_text_hash=hashlib.sha256(text.encode()).hexdigest(),
         )
 
@@ -1414,16 +1185,6 @@ class TestClearVerdictOnEdit(unittest.TestCase):
         self.assertNotIn("ignore_shallow", why1)
         self.assertNotIn("ignore_text_hash", why1)
 
-    # --- CLAMP/CCT note ---
-
-    def test_clamp_edit_clears_is_shallow(self):
-        row = self._make_clamp_row([self._clamp_honoured_entry()], show_ignore=True)
-        row._why_texts["why"].setPlainText("Better explanation")
-        entries = row.get_current_entries()
-        self.assertFalse(any(e.get("is_shallow") for e in entries))
-        self.assertFalse(any(e.get("ignore_shallow") for e in entries))
-        self.assertFalse(any("ignore_text_hash" in e for e in entries))
-
     # --- Unchanged text ---
 
     def test_3x3_unchanged_text_preserves_chip(self):
@@ -1446,12 +1207,6 @@ class TestClearVerdictOnEdit(unittest.TestCase):
         entries = row.get_current_entries()
         why4 = next((e for e in entries if e.get("cat") == "Why4"), None)
         self.assertTrue(why4.get("is_vague"), "chip must survive whitespace-only non-change")
-
-    def test_clamp_unchanged_text_preserves_chip(self):
-        entry = self._clamp_honoured_entry()
-        row = self._make_clamp_row([entry], show_ignore=True)
-        entries = row.get_current_entries()
-        self.assertTrue(any(e.get("is_shallow") for e in entries))
 
     # --- Display: mismatched hash shows unticked box ---
 
@@ -1556,10 +1311,10 @@ class TestChessLogMiniatureBoardSettings(unittest.TestCase):
 
     def _make_row(self, scale_factor=1.25, show_played=True, show_best=True):
         from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        entry = _make_entry("CLAMP", "C", "note")
+        entry = _make_entry("3x3", "Why1", "note")
         return _TagRowWidget(
             config={},
-            preset="CLAMP",
+            preset="3x3",
             entries=[entry],
             move_label="1. e4",
             fen=None,
@@ -1601,10 +1356,10 @@ class TestChessLogMiniatureBoardSettings(unittest.TestCase):
 
     def test_default_scale_is_125(self):
         from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        entry = _make_entry("CLAMP", "C", "note")
+        entry = _make_entry("3x3", "Why1", "note")
         row = _TagRowWidget(
             config={},
-            preset="CLAMP",
+            preset="3x3",
             entries=[entry],
             move_label="1. e4",
             fen=None,
@@ -1626,7 +1381,7 @@ class TestChessLogMiniatureBoardSettings(unittest.TestCase):
         """ShowTagsDialog reads scale from UserSettingsService and passes it to rows."""
         from unittest.mock import patch, MagicMock
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
-        paths_data = {"0": [_make_entry("CLAMP", "C", "note")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1", "note")]}
         game_data = _make_game_data(MAINLINE_PGN)
         ctrl = _make_controller(paths_data)
 
@@ -1651,7 +1406,7 @@ class TestChessLogMiniatureBoardSettings(unittest.TestCase):
         """ShowTagsDialog passes show_played=False when toggle is off."""
         from unittest.mock import patch, MagicMock
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
-        paths_data = {"0": [_make_entry("CLAMP", "C", "note")]}
+        paths_data = {"0": [_make_entry("3x3", "Why1", "note")]}
         game_data = _make_game_data(MAINLINE_PGN)
         ctrl = _make_controller(paths_data)
 
@@ -1757,21 +1512,6 @@ class TestFitTextEdit(unittest.TestCase):
         self.assertEqual(te3.height(), te3._height_for_lines(3))
         self.assertGreater(te3.height(), te1.height())
 
-    def test_clamp_row_te_is_fit_text_edit(self):
-        from app.views.dialogs.show_tags_dialog import _FitTextEdit, _TagRowWidget
-        row = _TagRowWidget(
-            config={},
-            preset="CLAMP",
-            entries=[_make_entry("CLAMP", "C", "note")],
-            move_label="1. e4",
-            fen=None,
-            played_move=None,
-            bg_rgb=[40, 40, 45],
-            text_color=[200, 200, 200],
-        )
-        te = row._why_texts.get("why")
-        self.assertIsInstance(te, _FitTextEdit)
-
     def test_3x3_row_te_is_fit_text_edit(self):
         from app.views.dialogs.show_tags_dialog import _FitTextEdit, _TagRowWidget
         from app.services.chess_log_storage_service import ChessLogStorageService
@@ -1803,34 +1543,6 @@ class TestChipColumnLayout(unittest.TestCase):
         return _TagRowWidget(
             config={},
             preset="3x3",
-            entries=entries,
-            move_label="1. e4",
-            fen=None,
-            played_move=None,
-            bg_rgb=[40, 40, 45],
-            text_color=[200, 200, 200],
-            show_ignore_checkbox=show_ignore,
-        )
-
-    def _make_clamp_row(self, entries, show_ignore=False):
-        from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        return _TagRowWidget(
-            config={},
-            preset="CLAMP",
-            entries=entries,
-            move_label="1. e4",
-            fen=None,
-            played_move=None,
-            bg_rgb=[40, 40, 45],
-            text_color=[200, 200, 200],
-            show_ignore_checkbox=show_ignore,
-        )
-
-    def _make_cct_row(self, entries, show_ignore=False):
-        from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        return _TagRowWidget(
-            config={},
-            preset="CCT",
             entries=entries,
             move_label="1. e4",
             fen=None,
@@ -1875,15 +1587,6 @@ class TestChipColumnLayout(unittest.TestCase):
         entry = ChessLogStorageService.make_entry("3x3", "Why2", "plain answer")
         row = self._make_3x3_row([entry])
         self.assertNotIn("Why2", row._chips_per_cat)
-
-    def test_clamp_chip_in_header_row(self):
-        """CLAMP chip must still be stored in _shallow_chip (on the header row)."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "note", is_shallow=True)
-        row = self._make_clamp_row([entry], show_ignore=True)
-        self.assertIsNotNone(row._shallow_chip, "CLAMP shallow chip must be in header")
-        # CLAMP chip is NOT in _chips_per_cat (that dict is for 3x3 per-answer chips)
-        self.assertNotIn("C", row._chips_per_cat)
 
     def test_3x3_chip_opacity_with_new_layout(self):
         """Chip opacity mechanics must still work after layout refactor."""
@@ -1979,7 +1682,7 @@ class TestChipColumnLayout(unittest.TestCase):
         row.setFixedWidth(600)
         row.show()
         _APP.processEvents()
-        te = row._why_texts["why"]
+        te = row._why_texts["Why1"]
         first_cb = list(row._checkboxes.values())[0]
         self.assertAlmostEqual(
             te.pos().y(), first_cb.pos().y(), delta=delta,
@@ -1987,41 +1690,11 @@ class TestChipColumnLayout(unittest.TestCase):
                 f"first checkbox y={first_cb.pos().y()} (within {delta}px)",
         )
 
-    def test_clamp_short_note_top_aligned_with_first_checkbox(self):
-        """CLAMP note box must be top-aligned with first checkbox (short note)."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "brief note")
-        row = self._make_clamp_row([entry])
-        self._note_top_y_equals_first_checkbox_y(row)
-
-    def test_clamp_long_note_top_aligned_with_first_checkbox(self):
-        """CLAMP note box must be top-aligned with first checkbox (long multi-line note)."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        long_note = "Line one.\nLine two.\nLine three.\nLine four.\nLine five."
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", long_note)
-        row = self._make_clamp_row([entry])
-        self._note_top_y_equals_first_checkbox_y(row)
-
-    def test_cct_short_note_top_aligned_with_first_checkbox(self):
-        """CCT note box must be top-aligned with first checkbox (short note)."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        entry = ChessLogStorageService.make_entry("CCT", "Checks", "brief note")
-        row = self._make_cct_row([entry])
-        self._note_top_y_equals_first_checkbox_y(row)
-
-    def test_cct_long_note_top_aligned_with_first_checkbox(self):
-        """CCT note box must be top-aligned with first checkbox (long multi-line note)."""
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        long_note = "Line one.\nLine two.\nLine three.\nLine four.\nLine five."
-        entry = ChessLogStorageService.make_entry("CCT", "Checks", long_note)
-        row = self._make_cct_row([entry])
-        self._note_top_y_equals_first_checkbox_y(row)
-
     def test_show_logged_moments_has_800px_minimum_width(self):
         """ShowTagsDialog must enforce ≥800px minimum width (confirms no regression)."""
         from app.views.dialogs.show_tags_dialog import ShowTagsDialog
         game = _make_game_data(MAINLINE_PGN)
-        ctrl = _make_controller({"0": [_make_entry("CLAMP", "C", "note")]})
+        ctrl = _make_controller({"0": [_make_entry("3x3", "Why1", "note")]})
         dlg = ShowTagsDialog({}, game, ctrl)
         self.assertGreaterEqual(dlg.minimumWidth(), 800)
 
@@ -2078,23 +1751,6 @@ class TestChipTextAlignment(unittest.TestCase):
             f"chip.alignment()={int(chip.alignment())} must include AlignHCenter",
         )
 
-    def test_clamp_header_chip_alignment_is_center(self):
-        """CLAMP header Shallow chip must also have AlignCenter (#58 applies to _make_chip)."""
-        from PyQt6.QtCore import Qt
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "note", is_shallow=True)
-        row = _TagRowWidget(
-            config={}, preset="CLAMP", entries=[entry],
-            move_label="1. e4", fen=None, played_move=None,
-            bg_rgb=[40, 40, 45], text_color=[200, 200, 200],
-        )
-        chip = row._shallow_chip
-        self.assertIsNotNone(chip)
-        self.assertTrue(
-            bool(chip.alignment() & Qt.AlignmentFlag.AlignHCenter),
-            f"CLAMP chip alignment={int(chip.alignment())} must include AlignHCenter",
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -2293,21 +1949,21 @@ class TestAIHintMenuPath(unittest.TestCase):
     """Both AI hint strings must say 'AI Summary → AI Model Settings'."""
 
     def test_narrative_hint_says_ai_summary(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-        view = DetailChessLogChartsView(config={})
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+        view = DetailChessLogTabView(config={})
         self.assertIn("AI Summary", view._ai_hint.text())
         self.assertIn("AI Model Settings", view._ai_hint.text())
 
     def test_narrative_hint_has_link(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
-        view = DetailChessLogChartsView(config={})
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
+        view = DetailChessLogTabView(config={})
         self.assertIn('<a href=', view._ai_hint.text())
         self.assertIn('ai-model-settings', view._ai_hint.text())
 
     def test_shallow_hint_says_ai_summary_when_no_ai(self):
-        from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
         from unittest.mock import MagicMock
-        view = DetailChessLogChartsView(config={})
+        view = DetailChessLogTabView(config={})
         # Attach an unconfigured controller to trigger _refresh_ai_state
         ctrl = MagicMock()
         ctrl.is_ai_configured.return_value = False
@@ -2351,20 +2007,6 @@ class TestChipFade(unittest.TestCase):
             show_ignore_checkbox=show_ignore,
         )
 
-    def _make_clamp_row(self, entries, show_ignore=True):
-        from app.views.dialogs.show_tags_dialog import _TagRowWidget
-        return _TagRowWidget(
-            config=self._FADE_CFG,
-            preset="CLAMP",
-            entries=entries,
-            move_label="1. e4",
-            fen=None,
-            played_move=None,
-            bg_rgb=[40, 40, 45],
-            text_color=[200, 200, 200],
-            show_ignore_checkbox=show_ignore,
-        )
-
     def _pump(self):
         for _ in range(5):
             _APP.processEvents()
@@ -2376,10 +2018,6 @@ class TestChipFade(unittest.TestCase):
             is_shallow=(cat in ("Why1", "Why2", "Why3")),
             is_vague=(cat == "Why4"),
         )
-
-    def _shallow_clamp_entry(self, why="my note"):
-        from app.services.chess_log_storage_service import ChessLogStorageService
-        return ChessLogStorageService.make_entry("CLAMP", "C", why, is_shallow=True)
 
     # --- chip hidden after first edit ---
 
@@ -2497,45 +2135,6 @@ class TestChipFade(unittest.TestCase):
         self._pump()
         # No exception = pass
 
-    # --- CLAMP/CCT fade, no resize ---
-
-    def test_clamp_chip_fades_and_hides_on_edit(self):
-        """Editing a CLAMP note fades and hides the chip."""
-        row = self._make_clamp_row([self._shallow_clamp_entry()])
-        chip = row._shallow_chip
-        self.assertIsNotNone(chip)
-        self.assertFalse(chip.isHidden(), "chip must not be hidden before edit")
-
-        row._why_texts["why"].setPlainText("edited note")
-        self._pump()
-
-        self.assertTrue(chip.isHidden(), "chip must be explicitly hidden after fade")
-
-    def test_clamp_ignore_checkbox_hidden_after_fade(self):
-        """CLAMP Ignore checkbox is hidden together with the chip."""
-        row = self._make_clamp_row([self._shallow_clamp_entry()])
-        self.assertIsNotNone(row._ignore_check)
-
-        row._why_texts["why"].setPlainText("edited note")
-        self._pump()
-
-        self.assertTrue(row._ignore_check.isHidden())
-
-    def test_clamp_second_edit_does_not_retrigger(self):
-        """Second edit on a CLAMP note does not restart the fade."""
-        row = self._make_clamp_row([self._shallow_clamp_entry()])
-        row._why_texts["why"].setPlainText("first edit")
-        self._pump()
-        chip = row._shallow_chip
-        self.assertTrue(chip.isHidden())
-
-        row._why_texts["why"].setPlainText("second edit")
-        self._pump()
-        self.assertTrue(chip.isHidden(), "chip must remain hidden after second edit")
-        self.assertIn("why", row._faded_cats)
-
-    # --- fade also works in ShowShallowTagsDialog (show_ignore_checkbox=True) ---
-
     def test_fade_works_with_show_ignore_checkbox_true(self):
         """Fade works when show_ignore_checkbox=True (ShowShallowTagsDialog path)."""
         row = self._make_3x3_row([self._shallow_3x3_entry()], show_ignore=True)
@@ -2585,10 +2184,10 @@ class TestDebounceCrashAfterDestroy(unittest.TestCase):
     def _make_row(self):
         from app.views.dialogs.show_tags_dialog import _TagRowWidget
         from app.services.chess_log_storage_service import ChessLogStorageService
-        entry = ChessLogStorageService.make_entry("CLAMP", "C", "some note")
+        entry = ChessLogStorageService.make_entry("3x3", "Why1", "some note")
         return _TagRowWidget(
             config={},
-            preset="CLAMP",
+            preset="3x3",
             entries=[entry],
             move_label="1. e4",
             fen=None,

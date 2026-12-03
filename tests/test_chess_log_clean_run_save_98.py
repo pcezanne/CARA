@@ -1,7 +1,7 @@
 """#98, #104: a Check Logs run that flags nothing records its checks itself (no Nothing Flagged Save).
 
 The AI response is stubbed throughout (no API calls).  Real ChessLogController,
-real ChessLogChartsController and real PGN round-trips; only the database
+real ChessLogTabController and real PGN round-trips; only the database
 controller is faked.
 """
 
@@ -56,10 +56,10 @@ _CONFIG = {
 
 
 class _Env:
-    """Two games with logged CLAMP notes, a real Chess Log controller and a real charts controller."""
+    """Two games with logged notes, a real Chess Log controller and a real Chess Log tab controller."""
 
     def __init__(self, notes=(("0", "note one"), ("0", "note two")), ignore_second=False):
-        from app.controllers.chess_log_charts_controller import ChessLogChartsController
+        from app.controllers.chess_log_tab_controller import ChessLogTabController
         from app.controllers.chess_log_controller import ChessLogController
         from app.models.database_model import GameData
         from app.services.chess_log_storage_service import ChessLogStorageService as S
@@ -78,18 +78,18 @@ class _Env:
         self.dc.get_active_database.return_value = MagicMock(get_all_games=lambda: self.games)
         self.clc = ChessLogController({}, gc, database_controller=self.dc)
         for game, (pk, why) in zip(self.games, notes):
-            entry = S.make_entry("CLAMP", "C", why)
+            entry = S.make_entry("3x3", "Why1", why)
             if ignore_second and why == "note two":
-                entry = S.make_entry("CLAMP", "C", why, ignore_shallow=True)
+                entry = S.make_entry("3x3", "Why1", why, ignore_shallow=True)
             self.clc._multi_cache[id(game)] = {pk: [entry]}
-        self.charts = ChessLogChartsController(config=_CONFIG, database_controller=self.dc)
+        self.charts = ChessLogTabController(config=_CONFIG, database_controller=self.dc)
         self.charts.set_chess_log_controller(self.clc)
         self.charts._resolve_games = lambda: list(self.games)
         self.charts._cached_shallow_model_label = "Anthropic claude-test"
         self.charts._cached_shallow_timestamp = "2026-11-07T10:00:00Z"
 
     def classified(self, indexes=(0, 1)):
-        return frozenset((self.games[i], "0", "CLAMP", "") for i in indexes)
+        return frozenset((self.games[i], "0", "3x3", "Why1") for i in indexes)
 
     def unchecked(self):
         return self.clc.count_unchecked_answers(self.games)
@@ -142,8 +142,8 @@ class TestIgnoredAndUnreadableStayUnchecked(unittest.TestCase):
         env = _Env(ignore_second=True)
         # The classifier is never sent the Ignored note, so classified_keys lacks it.
         from app.services.chess_log_shallow_service import build_notes
-        legacy, _three, _ign = build_notes(env.games, env.clc.get_tags_for_game)
-        self.assertEqual([n[4] for n in legacy], ["note one"])
+        three, _ign = build_notes(env.games, env.clc.get_tags_for_game)
+        self.assertEqual([n[4] for n in three], ["note one"])
         _record(env, env.classified(indexes=(0,)))
         e1 = env.clc.get_tags_for_game(env.games[0])["0"][0]
         e2 = env.clc.get_tags_for_game(env.games[1])["0"][0]
@@ -179,19 +179,19 @@ class TestThreadEnding(unittest.TestCase):
     """Option B: an error only when no note could be read; N is the total sent."""
 
     def _run(self, result, n_notes):
-        from app.controllers.chess_log_charts_controller import ChessLogShallowThread
+        from app.controllers.chess_log_tab_controller import ChessLogShallowThread
         from app.models.database_model import GameData
         games = [GameData(game_number=i + 1) for i in range(n_notes)]
-        notes = [(i, games[i], f"p/{i}", "CLAMP", f"note {i}") for i in range(n_notes)]
+        notes = [(i, games[i], f"p/{i}", "3x3", f"note {i}", "", "", "") for i in range(n_notes)]
         thread = ChessLogShallowThread(
             games=games, provider="anthropic", model="m", api_key="k", base_url_override=None,
-            config=_CONFIG, timeout_seconds=5, legacy_notes=notes, three_notes=[],
+            config=_CONFIG, timeout_seconds=5, three_notes=notes,
         )
         failed, partial, ready = [], [], []
         thread.shallow_failed.connect(failed.append)
         thread.shallow_partial.connect(partial.append)
         thread.shallow_ready.connect(lambda sk, vk, ck, u, ml: ready.append((sk, vk, ck)))
-        with patch("app.services.chess_log_shallow_service.classify_notes", return_value=result):
+        with patch("app.services.chess_log_shallow_service.classify_notes_3x3", return_value=result):
             thread.run()
         return failed, partial, ready, games
 
@@ -218,12 +218,15 @@ class TestThreadEnding(unittest.TestCase):
         self.assertEqual(len(ready), 1)
         sk, vk, ck = ready[0]
         self.assertEqual((sk, vk), (frozenset(), frozenset()))
-        self.assertEqual(ck, frozenset((games[i], f"p/{i}", "CLAMP", "") for i in (0, 2, 4)))
+        self.assertEqual(ck, frozenset(
+            (games[i], f"p/{i}", "3x3", cat)
+            for i in (0, 2, 4) for cat in ("Why1", "Why2", "Why3", "Why4")
+        ))
 
     def test_all_readable_none_flagged_is_ready_only(self):
         failed, partial, ready, games = self._run(self._result(()), 3)
         self.assertEqual((failed, partial), ([], []))
-        self.assertEqual(len(ready[0][2]), 3)
+        self.assertEqual(len(ready[0][2]), 12)  # three notes x four answers
 
 
 @requires_qt
@@ -234,8 +237,8 @@ class TestRunRecordingFixture(unittest.TestCase):
         from app.services.chess_log_storage_service import ChessLogStorageService as S
         env = _Env(notes=(("0", "shallow note"), ("0", "good note"), ("0", "unread note")))
         # Stale flag on the 'good' note, which this run now judges clean.
-        env.clc._multi_cache[id(env.games[1])] = {"0": [S.make_entry("CLAMP", "C", "good note", is_shallow=True)]}
-        sk = frozenset({(env.games[0], "0", "CLAMP", "")})
+        env.clc._multi_cache[id(env.games[1])] = {"0": [S.make_entry("3x3", "Why1", "good note", is_shallow=True)]}
+        sk = frozenset({(env.games[0], "0", "3x3", "Why1")})
         ck = env.classified(indexes=(0, 1))     # game 3's note is unread
         _record(env, ck, shallow=sk)
         e0 = env.clc.get_tags_for_game(env.games[0])["0"][0]
@@ -271,7 +274,7 @@ class TestOwnerGuards98(unittest.TestCase):
     def test_commit_check_record_is_used_only_by_its_two_callers(self):
         self.assertEqual(self._uses("commit_check_record"), {
             "app/views/dialogs/show_shallow_tags_dialog.py",
-            "app/controllers/chess_log_charts_controller.py",
+            "app/controllers/chess_log_tab_controller.py",
         })
 
     def test_there_is_no_queue_of_pending_check_runs(self):

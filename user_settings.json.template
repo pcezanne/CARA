@@ -808,7 +808,7 @@
     "annotations": true,
     "ai_summary": true,
     "notes": true,
-    "chess_log_charts": true
+    "chess_log_tab": true
   },
   "database_table_columns": {
     "columns": {
@@ -1214,7 +1214,5 @@
   "keyboard_shortcuts": {
     "overrides": {}
   },
-  "chess_log": {
-    "active_preset": "3x3"
-  }
+  "chess_log": {}
 }

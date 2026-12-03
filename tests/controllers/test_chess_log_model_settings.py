@@ -39,8 +39,8 @@ if _QT_AVAILABLE:
 
     _app = QApplication.instance() or QApplication(sys.argv)
 
-    from app.controllers.chess_log_charts_controller import ChessLogChartsController
-    from app.views.detail_chess_log_charts_view import DetailChessLogChartsView
+    from app.controllers.chess_log_tab_controller import ChessLogTabController
+    from app.views.detail_chess_log_tab_view import DetailChessLogTabView
 
 
 # ---------------------------------------------------------------------------
@@ -72,15 +72,15 @@ def _make_pair(initial_settings: dict):
     db_ctrl.get_active_database.return_value = MagicMock(get_all_database_models=MagicMock(return_value=[]))
     db_ctrl.get_panel_model.return_value = None
 
-    ctrl = ChessLogChartsController(config={}, database_controller=db_ctrl)
+    ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
     _set_user_settings(ctrl, initial_settings)
 
-    view = DetailChessLogChartsView(config={})
+    view = DetailChessLogTabView(config={})
     view.set_controller(ctrl)
     return ctrl, view
 
 
-def _will_pass(ctrl: "ChessLogChartsController") -> str:
+def _will_pass(ctrl: "ChessLogTabController") -> str:
     """The model that request_flag_shallow_notes would actually send."""
     return ctrl._narrative_model_override or ctrl.get_default_narrative_model() or ""
 

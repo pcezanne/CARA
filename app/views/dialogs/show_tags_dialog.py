@@ -73,7 +73,6 @@ class _FitTextEdit(QPlainTextEdit):
 
 from app.models.chess_log_snapshot import TagRowSnapshot
 from app.services.chess_log_storage_service import ChessLogStorageService
-from app.utils.chess_log_preset_order import CLAMP_ORDER, CCT_ORDER
 from app.utils.chess_log_prompts import THREE_BY_THREE_PROMPTS as _3X3_PROMPTS
 from app.views.dialogs._tag_row_helpers import (
     chess_log_miniboard_settings,
@@ -81,7 +80,6 @@ from app.views.dialogs._tag_row_helpers import (
     make_game_header as _make_game_header_band,
 )
 from app.views.dialogs.logged_moments import (
-    PRESET_ORDER as _PRESET_ORDER,
     RowBaseline,
     build_logged_moment_rows,
     compose_entries,
@@ -161,30 +159,21 @@ class _TagRowWidget(QFrame):
         self._show_best: bool = bool(show_best)
 
         # Per-entry preserved flags, keyed by cat (see logged_moments.row_baseline).
-        baseline = row_baseline(preset, entries)
+        baseline = row_baseline(entries)
         self._preserved_per_cat: Dict[str, Dict[str, Any]] = baseline.per_cat
-        # Original why text for CLAMP/CCT text-change detection (all entries share one why).
-        self._original_why_clamp_cct: str = baseline.original_why_clamp_cct
-        # check_hash for CLAMP/CCT (first non-None among entries).
-        self._original_check_hash_clamp_cct: Optional[str] = baseline.check_hash_clamp_cct
-        self._preserved_ignore_shallow: bool = baseline.ignore_shallow
-        self._preserved_is_shallow: bool = baseline.is_shallow
-        self._preserved_is_vague: bool = baseline.is_vague
 
         self._fen: Optional[str] = fen
         self._played_move: Optional[chess.Move] = played_move
         self._best_move: Optional[chess.Move] = best_move
         self._is_flipped: bool = is_flipped
 
-        self._checkboxes: Dict[str, QCheckBox] = {}
         self._why_texts: Dict[str, QPlainTextEdit] = {}
         self._header_label: Optional[QLabel] = None
-        self._ignore_check: Optional[QCheckBox] = None
         self._shallow_chip: Optional[QLabel] = None
         self._vague_chip: Optional[QLabel] = None
-        # Per-answer Ignore checkboxes for 3x3 rows (keyed by Why cat name).
+        # Per-answer Ignore checkboxes (keyed by Why cat name).
         self._ignore_checks: Dict[str, QCheckBox] = {}
-        # Per-answer chips for 3x3 rows — used for real-time opacity updates.
+        # Per-answer chips — used for real-time opacity updates.
         self._chips_per_cat: Dict[str, QLabel] = {}
         # Per-answer chip column container widgets — accessed by tests to check width.
         self._chip_col_widgets: Dict[str, QWidget] = {}
@@ -225,11 +214,7 @@ class _TagRowWidget(QFrame):
         bg = chip_cfg.get("background_color", def_bg)
         tc = chip_cfg.get("text_color", def_tc)
         text = chip_cfg.get("text", def_text)
-        if kind == "shallow":
-            tooltip_key = "tooltip_3x3" if self._preset == "3x3" else "tooltip_clamp_cct"
-            tooltip = chip_cfg.get(tooltip_key, "")
-        else:
-            tooltip = chip_cfg.get("tooltip", "")
+        tooltip = chip_cfg.get("tooltip_3x3" if kind == "shallow" else "tooltip", "")
         lbl = QLabel(text)
         lbl.setFont(QFont(self._label_font_family, max(8, self._label_font_size - 1)))
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -253,7 +238,7 @@ class _TagRowWidget(QFrame):
         outer.setContentsMargins(8, 8, 8, 8)
         outer.setSpacing(4)
 
-        # Move label header row (label + optional Ignore checkbox)
+        # Move label header row
         tr, tg, tb = self._text_color
         header_row = QHBoxLayout()
         header_row.setSpacing(8)
@@ -262,32 +247,6 @@ class _TagRowWidget(QFrame):
         header.setStyleSheet(f"color: rgb({tr},{tg},{tb}); font-weight: bold;")
         header_row.addWidget(header, 1)
         self._header_label = header
-
-        # For CLAMP/CCT: chips stay on the move-header. For 3x3: chips move to
-        # the per-answer question lines (rendered in the txt_col loop below).
-        if self._preset != "3x3":
-            if self._preserved_is_shallow:
-                chip = self._make_chip("shallow")
-                if self._preserved_ignore_shallow:
-                    eff = QGraphicsOpacityEffect(chip); eff.setOpacity(0.4); chip.setGraphicsEffect(eff)
-                header_row.addWidget(chip)
-                self._shallow_chip = chip
-            if self._preserved_is_vague:
-                chip = self._make_chip("vague_lesson")
-                if self._preserved_ignore_shallow:
-                    eff = QGraphicsOpacityEffect(chip); eff.setOpacity(0.4); chip.setGraphicsEffect(eff)
-                header_row.addWidget(chip)
-                self._vague_chip = chip
-
-        if self._show_ignore_checkbox and self._preset != "3x3":
-            self._ignore_check = QCheckBox("Ignore")
-            self._ignore_check.setChecked(self._preserved_ignore_shallow)
-            self._ignore_check.setStyleSheet(f"color: rgb({tr},{tg},{tb});")
-            self._ignore_check.stateChanged.connect(self._schedule_edited)
-            self._ignore_check.stateChanged.connect(
-                lambda st: self._update_clamp_cct_chip_opacity(bool(st))
-            )
-            header_row.addWidget(self._ignore_check)
 
         outer.addLayout(header_row)
 
@@ -322,133 +281,102 @@ class _TagRowWidget(QFrame):
             ph.setFixedSize(_ph_px, _ph_px)
             cols.addWidget(ph, 0, Qt.AlignmentFlag.AlignTop)
 
-        # Column 2: checkboxes (blank for 3x3)
-        cb_col = QVBoxLayout()
-        cb_col.setSpacing(3)
-        cb_col.setAlignment(Qt.AlignmentFlag.AlignTop)
-        if self._preset != "3x3":
-            ticked = {e.get("cat", "") for e in self._entries}
-            cats = self._categories_for_preset()
-            for cat in cats:
-                cb = QCheckBox(cat)
-                cb.setChecked(cat in ticked)
-                cb.setStyleSheet(f"color: rgb({tr},{tg},{tb});")
-                cb.stateChanged.connect(self._schedule_edited)
-                cb_col.addWidget(cb)
-                self._checkboxes[cat] = cb
-        cols.addLayout(cb_col)
-
-        # Column 3: text / notes (always editable).
+        # Column 2: text / notes (always editable).
         txt_col = QVBoxLayout()
         txt_col.setSpacing(4)
         txt_col.setAlignment(Qt.AlignmentFlag.AlignTop)
-        if self._preset == "3x3":
-            why_map = {e.get("cat", ""): e.get("why", "") for e in self._entries}
+        why_map = {e.get("cat", ""): e.get("why", "") for e in self._entries}
 
-            # Fixed chip-column width: probe real widget sizeHints instead of
-            # guessing with QFontMetrics + hand-tuned fudges.  The old formula
-            # under-counted stylesheet padding and platform checkbox-indicator
-            # sizes, clipping "Shallow" and "Ignore" on macOS (#58).
-            _probe_shallow = self._make_chip("shallow")
-            _probe_vague   = self._make_chip("vague_lesson")
-            _probe_ignore  = QCheckBox("Ignore")
-            _probe_ignore.setStyleSheet(f"color: rgb({tr},{tg},{tb});")
-            for _pw in (_probe_shallow, _probe_vague, _probe_ignore):
-                _pw.setParent(self)
-                _pw.ensurePolished()
-            _chip_col_w = max(
-                _probe_shallow.sizeHint().width(),
-                _probe_vague.sizeHint().width(),
-                _probe_ignore.sizeHint().width(),
-            ) + 4
-            for _pw in (_probe_shallow, _probe_vague, _probe_ignore):
-                _pw.setParent(None)
-            del _probe_shallow, _probe_vague, _probe_ignore
+        # Fixed chip-column width: probe real widget sizeHints instead of
+        # guessing with QFontMetrics + hand-tuned fudges.  The old formula
+        # under-counted stylesheet padding and platform checkbox-indicator
+        # sizes, clipping "Shallow" and "Ignore" on macOS (#58).
+        _probe_shallow = self._make_chip("shallow")
+        _probe_vague   = self._make_chip("vague_lesson")
+        _probe_ignore  = QCheckBox("Ignore")
+        _probe_ignore.setStyleSheet(f"color: rgb({tr},{tg},{tb});")
+        for _pw in (_probe_shallow, _probe_vague, _probe_ignore):
+            _pw.setParent(self)
+            _pw.ensurePolished()
+        _chip_col_w = max(
+            _probe_shallow.sizeHint().width(),
+            _probe_vague.sizeHint().width(),
+            _probe_ignore.sizeHint().width(),
+        ) + 4
+        for _pw in (_probe_shallow, _probe_vague, _probe_ignore):
+            _pw.setParent(None)
+        del _probe_shallow, _probe_vague, _probe_ignore
 
-            for key in _3X3_KEYS:
-                per_cat = self._preserved_per_cat.get(key, {})
-                has_shallow_chip = per_cat.get("is_shallow") and key in ("Why1", "Why2", "Why3")
-                has_vague_chip = per_cat.get("is_vague") and key == "Why4"
-                is_ignored = per_cat.get("ignore_shallow", False)
+        for key in _3X3_KEYS:
+            per_cat = self._preserved_per_cat.get(key, {})
+            has_shallow_chip = per_cat.get("is_shallow") and key in ("Why1", "Why2", "Why3")
+            has_vague_chip = per_cat.get("is_vague") and key == "Why4"
+            is_ignored = per_cat.get("ignore_shallow", False)
 
-                # Question line: only the question label (no chip here).
-                prompt_lbl = QLabel(_3X3_PROMPTS[key])
-                prompt_lbl.setFont(QFont(self._label_font_family, max(8, self._label_font_size - 1)))
-                prompt_lbl.setStyleSheet(f"color: rgb({tr},{tg},{tb}); font-style: italic;")
-                prompt_lbl.setWordWrap(True)
-                txt_col.addWidget(prompt_lbl)
+            # Question line: only the question label (no chip here).
+            prompt_lbl = QLabel(_3X3_PROMPTS[key])
+            prompt_lbl.setFont(QFont(self._label_font_family, max(8, self._label_font_size - 1)))
+            prompt_lbl.setStyleSheet(f"color: rgb({tr},{tg},{tb}); font-style: italic;")
+            prompt_lbl.setWordWrap(True)
+            txt_col.addWidget(prompt_lbl)
 
-                # Answer row: answer box (stretch) + optional fixed-width chip column.
-                answer_row = QHBoxLayout()
-                answer_row.setSpacing(6)
+            # Answer row: answer box (stretch) + optional fixed-width chip column.
+            answer_row = QHBoxLayout()
+            answer_row.setSpacing(6)
 
-                te = _FitTextEdit(
-                    why_map.get(key, ""),
-                    fit_min_lines=self._fit_min_lines,
-                    fit_max_lines=self._fit_max_lines,
-                )
-                te.setFont(QFont(self._input_font_family, self._input_font_size))
-                self._style_text_widget(te)
-                te.textChanged.connect(self._schedule_edited)
-                answer_row.addWidget(te, 1, Qt.AlignmentFlag.AlignTop)
-                self._why_texts[key] = te
-
-                if has_shallow_chip or has_vague_chip:
-                    chip_kind = "shallow" if has_shallow_chip else "vague_lesson"
-                    chip = self._make_chip(chip_kind)
-                    if is_ignored:
-                        eff = QGraphicsOpacityEffect(chip)
-                        eff.setOpacity(0.4)
-                        chip.setGraphicsEffect(eff)
-                    if has_shallow_chip:
-                        self._shallow_chip = chip
-                    else:
-                        self._vague_chip = chip
-                    self._chips_per_cat[key] = chip
-
-                    chip_col = QVBoxLayout()
-                    chip_col.setSpacing(4)
-                    chip_col.setContentsMargins(0, 0, 0, 0)
-                    chip_col.setAlignment(Qt.AlignmentFlag.AlignTop)
-                    chip_col.addWidget(chip)
-
-                    if self._show_ignore_checkbox or is_ignored:
-                        ign_cb = QCheckBox("Ignore")
-                        ign_cb.setChecked(is_ignored)
-                        ign_cb.setStyleSheet(f"color: rgb({tr},{tg},{tb});")
-                        ign_cb.stateChanged.connect(self._schedule_edited)
-                        ign_cb.stateChanged.connect(
-                            lambda st, k=key: self._set_chip_opacity(
-                                self._chips_per_cat.get(k), bool(st)
-                            )
-                        )
-                        chip_col.addWidget(ign_cb)
-                        self._ignore_checks[key] = ign_cb
-
-                    chip_col_widget = QWidget()
-                    chip_col_widget.setLayout(chip_col)
-                    chip.ensurePolished()
-                    _actual_col_w = max(_chip_col_w, chip.sizeHint().width())
-                    chip_col_widget.setFixedWidth(_actual_col_w)
-                    self._chip_col_widgets[key] = chip_col_widget
-                    answer_row.addWidget(chip_col_widget, 0, Qt.AlignmentFlag.AlignTop)
-                    te.textChanged.connect(lambda k=key: self._start_chip_fade_3x3(k))
-
-                txt_col.addLayout(answer_row)
-        else:
-            why_text = self._entries[0].get("why", "") if self._entries else ""
             te = _FitTextEdit(
-                why_text,
+                why_map.get(key, ""),
                 fit_min_lines=self._fit_min_lines,
                 fit_max_lines=self._fit_max_lines,
             )
             te.setFont(QFont(self._input_font_family, self._input_font_size))
             self._style_text_widget(te)
             te.textChanged.connect(self._schedule_edited)
-            txt_col.addWidget(te)
-            self._why_texts["why"] = te
-            if self._shallow_chip is not None or self._vague_chip is not None:
-                te.textChanged.connect(self._start_chip_fade_clamp_cct)
+            answer_row.addWidget(te, 1, Qt.AlignmentFlag.AlignTop)
+            self._why_texts[key] = te
+
+            if has_shallow_chip or has_vague_chip:
+                chip_kind = "shallow" if has_shallow_chip else "vague_lesson"
+                chip = self._make_chip(chip_kind)
+                if is_ignored:
+                    eff = QGraphicsOpacityEffect(chip)
+                    eff.setOpacity(0.4)
+                    chip.setGraphicsEffect(eff)
+                if has_shallow_chip:
+                    self._shallow_chip = chip
+                else:
+                    self._vague_chip = chip
+                self._chips_per_cat[key] = chip
+
+                chip_col = QVBoxLayout()
+                chip_col.setSpacing(4)
+                chip_col.setContentsMargins(0, 0, 0, 0)
+                chip_col.setAlignment(Qt.AlignmentFlag.AlignTop)
+                chip_col.addWidget(chip)
+
+                if self._show_ignore_checkbox or is_ignored:
+                    ign_cb = QCheckBox("Ignore")
+                    ign_cb.setChecked(is_ignored)
+                    ign_cb.setStyleSheet(f"color: rgb({tr},{tg},{tb});")
+                    ign_cb.stateChanged.connect(self._schedule_edited)
+                    ign_cb.stateChanged.connect(
+                        lambda st, k=key: self._set_chip_opacity(
+                            self._chips_per_cat.get(k), bool(st)
+                        )
+                    )
+                    chip_col.addWidget(ign_cb)
+                    self._ignore_checks[key] = ign_cb
+
+                chip_col_widget = QWidget()
+                chip_col_widget.setLayout(chip_col)
+                chip.ensurePolished()
+                _actual_col_w = max(_chip_col_w, chip.sizeHint().width())
+                chip_col_widget.setFixedWidth(_actual_col_w)
+                self._chip_col_widgets[key] = chip_col_widget
+                answer_row.addWidget(chip_col_widget, 0, Qt.AlignmentFlag.AlignTop)
+                te.textChanged.connect(lambda k=key: self._start_chip_fade_3x3(k))
+
+            txt_col.addLayout(answer_row)
         cols.addLayout(txt_col, 1)
 
     def _schedule_edited(self) -> None:
@@ -471,10 +399,6 @@ class _TagRowWidget(QFrame):
         else:
             chip.setGraphicsEffect(None)
 
-    def _update_clamp_cct_chip_opacity(self, dim: bool) -> None:
-        for chip in filter(None, [self._shallow_chip, self._vague_chip]):
-            self._set_chip_opacity(chip, dim)
-
     def _start_chip_fade_3x3(self, key: str) -> None:
         """Fade out the chip column for a 3x3 answer on first text change."""
         if key in self._faded_cats:
@@ -484,16 +408,6 @@ class _TagRowWidget(QFrame):
             return
         self._faded_cats.add(key)
         self._run_fade([chip_col])
-
-    def _start_chip_fade_clamp_cct(self) -> None:
-        """Fade out CLAMP/CCT chip(s) and Ignore checkbox on first text change."""
-        if "why" in self._faded_cats:
-            return
-        self._faded_cats.add("why")
-        widgets = [w for w in (self._shallow_chip, self._vague_chip, self._ignore_check)
-                   if w is not None]
-        if widgets:
-            self._run_fade(widgets)
 
     def _run_fade(self, widgets: list) -> None:
         """Animate each widget's opacity 1 → 0, then hide them all."""
@@ -529,32 +443,13 @@ class _TagRowWidget(QFrame):
             f"border: 1px solid rgb({ibr[0]},{ibr[1]},{ibr[2]});"
         )
 
-    def _categories_for_preset(self) -> List[str]:
-        if self._preset == "CLAMP":
-            return list(CLAMP_ORDER)
-        if self._preset == "CCT":
-            return list(CCT_ORDER)
-        return []
-
     def _baseline(self) -> RowBaseline:
-        return RowBaseline(
-            per_cat=self._preserved_per_cat,
-            ignore_shallow=self._preserved_ignore_shallow,
-            is_shallow=self._preserved_is_shallow,
-            is_vague=self._preserved_is_vague,
-            original_why_clamp_cct=self._original_why_clamp_cct,
-            check_hash_clamp_cct=self._original_check_hash_clamp_cct,
-        )
+        return RowBaseline(per_cat=self._preserved_per_cat)
 
     def get_current_entries(self) -> List[Dict[str, Any]]:
         """Return the current widget state as a list of entry dicts."""
         return compose_entries(
-            self._preset,
             self._baseline(),
-            show_ignore_checkbox=self._show_ignore_checkbox,
-            ignore_checked=self._ignore_check is not None and self._ignore_check.isChecked(),
-            selected_cats=[cat for cat, cb in self._checkboxes.items() if cb.isChecked()],
-            why=self._why_texts.get("why", QPlainTextEdit()).toPlainText(),
             why_by_key={
                 key: self._why_texts.get(key, QPlainTextEdit()).toPlainText()
                 for key in _3X3_KEYS
@@ -564,7 +459,7 @@ class _TagRowWidget(QFrame):
 
     def snapshot(self):
         """Return current widget state as a TagRowSnapshot for PDF export."""
-        shallow_cats, vague_cats = flagged_cats(self._preset, self._baseline())
+        shallow_cats, vague_cats = flagged_cats(self._baseline())
         return TagRowSnapshot(
             move_label=self._header_label.text() if self._header_label else "",
             preset=self._preset,
@@ -574,8 +469,6 @@ class _TagRowWidget(QFrame):
             best_move=self._best_move,
             show_ignore=self._show_ignore_checkbox,
             is_flipped=self._is_flipped,
-            is_shallow=self._preserved_is_shallow,
-            is_vague=self._preserved_is_vague,
             shallow_cats=shallow_cats,
             vague_cats=vague_cats,
         )

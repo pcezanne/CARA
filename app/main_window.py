@@ -1569,8 +1569,7 @@ class MainWindow(QMainWindow):
         if not ConfirmationDialog.show_confirmation(
             self.config,
             "Clear Chess Log",
-            "Remove all logged moments from the current game? "
-            "This changes the game; it is not saved until you save the database.",
+            "Remove all logged moments from the current game?",
             self,
         ):
             return

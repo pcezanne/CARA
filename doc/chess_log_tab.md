@@ -22,13 +22,13 @@ three header lines below the logo — `Source: <source label>: <pgn-stem>[, …]
 
 ## Narrative
 
-LLM-gated (same provider config as AI Summary). Prompt assembled from the 3x3 Why-question structure block, category counts, why-notes, and whole-game notes. `_parse_response` always returns `(narrative, [])`. `generate_narrative()` returns a `NarrativeResult` frozen dataclass: `success: bool`, `text: str`, `shallow_flags: List[str]` (always `[]`), `usage: Optional[TokenUsage]`, `model: str`. LLM-not-configured state shows a rich-text hint label (`_ai_hint`) with the text "Configure an AI provider in AI Summary → <a>AI Model Settings</a> to enable narrative summaries." — clicking the link calls `main_window._show_ai_model_settings()` via `_on_ai_hint_link_clicked`. All narrative controls are disabled until AI is configured — no restart needed (AI Model Settings close triggers `set_user_settings`). The AI state is seeded at app startup (not only on dialog close), so the hint correctly reflects the user's saved provider settings from first view. Link color per theme: `ui.panels.detail.chess_log_tab.colors.link`.
+LLM-gated (same provider config as AI Summary). Prompt assembled from the 3x3 Why-question structure block, the Why-answer totals, and the games, oldest first, each with its whole-game note and its logged moments. `_parse_response` always returns `(narrative, [])`. `generate_narrative()` returns a `NarrativeResult` frozen dataclass: `success: bool`, `text: str`, `shallow_flags: List[str]` (always `[]`), `usage: Optional[TokenUsage]`, `model: str`. LLM-not-configured state shows a rich-text hint label (`_ai_hint`) with the text "Configure an AI provider in AI Summary → <a>AI Model Settings</a> to enable narrative summaries." — clicking the link calls `main_window._show_ai_model_settings()` via `_on_ai_hint_link_clicked`. All narrative controls are disabled until AI is configured — no restart needed (AI Model Settings close triggers `set_user_settings`). The AI state is seeded at app startup (not only on dialog close), so the hint correctly reflects the user's saved provider settings from first view. Link color per theme: `ui.panels.detail.chess_log_tab.colors.link`.
 
 ### Narrative prompt structure (assembled in `chess_log_narrative_service.build_prompt`)
 
 1. The 3x3 structure block (`prompts.chess_log.narrative_3x3_structure`: the four Studer questions) when the data holds any moment. There is no glossary and no per-method note.
-2. `## Category counts by preset (over time)` — always the flat counts plus the line "(trend data unavailable — insufficient dated games)" (the prompt carries no trend bins; this text is unchanged from before the charts were removed, so assembled prompts are byte-identical).
-3. Why-notes and whole-game notes. A note-normalization one-liner above the whole-game notes section instructs the model to treat them as illustrative color only, not primary evidence.
+2. `## Why-answer totals (all games)` — the flat Why1–Why4 counts. The prompt carries no trend bins or counts per period.
+3. `## My games, oldest first` — a line telling the model that whole-game notes are evidence of equal weight to the Why answers, then `{games_block}`: a span line (`12 games, from 2026.01.09 to 2026.09.20 (2 undated)`), then one block per game. Dated games come first, oldest first (a partial date such as `2026.05.??` sorts by the parts it has and is shown as it is); undated games follow in their original order. Each block has a header (date, White, Black, result; the selected player is marked `(White, you)` or `(Black, you)`), the whole-game note under `Whole-game note:` (or `(no whole-game note)`), and the logged moments under `Logged moments:` (or `(no logged moments)`), in ply order, each starting with its move label and followed by its `- [3x3/WhyN] answer` lines. A game with neither a moment in scope nor a note is left out. The model is told to describe change from the dates in words, not per-period counts.
 4. Narrative instruction: three sections in order — `## Patterns & Recurrent Themes` (GFM bullets, 2–4 per theme, bold lead-in), `## Tactical Breakdown` (pipe table: `Skill | Observed Issue | Strategic Impact`; Skill = generic chess concepts — King Safety, Piece Coordination, etc.; **never** the method's question labels in the Skill column), `## Key Takeaways` (1–3 prose paragraphs, bold lead-in, anchored to verbatim player quote). Rules: full move+color citation required (`16. b4, White vs Black`); ≤ 1–2 verbatim quotes per section. Both surfaces render `**bold**` and `##` natively; pipe table via `setMarkdown` / `_draw_pipe_table_paginated`; bullets via `_draw_bullet_line_paginated`. Default token limit: **12000**. Constants: `_SYSTEM_PROMPT` and `_NARRATIVE_STEP` in `chess_log_narrative_service.py`; no `mode` param.
 
 ### Thinking/adaptive-reasoning gate
@@ -297,14 +297,13 @@ All keys are registered in `ConfigLoader._REQUIRED_CONFIG_KEY_PATHS` — a missi
 
 ### Placeholder contract
 
-`narrative_preamble` uses Python `.format()` with four named placeholders:
+`narrative_preamble` uses Python `.format()` with three named placeholders:
 
 - `{glossary_section}` — the 3x3 structure block, or `\n` if none (the name is historical; there is no glossary)
-- `{category_counts_block}` — the flat category counts (with the "trend data unavailable" line), or "(no moments logged)"
-- `{why_notes_block}` — player's why-notes, one per line; sentinel separates moments
-- `{game_notes_block}` — whole-game notes, or "(no whole-game notes)"
+- `{category_counts_block}` — the flat Why-answer totals, or "(no moments logged)"
+- `{games_block}` — the span line and the per-game blocks described above (games oldest first, each with its note and moments), or "(no games with logged moments or whole-game notes)"
 
-`ConfigLoader._validate_prompt_placeholders()` checks all four are present using `string.Formatter().parse()` at startup — a load-time error, not a silent mid-run KeyError.
+`ConfigLoader._validate_prompt_placeholders()` checks all three are present using `string.Formatter().parse()` at startup — a load-time error, not a silent mid-run KeyError.
 
 **Why this differs from the Elo validation pattern**: Elo has `value_on_error` as a graceful fallback when a key is missing. Prompts have no equivalent — a missing `{placeholder}` silently drops that section from the assembled prompt with no error; an extra `{placeholder}` (unknown key) raises `KeyError` inside a `QThread` mid-request, leaving the UI blank with no message. The load-time validator makes either failure loud at startup instead of silent at runtime.
 

@@ -115,8 +115,9 @@ class TestBuildPromptWhyNotes(unittest.TestCase):
         game = _make_game(entries_per_path={"0": [_threex("Why1", "")]})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertNotIn("C/uncategorized", prompt)
-        # No why-notes section body (only the placeholder)
-        self.assertIn("no notes written", prompt)
+        # The moment is listed by its label, with no answer lines under it.
+        self.assertIn("Logged moments:\n1. e4", prompt)
+        self.assertNotIn("- [3x3/Why1]", prompt)
 
     def test_why_note_label_includes_preset_and_cat(self):
         game = _make_game(entries_per_path={
@@ -140,7 +141,9 @@ class TestBuildPromptGameNotes(unittest.TestCase):
     def test_no_game_notes_shows_placeholder(self):
         game = _make_game()
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("no whole-game notes", prompt)
+        # A game with neither moments nor a note is left out entirely.
+        self.assertIn("(no games with logged moments or whole-game notes)", prompt)
+        self.assertNotIn("### 2025.06.01", prompt)
 
 
 # ---------------------------------------------------------------------------
@@ -192,32 +195,28 @@ class TestBuildPromptHasNoGlossary(unittest.TestCase):
 
 class TestBuildPromptTrendCounts(unittest.TestCase):
 
-    def test_dated_games_still_get_the_trend_unavailable_line(self):
-        # The prompt never carries trend bins: it says so and lists the flat counts.
-        dates_and_cats = [
-            ("2025.02.01", "Why1"), ("2025.03.01", "Why2"),
-            ("2025.04.01", "Why3"), ("2025.05.01", "Why4"),
-        ]
+    def test_totals_heading_and_no_trend_line(self):
         games = [
             _make_game(date=d, entries_per_path={"0": [_threex(cat)]})
-            for d, cat in dates_and_cats
+            for d, cat in [("2025.02.01", "Why1"), ("2025.03.01", "Why2")]
         ]
         prompt = build_prompt(games, config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("(trend data unavailable — insufficient dated games)", prompt)
-        self.assertEqual(prompt.count("moments)"), 0)
+        self.assertIn("## Why-answer totals (all games)", prompt)
+        self.assertNotIn("## Category counts by preset", prompt)
+        self.assertNotIn("trend data unavailable", prompt)
+        self.assertNotIn("Use the calendar label shown", prompt)
         self.assertNotIn("Bin 1", prompt)
 
-    def test_undated_game_falls_back_to_flat_counts(self):
+    def test_undated_game_does_not_raise_and_still_counts(self):
         game = _make_game(date="????.??.??", entries_per_path={"0": [_threex("Why1")]})
-        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)  # must not raise
-        self.assertIn("trend data unavailable", prompt)
-        self.assertIn("3x3", prompt)
+        prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
+        self.assertIn("**3x3**\n  - Why1: 1", prompt)
 
-    def test_counts_block_text_is_unchanged_for_3x3_data(self):
+    def test_counts_block_text_for_3x3_data(self):
         game = _make_game(entries_per_path={"0": [_threex("Why1", "a"), _threex("Why2", "b")]})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn(
-            "(trend data unavailable — insufficient dated games)\n\n**3x3**\n  - Why1: 1\n  - Why2: 1\n",
+            "## Why-answer totals (all games)\n\n**3x3**\n  - Why1: 1\n  - Why2: 1\n",
             prompt,
         )
 
@@ -228,18 +227,20 @@ class TestBuildPromptTrendCounts(unittest.TestCase):
 
 class TestBuildPromptNoteNormalization(unittest.TestCase):
 
-    def test_note_normalization_instruction_present(self):
+    def test_whole_game_note_weight_text_present_and_old_text_gone(self):
         game = _make_game(notes="Played aggressively but missed the counterplay.")
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("illustrative color only", prompt)
+        self.assertIn("Treat them as evidence of equal weight to my Why answers", prompt)
+        self.assertNotIn("illustrative color", prompt)
 
-    def test_note_normalization_precedes_whole_game_notes_section(self):
+    def test_weight_text_sits_between_heading_and_games(self):
         game = _make_game(notes="Some game note.")
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        norm_idx = prompt.lower().find("illustrative color only")
-        notes_idx = prompt.find("## Whole-game notes")
-        self.assertGreater(notes_idx, norm_idx,
-                           "note-normalization instruction must come before ## Whole-game notes")
+        heading = prompt.find("## My games, oldest first")
+        weight = prompt.find("equal weight")
+        span = prompt.find("1 game, from")
+        self.assertGreater(weight, heading)
+        self.assertGreater(span, weight)
 
 
 # ---------------------------------------------------------------------------
@@ -252,9 +253,13 @@ class TestSystemPromptInstructions(unittest.TestCase):
     def _get_system_prompt(self) -> str:
         return _SYSTEM_PROMPT
 
-    def test_calendar_label_instruction_present(self):
+    def test_dated_trend_instruction_present(self):
         sp = self._get_system_prompt()
-        self.assertIn("Never use generic placeholder language like 'periods' or 'bins'", sp)
+        self.assertIn("Each game in the data carries its date.", sp)
+        self.assertIn("a theme seen in one game is reported as one game", sp)
+        self.assertIn("name its game by date and players.", sp)
+        self.assertNotIn("calendar labels", sp)
+        self.assertNotIn("across bins", sp)
 
     def test_key_takeaways_section_instruction_present(self):
         sp = self._get_system_prompt()
@@ -284,17 +289,25 @@ class TestSystemPromptInstructions(unittest.TestCase):
         self.assertIn("1 to 2", sp)
         self.assertIn("per theme", sp)
 
-    def test_period_listing_instruction_present(self):
+    def test_period_listing_instruction_removed(self):
         sp = self._get_system_prompt()
-        self.assertIn("do not mechanically list every period's name", sp)
+        self.assertNotIn("rote enumeration", sp)
         self.assertNotIn("lifetime", sp.lower())
 
-    def test_calendar_label_prompt_contains_no_bin_n(self):
-        # A multi-bin scenario: the assembled prompt's category-count section
-        # must contain real month text, not the literal "Bin 1" etc.
+    def test_quote_cap_covers_whole_game_notes(self):
+        self.assertIn(
+            "Cap verbatim quotes from the player's why-notes or whole-game notes at 1 to 2",
+            self._get_system_prompt(),
+        )
+        self.assertIn(
+            "verbatim quotes from my own why-notes or whole-game notes per theme.",
+            _NARRATIVE_STEP,
+        )
+
+    def test_prompt_contains_no_bin_n_and_shows_dates(self):
         dates_and_cats = [
-            ("2025.06.01", "C"), ("2025.07.01", "L"),
-            ("2025.08.01", "A"), ("2025.09.01", "M"),
+            ("2025.06.01", "Why1"), ("2025.07.01", "Why2"),
+            ("2025.08.01", "Why3"), ("2025.09.01", "Why4"),
         ]
         games = [
             _make_game(date=d, entries_per_path={"0": [_threex(cat)]})
@@ -302,10 +315,7 @@ class TestSystemPromptInstructions(unittest.TestCase):
         ]
         prompt = build_prompt(games, config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertNotIn("Bin 1", prompt)
-        self.assertNotIn("Bin 2", prompt)
-        # Real month names are present
-        self.assertRegex(prompt, r"(January|February|March|April|May|June|"
-                                  r"July|August|September|October|November|December)")
+        self.assertIn("4 games, from 2025.06.01 to 2025.09.01", prompt)
 
 
 # ---------------------------------------------------------------------------
@@ -544,11 +554,149 @@ class TestGenerateNarrative(unittest.TestCase):
 
 class TestCalendarLabelInstruction(unittest.TestCase):
 
-    def test_calendar_label_instruction_in_prompt(self):
+    def test_calendar_label_instruction_removed_from_prompt(self):
         game = _make_game(entries_per_path={"0": [_threex("Why1")]})
         prompt = build_prompt([game], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn('"Bin N"', prompt)
-        self.assertIn("never", prompt.lower())
+        self.assertNotIn('"Bin N"', prompt)
+        self.assertNotIn("calendar label", prompt)
+
+
+# ---------------------------------------------------------------------------
+# build_prompt — games block (dates, order, (you), notes, moments)
+# ---------------------------------------------------------------------------
+
+_GET_TAGS = ChessLogStorageService.load_resolved_paths
+_OLD_FRAMING = "One connected decision follows"
+
+
+class TestGamesBlock(unittest.TestCase):
+
+    def _games(self):
+        # Deliberately out of date order.
+        return [
+            _make_game(white="Alex Example", black="Opp C", date="2026.05.??",
+                       entries_per_path={"0": [_threex("Why1", "partial-date moment")]}),
+            _make_game(white="Opp A", black="Alex Example", date="2026.01.09",
+                       entries_per_path={"0.0": [_threex("Why2", "january moment")]}),
+            _make_game(white="Alex Example", black="Opp B", date="????.??.??",
+                       entries_per_path={"0": [_threex("Why1", "undated moment")]}),
+            _make_game(white="Alex Example", black="Opp D", date="2026.05.20",
+                       entries_per_path={"0": [_threex("Why1", "may twentieth moment")]}),
+        ]
+
+    def _prompt(self, games, player="Alex Example"):
+        return build_prompt(games, player=player, config=_CONFIG, get_tags_for_game=_GET_TAGS)
+
+    def test_span_line_and_order(self):
+        prompt = self._prompt(self._games())
+        self.assertIn("4 games, from 2026.01.09 to 2026.05.20 (1 undated)", prompt)
+        order = [prompt.index(t) for t in (
+            "### 2026.01.09", "### 2026.05.??", "### 2026.05.20", "### undated")]
+        self.assertEqual(order, sorted(order))
+
+    def test_partial_date_shown_as_it_is(self):
+        self.assertIn("### 2026.05.??: Alex Example (White, you) vs Opp C (Black), *", self._prompt(self._games()))
+
+    def test_all_undated_keeps_original_order(self):
+        games = [
+            _make_game(white="Alex Example", black="First", date="????.??.??",
+                       entries_per_path={"0": [_threex("Why1", "x")]}),
+            _make_game(white="Alex Example", black="Second", date="",
+                       entries_per_path={"0": [_threex("Why1", "y")]}),
+        ]
+        prompt = self._prompt(games)
+        self.assertIn("2 games (all undated)", prompt)
+        self.assertLess(prompt.index("First"), prompt.index("Second"))
+
+    def test_you_marking_follows_the_players_color(self):
+        prompt = self._prompt(self._games())
+        self.assertIn("Opp A (White) vs Alex Example (Black, you)", prompt)
+        self.assertIn("Alex Example (White, you) vs Opp B (Black)", prompt)
+
+    def test_no_you_marking_without_a_player(self):
+        prompt = self._prompt(self._games(), player="")
+        self.assertNotIn(", you)", prompt)
+
+    def test_note_without_moments_is_sent(self):
+        game = _make_game(white="Alex Example", black="Opp", date="2026.02.02",
+                          notes="Lost a long endgame without a plan.")
+        prompt = self._prompt([game])
+        self.assertIn("Whole-game note:\nLost a long endgame without a plan.", prompt)
+        self.assertIn("(no logged moments)", prompt)
+
+    def test_moments_without_note(self):
+        prompt = self._prompt(self._games()[:1])
+        self.assertIn("(no whole-game note)", prompt)
+        self.assertIn("Logged moments:\n1. e4\n- [3x3/Why1] partial-date moment", prompt)
+
+    def test_game_with_neither_is_left_out(self):
+        games = self._games() + [_make_game(white="Alex Example", black="Empty", date="2026.03.03")]
+        prompt = self._prompt(games)
+        self.assertNotIn("Empty", prompt)
+        self.assertIn("4 games,", prompt)
+
+    def test_opponents_moment_is_excluded(self):
+        game = _make_game(white="Alex Example", black="Opp", date="2026.04.04", entries_per_path={
+            "0": [_threex("Why1", "mine")],
+            "0.0": [_threex("Why2", "opponent side moment")],
+        })
+        prompt = self._prompt([game])
+        self.assertIn("mine", prompt)
+        self.assertNotIn("opponent side moment", prompt)
+
+    def test_moments_in_ply_order_with_labels(self):
+        game = _make_game(white="Alex Example", black="Opp", date="2026.04.04", entries_per_path={
+            "0.0.0": [_threex("Why1", "third ply")],
+            "0": [_threex("Why1", "first ply")],
+        })
+        prompt = self._prompt([game])
+        self.assertLess(prompt.index("1. e4"), prompt.index("2. Nf3"))
+        self.assertLess(prompt.index("first ply"), prompt.index("third ply"))
+
+    def test_moments_are_separated_by_a_blank_line(self):
+        game = _make_game(white="Alex Example", black="Opp", date="2026.04.04", entries_per_path={
+            "0": [_threex("Why1", "first ply")],
+            "0.0.0": [_threex("Why1", "third ply")],
+        })
+        self.assertIn("- [3x3/Why1] first ply\n\n2. Nf3\n", self._prompt([game]))
+
+    def test_no_moment_carries_the_old_framing_line(self):
+        prompt = self._prompt(self._games())
+        self.assertNotIn(_OLD_FRAMING, prompt)
+        self.assertNotIn("narrative_3x3_moment_framing", _cl)
+
+    def test_old_prompt_text_is_gone(self):
+        prompt = self._prompt(self._games())
+        self.assertNotIn("trend data unavailable", prompt)
+        self.assertNotIn("illustrative color", prompt)
+        self.assertNotIn("My own notes on individual moments", prompt)
+        self.assertNotIn("## Whole-game notes", prompt)
+
+
+class TestPreamblePlaceholderValidation(unittest.TestCase):
+
+    def _validate(self, preamble):
+        from unittest.mock import patch
+        from app.config import config_loader
+        loader = config_loader.ConfigLoader()
+        loader._config = {"prompts": {"chess_log": {"narrative_preamble": preamble}}}
+        with patch.object(config_loader, "_log_config_error") as logged:
+            try:
+                loader._validate_prompt_placeholders()
+            except SystemExit:
+                return logged.call_args[0][0]
+        return None
+
+    def test_shipped_preamble_passes(self):
+        self.assertIsNone(self._validate(_cl["narrative_preamble"]))
+
+    def test_old_placeholder_set_is_rejected(self):
+        msg = self._validate("{glossary_section}{category_counts_block}{why_notes_block}{game_notes_block}")
+        self.assertIsNotNone(msg)
+        self.assertIn("{games_block}", msg)
+
+    def test_games_block_is_required(self):
+        self.assertIsNotNone(self._validate("{glossary_section}{category_counts_block}"))
 
 
 # ---------------------------------------------------------------------------

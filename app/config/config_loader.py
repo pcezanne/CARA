@@ -3490,7 +3490,6 @@ _REQUIRED_CONFIG_KEY_PATHS: tuple[str, ...] = (
     "prompts.chess_log.narrative_preamble",
     "prompts.chess_log.narrative_step",
     "prompts.chess_log.narrative_3x3_structure",
-    "prompts.chess_log.narrative_3x3_moment_framing",
     "prompts.chess_log.classifier_3x3",
     "ui.dialogs.chess_log_messages.shallow_notes.all_failed.title",
     "ui.dialogs.chess_log_messages.shallow_notes.all_failed.message_template",
@@ -3622,7 +3621,7 @@ class ConfigLoader:
         self._validate_prompt_placeholders()
 
     def _validate_prompt_placeholders(self) -> None:
-        """Validate that narrative_preamble contains its four required placeholders.
+        """Validate that narrative_preamble contains its three required placeholders.
 
         Elo estimation uses value_on_error as a graceful fallback, so existence-only
         validation suffices there.  Prompt strings have no such fallback: a missing
@@ -3637,7 +3636,7 @@ class ConfigLoader:
         preamble = self.get(preamble_key)
         if not isinstance(preamble, str):
             return
-        required = {"glossary_section", "category_counts_block", "why_notes_block", "game_notes_block"}
+        required = {"glossary_section", "category_counts_block", "games_block"}
         found = {field_name for _, field_name, _, _ in _string.Formatter().parse(preamble) if field_name}
         missing = required - found
         if missing:

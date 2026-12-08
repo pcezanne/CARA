@@ -2,8 +2,8 @@
 
 Assembles a prompt from:
   - Category counts (Why1-Why4 answers per moment)
-  - Why-notes (all non-empty entry["why"] values, no cap)
-  - Whole-game notes (CARANotes header) for all games that have them, no cap
+  - Games, oldest first: each with its date, players, result, whole-game note
+    (CARANotes header) and its logged moments with their why-notes, no cap
 
 No input truncation is applied. At typical tagging rates the full prompt stays well
 within 5–10% of the context window; the API's own error handling is the real
@@ -16,15 +16,21 @@ always returns an empty flags list for backward compatibility with callers.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from io import StringIO
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+import chess.pgn
 
 from app.models.database_model import GameData
 from app.services.ai_service import AIService, TokenUsage
+from app.services.chess_log_moment_renderer import display_move_label
 from app.services.chess_log_storage_service import ChessLogStorageService
 from app.services.notes_storage_service import NotesStorageService
 from app.utils.chess_log_color_scoping import own_moves_paths
+from app.utils.pgn_variation_path import decode_path
 from app.utils.player_matcher import game_matches_player_color as _game_matches_player_color
+from app.views.dialogs._tag_row_helpers import ply_for_path
 
 
 def sanitize_narrative_markdown(text: str) -> str:
@@ -104,9 +110,10 @@ def build_prompt(
     # Placeholders in narrative_preamble (authoritative names — ConfigLoader
     # validator checks these at startup):
     #   {glossary_section}       — the 3x3 Why-questions block
-    #   {category_counts_block}  — category-count table
-    #   {why_notes_block}        — player's own why-notes, one per line
-    #   {game_notes_block}       — whole-game notes, or "(no whole-game notes)"
+    #   {category_counts_block}  — flat Why1-Why4 totals
+    #   {games_block}            — span line, then one block per game (dated games
+    #                              oldest first, undated last) with its whole-game
+    #                              note and its logged moments
     cl_prompts = (config or {}).get("prompts", {}).get("chess_log") or {}
     if not cl_prompts:
         raise ValueError(
@@ -116,22 +123,18 @@ def build_prompt(
 
     preset_names: Set[str] = set()
     flat_counts: Dict[str, Dict[str, int]] = {}
-    why_notes: List[Tuple[str, str]] = []
-    game_notes: List[str] = []
+    blocks: List[_GameBlock] = []
 
     for game in games:
         if not _game_matches_player_color(game, player_cf, color_filter):
             continue
 
+        moments: List[Tuple[int, str, str]] = []
         paths_data = own_moves_paths(game, get_tags_for_game(game), player_cf)
         if paths_data:
-            for entries in paths_data.values():
-                has_3x3_notes = any(
-                    e.get("preset") == "3x3" and (e.get("why") or "").strip()
-                    for e in entries
-                )
-                if has_3x3_notes:
-                    why_notes.append((_3X3_MOMENT_SENTINEL, ""))
+            pgn_game = _parse_pgn(game)
+            for path_key, entries in paths_data.items():
+                lines: List[str] = []
                 for entry in entries:
                     preset = entry.get("preset", "")
                     cat = entry.get("cat", "") or ""
@@ -142,32 +145,34 @@ def build_prompt(
                         counts[cat] = counts.get(cat, 0) + 1
                     if why:
                         label = f"{preset}/{cat}" if cat else f"{preset}/uncategorized"
-                        why_notes.append((label, why))
+                        lines.append(f"- [{label}] {why}")
+                ply = ply_for_path(pgn_game, decode_path(path_key) or ())
+                head = display_move_label(pgn_game, path_key)
+                moments.append((ply, path_key, "\n".join([head] + lines)))
+            moments.sort(key=lambda m: (m[0], m[1]))
 
+        note = ""
         if getattr(game, "has_notes", False):
             note_text = NotesStorageService.load_notes(game)
             if note_text and note_text.strip():
-                game_notes.append(note_text.strip())
+                note = note_text.strip()
+
+        if not moments and not note:
+            continue
+        blocks.append(_GameBlock(game=game, note=note, moments=[m[2] for m in moments]))
 
     threexthree_block = _format_3x3_structure(preset_names, cl_prompts["narrative_3x3_structure"])
     glossary_section = f"\n{threexthree_block}\n\n" if threexthree_block else "\n"
 
-    if flat_counts:
-        category_counts_block = (
-            "(trend data unavailable — insufficient dated games)\n\n"
-            + _format_category_counts(flat_counts)
-        )
-    else:
-        category_counts_block = "(no moments logged)"
-
-    why_notes_block = _format_why_notes(why_notes, cl_prompts["narrative_3x3_moment_framing"])
-    game_notes_block = _format_game_notes(game_notes)
+    category_counts_block = (
+        _format_category_counts(flat_counts) if flat_counts else "(no moments logged)"
+    )
+    games_block = _format_games_block(blocks, player_cf)
 
     preamble = cl_prompts["narrative_preamble"].format(
         glossary_section=glossary_section,
         category_counts_block=category_counts_block,
-        why_notes_block=why_notes_block,
-        game_notes_block=game_notes_block,
+        games_block=games_block,
     )
     return preamble + cl_prompts["narrative_step"]
 
@@ -313,26 +318,72 @@ def _format_category_counts(
     return "\n".join(lines)
 
 
-_3X3_MOMENT_SENTINEL = "__3x3_moment__"
+@dataclass
+class _GameBlock:
+    """One game's slice of the prompt: its whole-game note and rendered moments."""
+
+    game: Any
+    note: str
+    moments: List[str] = field(default_factory=list)
 
 
-
-def _format_why_notes(why_notes: List[Tuple[str, str]], moment_framing: str) -> str:
-    if not why_notes:
-        return "(no notes written)"
-    lines = []
-    for label, note in why_notes:
-        if label == _3X3_MOMENT_SENTINEL:
-            lines.append(f"\n{moment_framing}")
-        else:
-            lines.append(f"- [{label}] {note}")
-    return "\n".join(lines)
+def _parse_pgn(game: Any) -> Optional[chess.pgn.Game]:
+    try:
+        return chess.pgn.read_game(StringIO(getattr(game, "pgn", "") or ""))
+    except Exception:
+        return None
 
 
-def _format_game_notes(game_notes: List[str]) -> str:
-    if not game_notes:
-        return "(no whole-game notes)"
-    return "\n\n---\n\n".join(game_notes)
+def _date_key(date: str) -> Optional[Tuple[int, int, int]]:
+    """Sort key for a PGN date ``YYYY.MM.DD``; ``None`` when the year is unknown.
+
+    Unknown month/day parts (``??``) count as 0, so ``2026.05.??`` sorts by the
+    parts it has, ahead of any dated day in May.
+    """
+    parts = (date or "").strip().split(".")
+    if len(parts) != 3 or not parts[0].isdigit():
+        return None
+    nums = [int(p) if p.isdigit() else 0 for p in parts]
+    return (nums[0], nums[1], nums[2])
+
+
+def _header_line(game: Any, date_label: str, player_cf: str) -> str:
+    white = (getattr(game, "white", "") or "?").strip() or "?"
+    black = (getattr(game, "black", "") or "?").strip() or "?"
+    result = (getattr(game, "result", "") or "").strip() or "*"
+
+    def mark(name: str, color: str) -> str:
+        you = ", you" if player_cf and name.casefold() == player_cf else ""
+        return f"{name} ({color}{you})"
+
+    return f"### {date_label}: {mark(white, 'White')} vs {mark(black, 'Black')}, {result}"
+
+
+def _format_games_block(blocks: List[_GameBlock], player_cf: str) -> str:
+    if not blocks:
+        return "(no games with logged moments or whole-game notes)"
+    dated = []
+    undated = []
+    for b in blocks:
+        key = _date_key(getattr(b.game, "date", ""))
+        (dated if key is not None else undated).append((key, b))
+    dated.sort(key=lambda kb: kb[0])  # stable: equal dates keep their original order
+
+    count = len(blocks)
+    span = f"{count} game{'' if count == 1 else 's'}"
+    if dated:
+        span += f", from {dated[0][1].game.date.strip()} to {dated[-1][1].game.date.strip()}"
+    if undated:
+        span += f" ({len(undated)} undated)" if dated else " (all undated)"
+
+    out = [span]
+    for key, b in dated + undated:
+        label = b.game.date.strip() if key is not None else "undated"
+        parts = [_header_line(b.game, label, player_cf)]
+        parts.append(f"Whole-game note:\n{b.note}" if b.note else "(no whole-game note)")
+        parts.append("Logged moments:\n" + "\n\n".join(b.moments) if b.moments else "(no logged moments)")
+        out.append("\n\n".join(parts))
+    return "\n\n".join(out)
 
 
 def _parse_response(response: str) -> Tuple[str, List[str]]:

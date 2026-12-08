@@ -13,11 +13,12 @@ Assembly-method reference (for commit 6 brace-escaping work):
   - _SYSTEM_PROMPT       : plain string concatenation; no {placeholders}; no literal braces
   - _NARRATIVE_STEP      : plain string concatenation; no {placeholders}; no literal braces
   - _3X3_STRUCTURE_BLOCK : module-load "\n".join(f"{i+1}. {q}") + concatenation; no placeholders
-  - _3X3_MOMENT_FRAMING  : plain string concatenation; no {placeholders}; no literal braces
   - _USER_PREAMBLE       : triple-quoted template used with .format(); placeholders
-                           {glossary_section}, {category_counts_block},
-                           {why_notes_block}, {game_notes_block}; NO literal braces
-                           in the template text other than these four placeholders.
+                           {glossary_section}, {category_counts_block} (flat Why1-Why4
+                           totals) and {games_block} (a span line, then the games oldest
+                           first, each with its date, players and result, its whole-game
+                           note and its logged moments); NO literal braces in the
+                           template text other than these three placeholders.
                            Stays on .format() after the config move — no escaping needed.
   - classifier prompt    : plain string concatenation + f"{notes_text}" at the end;
                            the body text has no {}/{} other than that final interpolation.
@@ -160,9 +161,6 @@ class TestConstantFixtures(unittest.TestCase):
     def test_3x3_structure_block(self):
         _assert_or_write("3x3_structure_block", self._cl()["narrative_3x3_structure"])
 
-    def test_3x3_moment_framing(self):
-        _assert_or_write("3x3_moment_framing", self._cl()["narrative_3x3_moment_framing"])
-
 
 # ---------------------------------------------------------------------------
 # Full prompt — 3x3 with all four Whys populated
@@ -276,6 +274,47 @@ class TestFullPromptWithGameNotes(unittest.TestCase):
         games = self._make_games()
         prompt = build_prompt(games, player="Alice", color_filter="white", config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         _assert_or_write("full_prompt_with_game_notes", prompt)
+
+
+# ---------------------------------------------------------------------------
+# Full prompt — dated games (built from the #107 prompt jig's invented games)
+# ---------------------------------------------------------------------------
+
+class TestFullPromptDatedGames(unittest.TestCase):
+
+    def _make_games(self):
+        A = "Alex Example"
+        return [
+            _make_game(1, A, "Blake Sample", "2026.05.??",
+                       entries_per_path={"0": [_threex("Why1", "I wanted a quick centre."),
+                                               _threex("Why2", "I ignored the clock again and rushed the move.")],
+                                         "0.0": [_threex("Why2", "Opponent-side moment that must never appear.")]},
+                       notes="Clock trouble from move 15 onward; I stopped checking replies."),
+            _make_game(2, "Casey Demo", A, "2026.01.09",
+                       entries_per_path={"0.0": [_threex("Why1", "I thought the pin was harmless."),
+                                                 _threex("Why2", "I rushed and missed the knight fork."),
+                                                 _threex("Why4", "Check forks before every pawn move.")]}),
+            _make_game(3, A, "Drew Placeholder", "2026.03.14",
+                       entries_per_path={"0.0.0": [_threex("Why1", "I wanted to keep the tension.")]}),
+            _make_game(4, "Erin Mock", A, "2026.09.20",
+                       entries_per_path={"0.0": [_threex("Why2", "I rushed again and left my king in the centre."),
+                                                 _threex("Why3", "Castling first keeps the king safe."),
+                                                 _threex("Why4", "Castle before starting an attack.")]},
+                       notes="Third game in a row where my king stayed in the middle."),
+            _make_game(5, A, "Fran Fiction", "2026.02.02",
+                       notes="Lost a long endgame; I traded into it without a plan for the rook ending."),
+            _make_game(6, "Gale Invented", A, "????.??.??",
+                       entries_per_path={"0.0": [_threex("Why1", "Undated game, a plain developing move.")]}),
+            _make_game(7, A, "Hal Sketch", "2026.07.04",
+                       entries_per_path={"0": [_threex("Why2", "Only seen once: I forgot en passant existed.")]},
+                       notes="Smooth win except one slip."),
+        ]
+
+    def test_full_prompt(self):
+        prompt = build_prompt(self._make_games(), player="Alex Example", color_filter="both",
+                              config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
+        self.assertNotIn("must never appear", prompt)
+        _assert_or_write("full_prompt_dated_games", prompt)
 
 
 # ---------------------------------------------------------------------------

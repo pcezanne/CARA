@@ -90,13 +90,13 @@ class TestNarrativePrompt(unittest.TestCase):
 
     def test_bob_counts_are_bobs_only(self):
         prompt = _prompt([_game()], "Bob")
-        counts = prompt.split("## Category counts by preset (over time)", 1)[1]
+        counts = prompt.split("## Why-answer totals (all games)", 1)[1]
         self.assertIn("  - Why2: 1", counts)
-        self.assertNotIn("Why1", counts.split("## My own notes", 1)[0])
+        self.assertNotIn("Why1", counts.split("## My games, oldest first", 1)[0])
 
     def test_alice_counts_exclude_bobs_moment(self):
         prompt = _prompt([_game()], "Alice")
-        counts = prompt.split("## Category counts by preset (over time)", 1)[1].split("## My own notes", 1)[0]
+        counts = prompt.split("## Why-answer totals (all games)", 1)[1].split("## My games, oldest first", 1)[0]
         self.assertIn("  - Why1: 1", counts)
         self.assertIn("  - Why4: 1", counts)
         self.assertNotIn("Why2", counts)

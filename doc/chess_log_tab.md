@@ -280,10 +280,9 @@ All LLM prompt strings live under a top-level `prompts` section with two sibling
 
 ```
 prompts.chess_log.narrative_system        — system prompt passed to AIService
-prompts.chess_log.narrative_preamble      — user message template (4 placeholders)
+prompts.chess_log.narrative_preamble      — user message template (3 placeholders)
 prompts.chess_log.narrative_step          — appended after the preamble
 prompts.chess_log.narrative_3x3_structure — Why-note structure block
-prompts.chess_log.narrative_3x3_moment_framing — per-moment inline framing line
 prompts.chess_log.classifier_3x3          — 3x3 classifier prompt (INTENT/LESSON per moment)
 prompts.ai_chat.system_preamble           — AI Chat system prompt preamble
 prompts.ai_chat.formatting_rules          — AI Chat formatting directives

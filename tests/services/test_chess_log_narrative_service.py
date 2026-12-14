@@ -16,6 +16,7 @@ import json as _json
 from app.models.database_model import GameData
 from app.services.ai_service import AIResult
 from app.services.chess_log_storage_service import ChessLogStorageService
+from app.services.chess_log_narrative_service import _date_words
 from app.services.chess_log_narrative_service import (
     build_prompt,
     build_system_prompt,
@@ -315,7 +316,7 @@ class TestSystemPromptInstructions(unittest.TestCase):
         ]
         prompt = build_prompt(games, config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertNotIn("Bin 1", prompt)
-        self.assertIn("4 games, from 2025.06.01 to 2025.09.01", prompt)
+        self.assertIn("4 games, from June 1, 2025 to September 1, 2025", prompt)
 
 
 # ---------------------------------------------------------------------------
@@ -569,6 +570,89 @@ _GET_TAGS = ChessLogStorageService.load_resolved_paths
 _OLD_FRAMING = "One connected decision follows"
 
 
+class TestDateWords(unittest.TestCase):
+
+    def test_full_date(self):
+        self.assertEqual(_date_words("2026.08.24"), "August 24, 2026")
+        self.assertEqual(_date_words("2026.01.09"), "January 9, 2026")
+
+    def test_month_only(self):
+        self.assertEqual(_date_words("2026.05.??"), "May 2026")
+
+    def test_year_only(self):
+        self.assertEqual(_date_words("2026.??.??"), "2026")
+
+    def test_undated_or_unparseable(self):
+        for d in ("????.??.??", "", "garbage", "2026-08-24", "2026.08", None):
+            self.assertEqual(_date_words(d), "undated", d)
+
+    def test_out_of_range_parts_are_dropped(self):
+        self.assertEqual(_date_words("2026.13.01"), "2026")
+        self.assertEqual(_date_words("2026.05.99"), "May 2026")
+
+
+class TestGamesBlockDatesInWords(unittest.TestCase):
+
+    def _games(self):
+        return [
+            _make_game(white="Alex Example", black="Y", date="2026.??.??",
+                       entries_per_path={"0": [_threex("Why1", "year only")]}),
+            _make_game(white="Alex Example", black="M", date="2026.05.??",
+                       entries_per_path={"0": [_threex("Why1", "month only")]}),
+            _make_game(white="Alex Example", black="F", date="2026.05.20",
+                       entries_per_path={"0": [_threex("Why1", "full")]}),
+            _make_game(white="Alex Example", black="U", date="????.??.??",
+                       entries_per_path={"0": [_threex("Why1", "undated")]}),
+        ]
+
+    def _prompt(self, games):
+        return build_prompt(games, player="Alex Example", config=_CONFIG, get_tags_for_game=_GET_TAGS)
+
+    def test_each_form_in_header(self):
+        prompt = self._prompt(self._games())
+        for h in ("### 2026: ", "### May 2026: ", "### May 20, 2026: ", "### undated: "):
+            self.assertIn(h, prompt)
+
+    def test_sorting_uses_original_date(self):
+        # 2026.??.?? sorts first (month/day count as 0), then 05.??, then 05.20, undated last.
+        prompt = self._prompt(self._games())
+        order = [prompt.index(t) for t in ("### 2026: ", "### May 2026: ", "### May 20, 2026: ", "### undated: ")]
+        self.assertEqual(order, sorted(order))
+
+    def test_span_line_in_words(self):
+        self.assertIn("4 games, from 2026 to May 20, 2026 (1 undated)", self._prompt(self._games()))
+
+    def test_no_numeric_date_in_games_block(self):
+        prompt = self._prompt(self._games())
+        block = prompt[prompt.index("4 games, from"):]
+        self.assertNotRegex(block, r"\b\d{4}\.(\d{2}|\?\?)\.(\d{2}|\?\?)\b")
+
+
+class TestPromptChangesIssue111And87(unittest.TestCase):
+
+    def test_system_prompt_dates_in_words(self):
+        sp = _cl["narrative_system"]
+        self.assertIn('write dates the way the data gives them, in words, such as "August 24, 2026" or "May 2026". Never write a date as numbers such as 2026.08.24.', sp)
+        self.assertNotIn("use real dates or months from the data", sp)
+
+    def test_system_prompt_move_labels_follow_pairing_sentence(self):
+        self.assertIn("the player-color pairing every time. Copy each move label exactly as the data gives it, including the move number, piece, square and check sign. Never retype or reconstruct a move.", _cl["narrative_system"])
+
+    def test_step_move_label_sentence_is_last(self):
+        self.assertTrue(_cl["narrative_step"].rstrip().endswith("Copy the move label exactly as the data gives it."))
+
+    def test_system_prompt_connecting_takeaway(self):
+        sp = _cl["narrative_system"]
+        self.assertIn("anchored to at least one specific quote", sp)
+        self.assertIn("The first paragraph names the single underlying tendency", sp)
+        self.assertIn("If no such tendency is supported, don't force one; start with the strongest specific takeaway instead.", sp)
+
+    def test_step_connecting_takeaway(self):
+        st = _cl["narrative_step"]
+        self.assertIn("anchored to at least one specific quote", st)
+        self.assertIn("The first paragraph names the one underlying tendency in how I think or play that connects several of the themes above, if my notes support one, and says which themes it connects. If no such tendency is supported, don't force one.", st)
+
+
 class TestGamesBlock(unittest.TestCase):
 
     def _games(self):
@@ -589,13 +673,13 @@ class TestGamesBlock(unittest.TestCase):
 
     def test_span_line_and_order(self):
         prompt = self._prompt(self._games())
-        self.assertIn("4 games, from 2026.01.09 to 2026.05.20 (1 undated)", prompt)
+        self.assertIn("4 games, from January 9, 2026 to May 20, 2026 (1 undated)", prompt)
         order = [prompt.index(t) for t in (
-            "### 2026.01.09", "### 2026.05.??", "### 2026.05.20", "### undated")]
+            "### January 9, 2026", "### May 2026", "### May 20, 2026", "### undated")]
         self.assertEqual(order, sorted(order))
 
-    def test_partial_date_shown_as_it_is(self):
-        self.assertIn("### 2026.05.??: Alex Example (White, you) vs Opp C (Black), *", self._prompt(self._games()))
+    def test_partial_date_shown_in_words(self):
+        self.assertIn("### May 2026: Alex Example (White, you) vs Opp C (Black), *", self._prompt(self._games()))
 
     def test_all_undated_keeps_original_order(self):
         games = [

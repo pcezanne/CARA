@@ -347,6 +347,31 @@ def _date_key(date: str) -> Optional[Tuple[int, int, int]]:
     return (nums[0], nums[1], nums[2])
 
 
+_MONTHS = (
+    "January", "February", "March", "April", "May", "June", "July",
+    "August", "September", "October", "November", "December",
+)
+
+
+def _date_words(date: str) -> str:
+    """Date in English words: ``August 24, 2026``, ``May 2026``, ``2026`` or ``undated``.
+
+    Takes a PGN date ``YYYY.MM.DD`` with optional ``??`` parts. A month without a
+    valid number, or a day without a valid month, is dropped; an unparseable date
+    or an unknown year gives ``undated``.
+    """
+    parts = (date or "").strip().split(".")
+    if len(parts) != 3 or not parts[0].isdigit() or int(parts[0]) == 0:
+        return "undated"
+    year = int(parts[0])
+    if not parts[1].isdigit() or not 1 <= int(parts[1]) <= 12:
+        return str(year)
+    month = _MONTHS[int(parts[1]) - 1]
+    if not parts[2].isdigit() or not 1 <= int(parts[2]) <= 31:
+        return f"{month} {year}"
+    return f"{month} {int(parts[2])}, {year}"
+
+
 def _header_line(game: Any, date_label: str, player_cf: str) -> str:
     white = (getattr(game, "white", "") or "?").strip() or "?"
     black = (getattr(game, "black", "") or "?").strip() or "?"
@@ -372,13 +397,13 @@ def _format_games_block(blocks: List[_GameBlock], player_cf: str) -> str:
     count = len(blocks)
     span = f"{count} game{'' if count == 1 else 's'}"
     if dated:
-        span += f", from {dated[0][1].game.date.strip()} to {dated[-1][1].game.date.strip()}"
+        span += f", from {_date_words(dated[0][1].game.date)} to {_date_words(dated[-1][1].game.date)}"
     if undated:
         span += f" ({len(undated)} undated)" if dated else " (all undated)"
 
     out = [span]
     for key, b in dated + undated:
-        label = b.game.date.strip() if key is not None else "undated"
+        label = _date_words(b.game.date) if key is not None else "undated"
         parts = [_header_line(b.game, label, player_cf)]
         parts.append(f"Whole-game note:\n{b.note}" if b.note else "(no whole-game note)")
         parts.append("Logged moments:\n" + "\n\n".join(b.moments) if b.moments else "(no logged moments)")

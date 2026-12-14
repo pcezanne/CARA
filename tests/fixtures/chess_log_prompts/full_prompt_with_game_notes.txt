@@ -23,9 +23,9 @@ These are the four questions from GM Noël Studer's 3x3 method. Together, the fo
 
 Whole-game notes are my own free-form reflections on a game, written without a prompt. Treat them as evidence of equal weight to my Why answers, and read each note together with that game's logged moments. A concrete note can support a conclusion on its own. Notes often cover parts of the game the four questions don't ask about, so look for those.
 
-3 games, from 2024.10.05 to 2025.04.05
+3 games, from October 5, 2024 to April 5, 2025
 
-### 2024.10.05: Alice (White, you) vs Bob (Black), *
+### October 5, 2024: Alice (White, you) vs Bob (Black), *
 
 Whole-game note:
 Played too fast in the middlegame. The position was complex but I spent only 3 minutes total.
@@ -38,7 +38,7 @@ Logged moments:
 1. d4
 - [3x3/Why4] Look at every file before attacking.
 
-### 2025.01.20: Alice (White, you) vs Bob (Black), *
+### January 20, 2025: Alice (White, you) vs Bob (Black), *
 
 Whole-game note:
 Good opening but collapsed in the endgame. Need to study king-and-pawn endgames.
@@ -48,7 +48,7 @@ Logged moments:
 - [3x3/Why2] Missed a queen fork threat.
 - [3x3/Why3] Re1 covers the fork square.
 
-### 2025.04.05: Alice (White, you) vs Bob (Black), *
+### April 5, 2025: Alice (White, you) vs Bob (Black), *
 
 (no whole-game note)
 
@@ -64,6 +64,6 @@ Please write:
 
 2. **Tactical Breakdown** (a markdown pipe table, not prose): exactly the header row `| Skill | Observed Issue | Strategic Impact |` followed by an alignment separator row `| --- | --- | --- |` and one row per chess-concept theme supported by the data. In the Skill column, use generic chess-concept labels (King Safety, Piece Coordination, Pawn Structure, Calculation Depth, Time Management, Move Order, etc.) — do NOT use the logging method's category letters, category names, or question labels. At most 1 to 2 verbatim quotes per row. No prose outside the table in this section. Every row must fill all three columns — if you cannot write a substantive Strategic Impact, drop the row rather than leave it blank.
 
-3. **Key Takeaways** (1 to 3 short paragraphs of continuous prose, not a numbered or bulleted list): begin each paragraph with a bold sentence-fragment lead-in naming the actionable takeaway in 3 to 8 words, followed by a period, then the paragraph body (e.g. `**Slow down in king-attack positions.** When my logged notes mention...`). Each paragraph anchored to a specific quote or short phrase from my own why-notes or whole-game notes, naming a concrete, actionable next step. Do not restate the earlier sections in miniature. At most 1 to 2 verbatim quotes per paragraph.
+3. **Key Takeaways** (1 to 3 short paragraphs of continuous prose, not a numbered or bulleted list): begin each paragraph with a bold sentence-fragment lead-in naming the actionable takeaway in 3 to 8 words, followed by a period, then the paragraph body (e.g. `**Slow down in king-attack positions.** When my logged notes mention...`). Each paragraph anchored to at least one specific quote or short phrase from my own why-notes or whole-game notes, naming a concrete, actionable next step. The first paragraph names the one underlying tendency in how I think or play that connects several of the themes above, if my notes support one, and says which themes it connects. If no such tendency is supported, don't force one. Do not restate the earlier sections in miniature. At most 1 to 2 verbatim quotes per paragraph.
 
-Format all three as markdown sections with the exact headers `## Patterns & Recurrent Themes`, `## Tactical Breakdown`, and `## Key Takeaways`, in that order. When citing a specific move from a game, use the full move+color pairing (e.g. `16. b4, ExamplePlayer vs ExampleOpponent`).
+Format all three as markdown sections with the exact headers `## Patterns & Recurrent Themes`, `## Tactical Breakdown`, and `## Key Takeaways`, in that order. When citing a specific move from a game, use the full move+color pairing (e.g. `16. b4, ExamplePlayer vs ExampleOpponent`). Copy the move label exactly as the data gives it.

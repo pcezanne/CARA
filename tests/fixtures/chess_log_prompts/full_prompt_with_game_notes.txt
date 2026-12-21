@@ -25,7 +25,7 @@ Whole-game notes are my own free-form reflections on a game, written without a p
 
 3 games, from October 5, 2024 to April 5, 2025
 
-### October 5, 2024: Alice (White, you) vs Bob (Black), *
+### October 5, 2024: Alice (White) vs Bob (Black), *
 
 Whole-game note:
 Played too fast in the middlegame. The position was complex but I spent only 3 minutes total.
@@ -38,7 +38,7 @@ Logged moments:
 1. d4
 - [3x3/Why4] Look at every file before attacking.
 
-### January 20, 2025: Alice (White, you) vs Bob (Black), *
+### January 20, 2025: Alice (White) vs Bob (Black), *
 
 Whole-game note:
 Good opening but collapsed in the endgame. Need to study king-and-pawn endgames.
@@ -48,7 +48,7 @@ Logged moments:
 - [3x3/Why2] Missed a queen fork threat.
 - [3x3/Why3] Re1 covers the fork square.
 
-### April 5, 2025: Alice (White, you) vs Bob (Black), *
+### April 5, 2025: Alice (White) vs Bob (Black), *
 
 (no whole-game note)
 

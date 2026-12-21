@@ -25,7 +25,7 @@ Whole-game notes are my own free-form reflections on a game, written without a p
 
 7 games, from January 9, 2026 to September 20, 2026 (1 undated)
 
-### January 9, 2026: Casey Demo (White) vs Alex Example (Black, you), *
+### January 9, 2026: Casey Demo (White) vs Alex Example (Black), *
 
 (no whole-game note)
 
@@ -35,14 +35,14 @@ Logged moments:
 - [3x3/Why2] I rushed and missed the knight fork.
 - [3x3/Why4] Check forks before every pawn move.
 
-### February 2, 2026: Alex Example (White, you) vs Fran Fiction (Black), *
+### February 2, 2026: Alex Example (White) vs Fran Fiction (Black), *
 
 Whole-game note:
 Lost a long endgame; I traded into it without a plan for the rook ending.
 
 (no logged moments)
 
-### March 14, 2026: Alex Example (White, you) vs Drew Placeholder (Black), *
+### March 14, 2026: Alex Example (White) vs Drew Placeholder (Black), *
 
 (no whole-game note)
 
@@ -50,7 +50,7 @@ Logged moments:
 2. Nf3
 - [3x3/Why1] I wanted to keep the tension.
 
-### May 2026: Alex Example (White, you) vs Blake Sample (Black), *
+### May 2026: Alex Example (White) vs Blake Sample (Black), *
 
 Whole-game note:
 Clock trouble from move 15 onward; I stopped checking replies.
@@ -60,7 +60,7 @@ Logged moments:
 - [3x3/Why1] I wanted a quick centre.
 - [3x3/Why2] I ignored the clock again and rushed the move.
 
-### July 4, 2026: Alex Example (White, you) vs Hal Sketch (Black), *
+### July 4, 2026: Alex Example (White) vs Hal Sketch (Black), *
 
 Whole-game note:
 Smooth win except one slip.
@@ -69,7 +69,7 @@ Logged moments:
 1. e4
 - [3x3/Why2] Only seen once: I forgot en passant existed.
 
-### September 20, 2026: Erin Mock (White) vs Alex Example (Black, you), *
+### September 20, 2026: Erin Mock (White) vs Alex Example (Black), *
 
 Whole-game note:
 Third game in a row where my king stayed in the middle.
@@ -80,7 +80,7 @@ Logged moments:
 - [3x3/Why3] Castling first keeps the king safe.
 - [3x3/Why4] Castle before starting an attack.
 
-### undated: Gale Invented (White) vs Alex Example (Black, you), *
+### undated: Gale Invented (White) vs Alex Example (Black), *
 
 (no whole-game note)
 

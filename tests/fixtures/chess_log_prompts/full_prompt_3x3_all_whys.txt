@@ -25,7 +25,7 @@ Whole-game notes are my own free-form reflections on a game, written without a p
 
 4 games, from October 5, 2024 to May 1, 2025
 
-### October 5, 2024: Alice (White, you) vs Bob (Black), *
+### October 5, 2024: Alice (White) vs Bob (Black), *
 
 (no whole-game note)
 
@@ -36,7 +36,7 @@ Logged moments:
 - [3x3/Why3] Bg5 pins the knight and maintains the pressure.
 - [3x3/Why4] Check for open lines to my king before attacking.
 
-### December 3, 2024: Alice (White, you) vs Bob (Black), *
+### December 3, 2024: Alice (White) vs Bob (Black), *
 
 (no whole-game note)
 
@@ -47,7 +47,7 @@ Logged moments:
 - [3x3/Why3] Nd5 forks the queen and rook immediately.
 - [3x3/Why4] Material gains that give up tempo are often not worth it.
 
-### February 14, 2025: Alice (White, you) vs Bob (Black), *
+### February 14, 2025: Alice (White) vs Bob (Black), *
 
 (no whole-game note)
 
@@ -58,7 +58,7 @@ Logged moments:
 - [3x3/Why3] Rfe1 keeps pressure and doesn't close lines.
 - [3x3/Why4] Don't block your own pieces when defending.
 
-### May 1, 2025: Alice (White, you) vs Bob (Black), *
+### May 1, 2025: Alice (White) vs Bob (Black), *
 
 (no whole-game note)
 

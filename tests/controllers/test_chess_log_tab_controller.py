@@ -44,7 +44,6 @@ if _QT_AVAILABLE:
     from app.controllers.chess_log_tab_controller import (
         ChessLogTabController as _RealChessLogTabController,
         ChessLogNarrativeThread,
-        ChessLogPlayerDropdownWorker,
     )
     from app.models.database_model import DatabaseModel, GameData
     from app.services.chess_log_storage_service import ChessLogStorageService
@@ -144,87 +143,50 @@ class TestChessLogTabControllerSourceSelection(unittest.TestCase):
         games = games or []
         db_ctrl = _make_db_controller(games)
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl._cancel_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         return ctrl
 
-    def test_source_none_starts_no_worker(self):
+    def test_source_none_refreshes_the_moments_state_to_empty(self):
         ctrl = self._make_controller()
         ctrl.set_source_selection(0)
-        ctrl._start_dropdown_worker.assert_not_called()
-        self.assertEqual(ctrl.get_last_players(), [])
+        ctrl._refresh_logged_moments_state.assert_called_once()
 
-    def test_set_source_resets_player_explicit_selected(self):
+    def test_set_source_refreshes_the_moments_state(self):
         game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
-        ctrl._player_explicit_selected = True
         ctrl.set_source_selection(1)
-        self.assertFalse(ctrl._player_explicit_selected)
+        ctrl._refresh_logged_moments_state.assert_called_once()
 
-    def test_set_source_starts_dropdown_worker(self):
-        game = _make_game(entries_per_path={"0": [_why("Why1")]})
-        ctrl = self._make_controller(games=[game])
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl.set_source_selection(1)
-        ctrl._start_dropdown_worker.assert_called_once()
+    def test_set_source_invalidates_results(self):
+        ctrl = self._make_controller()
+        fired = []
+        ctrl.results_invalidated.connect(lambda: fired.append(True))
+        ctrl.set_source_selection(2)
+        self.assertEqual(fired, [True])
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestChessLogTabControllerPlayerSelection(unittest.TestCase):
+class TestChessLogTabControllerSelectionDebounce(unittest.TestCase):
 
     def _make_controller(self, games=None) -> ChessLogTabController:
         games = games or []
         db_ctrl = _make_db_controller(games)
         return ChessLogTabController(config={}, database_controller=db_ctrl)
 
-    def test_set_player_sets_explicit_flag_and_stores_name(self):
+    def test_on_selection_debounced_with_no_source_does_nothing(self):
         ctrl = self._make_controller()
-        ctrl.set_player_selection("Bob")
-        self.assertTrue(ctrl._player_explicit_selected)
-        self.assertEqual(ctrl._current_player, "Bob")
-
-    def test_empty_player_sets_explicit_flag(self):
-        # "All players" (empty string) is still an explicit user choice.
-        ctrl = self._make_controller()
-        ctrl.set_player_selection("")
-        self.assertTrue(ctrl._player_explicit_selected)
-        self.assertEqual(ctrl._current_player, "")
-
-    def test_on_selection_debounced_without_explicit_player_does_nothing(self):
-        game = _make_game(entries_per_path={"0": [_why("Why1")]})
-        ctrl = self._make_controller(games=[game])
-        ctrl._source_selection = 1
-        # _player_explicit_selected is False by default
         ctrl._check_game_set_changed = MagicMock()
         ctrl._on_selection_debounced()
         ctrl._check_game_set_changed.assert_not_called()
 
-    def test_on_selection_debounced_with_explicit_player_checks_the_game_set(self):
+    def test_on_selection_debounced_checks_the_game_set(self):
         game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         ctrl._check_game_set_changed = MagicMock()
         ctrl._on_selection_debounced()
         ctrl._check_game_set_changed.assert_called_once()
 
-    def test_has_player_selected_starts_false(self):
-        ctrl = self._make_controller()
-        self.assertFalse(ctrl.has_player_selected())
-
-    def test_has_player_selected_true_after_set_player(self):
-        ctrl = self._make_controller()
-        ctrl.set_player_selection("Alice")
-        self.assertTrue(ctrl.has_player_selected())
-
-    def test_has_player_selected_resets_on_set_source(self):
-        ctrl = self._make_controller()
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl.set_player_selection("Alice")
-        self.assertTrue(ctrl.has_player_selected())
-        ctrl.set_source_selection(1)
-        self.assertFalse(ctrl.has_player_selected())
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
 class TestChessLogTabControllerAIConfigured(unittest.TestCase):
@@ -330,59 +292,41 @@ class TestChessLogTabControllerActiveDatabaseChanged(unittest.TestCase):
         game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._source_selection = source
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         # Prevent real QThreads from being started in these tests.
         # Tests that specifically verify thread-start behavior check the mock.
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl._cancel_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         return ctrl
 
-    def test_active_db_changed_resets_player_flag_for_source_1(self):
-        ctrl = self._make_controller_with_source(1)
-        ctrl._on_active_database_changed(None)
-        self.assertFalse(ctrl._player_explicit_selected)
+    def test_active_db_changed_invalidates_results_for_sources_1_and_2(self):
+        for source in (1, 2):
+            with self.subTest(source=source):
+                ctrl = self._make_controller_with_source(source)
+                fired = []
+                ctrl.results_invalidated.connect(lambda: fired.append(True))
+                ctrl._on_active_database_changed(None)
+                self.assertEqual(len(fired), 1)
 
-    def test_active_db_changed_emits_player_selection_cleared_for_source_1(self):
-        ctrl = self._make_controller_with_source(1)
-        cleared = []
-        ctrl.player_selection_cleared.connect(lambda: cleared.append(True))
-        ctrl._on_active_database_changed(None)
-        self.assertEqual(len(cleared), 1)
-
-    def test_active_db_changed_resets_player_flag_for_source_2(self):
-        ctrl = self._make_controller_with_source(2)
-        ctrl._on_active_database_changed(None)
-        self.assertFalse(ctrl._player_explicit_selected)
-
-    def test_active_db_changed_no_reset_for_source_3(self):
-        ctrl = self._make_controller_with_source(3)
-        cleared = []
-        ctrl.player_selection_cleared.connect(lambda: cleared.append(True))
-        ctrl._on_active_database_changed(None)
-        self.assertTrue(ctrl._player_explicit_selected)
-        self.assertEqual(cleared, [])
-
-    def test_active_db_changed_no_reset_for_source_4(self):
-        ctrl = self._make_controller_with_source(4)
-        cleared = []
-        ctrl.player_selection_cleared.connect(lambda: cleared.append(True))
-        ctrl._on_active_database_changed(None)
-        self.assertTrue(ctrl._player_explicit_selected)
-        self.assertEqual(cleared, [])
+    def test_active_db_changed_leaves_selected_games_sources_alone(self):
+        for source in (3, 4):
+            with self.subTest(source=source):
+                ctrl = self._make_controller_with_source(source)
+                fired = []
+                ctrl.results_invalidated.connect(lambda: fired.append(True))
+                ctrl._on_active_database_changed(None)
+                self.assertEqual(fired, [])
 
     def test_active_db_changed_no_op_for_source_0(self):
         ctrl = self._make_controller_with_source(0)
+        fired = []
+        ctrl.results_invalidated.connect(lambda: fired.append(True))
         ctrl._on_active_database_changed(None)
-        self.assertTrue(ctrl._player_explicit_selected)
-        ctrl._start_dropdown_worker.assert_not_called()
+        self.assertEqual(fired, [])
+        ctrl._refresh_logged_moments_state.assert_not_called()
 
-    def test_active_db_changed_starts_dropdown_worker_for_source_1(self):
+    def test_active_db_changed_refreshes_the_moments_state_for_source_1(self):
         ctrl = self._make_controller_with_source(1)
         ctrl._on_active_database_changed(None)
-        # _start_dropdown_worker is mocked in _make_controller_with_source;
-        # verify it was called rather than checking the live _dropdown_worker reference.
-        ctrl._start_dropdown_worker.assert_called_once()
+        ctrl._refresh_logged_moments_state.assert_called_once()
 
     def test_active_db_changed_cancels_in_flight_shallow_thread(self):
         """An in-flight shallow-notes thread from the previous DB must be
@@ -409,8 +353,6 @@ class TestChessLogTabControllerFlagShallowNotes(unittest.TestCase):
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         _set_user_settings(ctrl, {
             "ai_models": {"openai": {"api_key": "sk-test", "model": "gpt-4o"}}
         })
@@ -478,8 +420,6 @@ class TestChessLogTabControllerFlagShallowNotes(unittest.TestCase):
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         _set_user_settings(ctrl, {
             "ai_models": {"openai": {"api_key": "sk-test", "model": "gpt-4o"}}
         })
@@ -570,41 +510,30 @@ class TestChessLogTabControllerFlagShallowNotes(unittest.TestCase):
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
 class TestChessLogChangedRefresh(unittest.TestCase):
     """A chess_log_changed emit from the owner, or a game-set change in an open
-    database, schedules one debounced dropdown + game-set refresh (#92)."""
+    database, schedules one debounced moments-state + game-set refresh (#92)."""
 
-    def _make_controller(self, games=None, player=True) -> "ChessLogTabController":
+    def _make_controller(self, games=None) -> "ChessLogTabController":
         db_ctrl = _make_db_controller(games or [])
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
-        ctrl._start_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         ctrl._check_game_set_changed = MagicMock()
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = player
-        ctrl._current_player = "W" if player else ""
         return ctrl
 
     def test_emit_with_no_source_is_noop(self):
         ctrl = self._make_controller()
         ctrl._source_selection = 0
         ctrl._on_data_changed_debounced()
-        ctrl._start_dropdown_worker.assert_not_called()
+        ctrl._refresh_logged_moments_state.assert_not_called()
         ctrl._check_game_set_changed.assert_not_called()
 
-    def test_player_selected_refreshes_dropdown_and_game_set_with_fresh_snapshot(self):
+    def test_change_refreshes_moments_state_and_game_set_once(self):
         game = _make_game(entries_per_path={"0": [_why("Why1")]})
         ctrl = self._make_controller(games=[game])
         ctrl._resolve_games = lambda: [game]
         ctrl._on_data_changed_debounced()
-        ctrl._start_dropdown_worker.assert_called_once()
-        ctrl._check_game_set_changed.assert_called_once()
-        snapshot = ctrl._start_dropdown_worker.call_args.kwargs["snapshot"]
-        self.assertEqual(snapshot[id(game)], ctrl.get_tags_for_game(game))
-
-    def test_no_player_selected_refreshes_dropdown_only(self):
-        game = _make_game(entries_per_path={"0": [_why("Why1")]})
-        ctrl = self._make_controller(games=[game], player=False)
-        ctrl._on_data_changed_debounced()
-        ctrl._start_dropdown_worker.assert_called_once()
-        ctrl._check_game_set_changed.assert_not_called()
+        ctrl._refresh_logged_moments_state.assert_called_once_with([game])
+        ctrl._check_game_set_changed.assert_called_once_with(games=[game])
 
     def test_burst_of_emits_yields_one_refresh(self):
         ctrl = self._make_controller()
@@ -617,7 +546,7 @@ class TestChessLogChangedRefresh(unittest.TestCase):
             _app.processEvents()
         _app.processEvents()
         ctrl._check_game_set_changed.assert_called_once()
-        ctrl._start_dropdown_worker.assert_called_once()
+        ctrl._refresh_logged_moments_state.assert_called_once()
 
     def test_replacing_owner_disconnects_the_old_one(self):
         ctrl = self._make_controller()
@@ -673,8 +602,6 @@ class TestChessLogNarrativeThreadExceptionHandling(unittest.TestCase):
             model="gpt-4o",
             api_key="sk-test",
             base_url_override=None,
-            player="",
-            color_filter="both",
             config={},   # missing prompts section → KeyError in build_prompt
         )
         failed: list = []
@@ -1055,8 +982,6 @@ class TestShallowIterationOrphanExclusion(unittest.TestCase):
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         _set_user_settings(ctrl, {
             "ai_models": {"openai": {"api_key": "sk-test", "model": "gpt-4o"}}
         })
@@ -1225,8 +1150,6 @@ class TestShallowThread3x3IgnoreHonouredByHash(unittest.TestCase):
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         _set_user_settings(ctrl, {"ai_models": {"openai": {"api_key": "sk-test", "model": "gpt-4o"}}})
 
         received = []
@@ -1257,8 +1180,6 @@ class TestShallowThread3x3IgnoreClearedOnEdit(unittest.TestCase):
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         _set_user_settings(ctrl, {"ai_models": {"openai": {"api_key": "sk-test", "model": "gpt-4o"}}})
 
         thread_kwargs: list = []
@@ -1302,8 +1223,6 @@ class TestShallowThread3x3AllAnswersIgnored(unittest.TestCase):
         db_ctrl.get_active_database.return_value.get_all_games.return_value = [game]
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         _set_user_settings(ctrl, {"ai_models": {"openai": {"api_key": "sk-test", "model": "gpt-4o"}}})
 
         received = []
@@ -1453,8 +1372,7 @@ class TestNarrativeMetadataCache(unittest.TestCase):
         db_ctrl.get_active_database.return_value = None
         db_ctrl.get_panel_model.return_value = None
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl._cancel_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         return ctrl
 
     def test_metadata_cleared_initially(self):
@@ -1468,8 +1386,6 @@ class TestNarrativeMetadataCache(unittest.TestCase):
         from unittest.mock import patch
         ctrl = self._make_controller()
         ctrl._source_selection = 1
-        ctrl._current_player = "Alice"
-        ctrl._color_filter = "both"
         ctrl._pending_narrative_model_label = "Anthropic claude-opus-4-7"
         ctrl._resolve_games = MagicMock(return_value=[])
 
@@ -1561,8 +1477,7 @@ class TestInFlightGuard(unittest.TestCase):
     def _make_controller(self) -> "ChessLogTabController":
         db_ctrl = _make_db_controller([])
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl._cancel_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         return ctrl
 
     # --- narrative ---
@@ -1668,13 +1583,12 @@ class TestInFlightGuardViaRealStartPaths(unittest.TestCase):
     _PROVIDER_TUPLE = ("anthropic", "claude-opus-4-5", "fake-key", None)
 
     def _make_controller(self) -> "ChessLogTabController":
-        db_ctrl = _make_db_controller([_make_game()])
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
+        db_ctrl = _make_db_controller([game])
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl._cancel_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         ctrl._source_selection = 1
-        ctrl._current_player = "Alice"
-        ctrl._resolve_games = MagicMock(return_value=[_make_game()])
+        ctrl._resolve_games = MagicMock(return_value=[game])
         return ctrl
 
     # --- narrative stamp ---
@@ -1847,13 +1761,12 @@ class TestStaleFailureGuard(unittest.TestCase):
     _PROVIDER_TUPLE = ("anthropic", "claude-opus-4-5", "fake-key", None)
 
     def _make_controller(self) -> "ChessLogTabController":
-        db_ctrl = _make_db_controller([_make_game()])
+        game = _make_game(entries_per_path={"0": [_why("Why1")]})
+        db_ctrl = _make_db_controller([game])
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl._cancel_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         ctrl._source_selection = 1
-        ctrl._current_player = "Alice"
-        ctrl._resolve_games = MagicMock(return_value=[_make_game()])
+        ctrl._resolve_games = MagicMock(return_value=[game])
         return ctrl
 
     # --- narrative failure ---
@@ -1871,7 +1784,7 @@ class TestStaleFailureGuard(unittest.TestCase):
                    return_value=fake_thread):
             ctrl.request_narrative()
 
-        ctrl.set_player_selection("Bob")  # game-set change via real public path
+        ctrl.set_source_selection(2)  # game-set change via real public path
         fake_thread.narrative_failed.emit("Network timeout from old run")
 
         self.assertEqual(received, [], "stale narrative_failed must not be re-emitted")
@@ -1913,7 +1826,7 @@ class TestStaleFailureGuard(unittest.TestCase):
                    return_value=([("n",)], [])):
             ctrl.request_flag_shallow_notes()
 
-        ctrl.set_player_selection("Bob")  # game-set change via real public path
+        ctrl.set_source_selection(2)  # game-set change via real public path
         fake_thread.shallow_failed.emit("Network timeout from old run")
 
         self.assertEqual(received, [], "stale shallow_failed must not be re-emitted")
@@ -1955,7 +1868,7 @@ class TestStaleFailureGuard(unittest.TestCase):
 
         self.assertIsNotNone(ctrl._narrative_thread)
 
-        ctrl.set_player_selection("Bob")
+        ctrl.set_source_selection(2)
         fake_thread.finished.emit()
 
         self.assertIsNone(ctrl._narrative_thread,
@@ -1978,7 +1891,7 @@ class TestStaleFailureGuard(unittest.TestCase):
 
         self.assertIsNotNone(ctrl._shallow_thread)
 
-        ctrl.set_player_selection("Bob")
+        ctrl.set_source_selection(2)
         fake_thread.finished.emit()
 
         self.assertIsNone(ctrl._shallow_thread,
@@ -1992,11 +1905,8 @@ class TestGameSetKeyInvalidation(unittest.TestCase):
     def _make_controller(self) -> "ChessLogTabController":
         db_ctrl = _make_db_controller([])
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl._cancel_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         return ctrl
 
     def _run_schedule(self, ctrl, games):
@@ -2200,11 +2110,8 @@ class TestGameSetKeyStability(unittest.TestCase):
         db_ctrl.get_active_database.return_value = db
         db_ctrl.get_panel_model.return_value = panel
         ctrl = ChessLogTabController(config={}, database_controller=db_ctrl)
-        ctrl._start_dropdown_worker = MagicMock()
-        ctrl._cancel_dropdown_worker = MagicMock()
+        ctrl._refresh_logged_moments_state = MagicMock()
         ctrl._source_selection = source
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "Alice"
         if source in (3, 4):
             # Callback returns the same objects each time (mimics real get_selected_games)
             stored = list(db._games)
@@ -2302,27 +2209,6 @@ class TestGameSetKeyStability(unittest.TestCase):
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
-class TestColorFilterInvalidatesResults(unittest.TestCase):
-    """set_color_filter clears cached results and tells the view (C5)."""
-
-    def test_set_color_filter_clears_cache_and_emits_results_invalidated(self):
-        ctrl = ChessLogTabController(config={}, database_controller=_make_db_controller([]))
-        ctrl._kick_debounce = MagicMock()
-        ctrl._cached_narrative = "old narrative"
-        ctrl._cached_shallow_keys = frozenset([("g", "0", "3x3", "Why1")])
-        received = []
-        ctrl.results_invalidated.connect(lambda: received.append(True))
-        generation = ctrl._game_set_generation
-        ctrl.set_color_filter("white")
-        self.assertEqual(ctrl._color_filter, "white")
-        self.assertEqual(ctrl._cached_narrative, "")
-        self.assertEqual(ctrl._cached_shallow_keys, frozenset())
-        self.assertEqual(received, [True])
-        self.assertGreater(ctrl._game_set_generation, generation)
-        ctrl._kick_debounce.assert_called_once()
-
-
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
 class TestGetTagsForGameRequiresController(unittest.TestCase):
     """get_tags_for_game has no storage fallback: the injected controller is required (C5)."""
 
@@ -2384,8 +2270,6 @@ class TestNarrativeCountsFromRequestSnapshot(unittest.TestCase):
         ctrl = ChessLogTabController(config={}, database_controller=_make_db_controller([game]))
         ctrl.set_chess_log_controller(live)
         ctrl._source_selection = 1
-        ctrl._current_player = "Alice"
-        ctrl._color_filter = "both"
         ctrl._resolve_games = MagicMock(return_value=[game])
         _set_user_settings(ctrl, {
             "ai_models": {"openai": {"api_key": "sk-test", "model": "gpt-4o"}}
@@ -2400,7 +2284,7 @@ class TestNarrativeCountsFromRequestSnapshot(unittest.TestCase):
         self.assertEqual((n, g, m, s), (1, 1, 1, 0))
         # Control: the live accessor now says 1 flagged, so the old code would differ.
         from app.services.chess_log_stats_service import compute_narrative_counts
-        live_counts = compute_narrative_counts([game], "Alice", "both", live.get_tags_for_game)
+        live_counts = compute_narrative_counts([game], live.get_tags_for_game)
         self.assertEqual(live_counts[3], 1)
 
 

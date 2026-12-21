@@ -77,7 +77,7 @@ def _game(tags, white="Alice", black="Bob"):
 class _Harness:
     """A real Chess Log tab controller + real ChessLogController over *games*."""
 
-    def __init__(self, games, player="Alice"):
+    def __init__(self, games):
         from app.controllers.chess_log_tab_controller import ChessLogTabController
         from app.controllers.chess_log_controller import ChessLogController
         self.games = games
@@ -85,8 +85,6 @@ class _Harness:
         self.ctrl = ChessLogTabController({}, MagicMock())
         self.ctrl.set_chess_log_controller(self.owner)
         self.ctrl._source_selection = 1
-        self.ctrl._current_player = player
-        self.ctrl._player_explicit_selected = bool(player)
         self._patches = [
             patch.object(self.ctrl, "_resolve_games", return_value=games),
             patch.object(self.ctrl, "get_current_source_filenames", return_value=[]),
@@ -97,7 +95,7 @@ class _Harness:
     def view(self):
         from app.views.detail_chess_log_tab_view import DetailChessLogTabView
         view = DetailChessLogTabView({})
-        with patch.object(self.ctrl, "_start_dropdown_worker"):
+        with patch.object(self.ctrl, "_refresh_logged_moments_state"):
             view.set_controller(self.ctrl)
         return view
 
@@ -168,17 +166,17 @@ class TestExportScope(unittest.TestCase):
     def tearDown(self):
         self.h.close()
 
-    def test_other_players_games_and_opponent_moves_are_excluded(self):
+    def test_every_game_and_both_sides_are_included(self):
         mine = _game({
-            "0": [_entry("3x3", "Why1", "my move", is_shallow=True)],         # White just moved: Alice
-            "0.0": [_entry("3x3", "Why2", "opp move", is_shallow=True)],      # Black just moved: Bob
+            "0": [_entry("3x3", "Why1", "my move", is_shallow=True)],         # White just moved
+            "0.0": [_entry("3x3", "Why2", "opp move", is_shallow=True)],      # Black just moved
         })
         theirs = _game({"0": [_entry("3x3", "Why1", "other game", is_shallow=True)]},
                        white="Carol", black="Dave")
         self.h = _Harness([mine, theirs])
         moments = self.h.ctrl.get_check_log_moments()
-        self.assertEqual([m.path_key for m in moments], ["0"])
-        self.assertIs(moments[0].game, mine)
+        self.assertEqual([(m.game, m.path_key) for m in moments],
+                         [(mine, "0"), (mine, "0.0"), (theirs, "0")])
 
     def test_count_agrees_with_narrative_header(self):
         from app.services.chess_log_stats_service import compute_narrative_counts
@@ -189,14 +187,9 @@ class TestExportScope(unittest.TestCase):
         })
         self.h = _Harness([game])
         _n, _g, _m, s_flagged = compute_narrative_counts(
-            [game], "Alice", "both", self.h.owner.get_tags_for_game,
+            [game], self.h.owner.get_tags_for_game,
         )
         self.assertEqual(len(self.h.ctrl.get_check_log_moments()), s_flagged)
-
-    def test_no_player_selected_exports_nothing(self):
-        game = _game({"0": [_entry("3x3", "Why1", "a", is_shallow=True)]})
-        self.h = _Harness([game], player="")
-        self.assertEqual(self.h.ctrl.get_check_log_moments(), [])
 
     def test_agrees_with_show_shallow_vague_logs(self):
         game = _game({
@@ -235,7 +228,7 @@ class TestThreeFormatsAgree(unittest.TestCase):
 
         captured = {}
 
-        def _fake_export(_svc, path, player, source, narrative, rows, **kw):
+        def _fake_export(_svc, path, source, narrative, rows, **kw):
             captured["rows"] = rows
 
         with patch.object(ChessLogPDFService, "export_report", _fake_export), \
@@ -274,7 +267,7 @@ class TestThreeFormatsAgree(unittest.TestCase):
 
 
 @requires_qt
-class TestPlayerAndSourceComeFromController(unittest.TestCase):
+class TestSourceComesFromController(unittest.TestCase):
     def tearDown(self):
         self.h.close()
 
@@ -284,7 +277,6 @@ class TestPlayerAndSourceComeFromController(unittest.TestCase):
         for i, label in enumerate(SOURCE_LABELS):
             self.h.ctrl._source_selection = i
             self.assertEqual(self.h.ctrl.get_source_label(), label)
-        self.assertEqual(self.h.ctrl.get_player_display_name(), "Alice")
 
     def test_description_appends_database_names(self):
         self.h = _Harness([])
@@ -292,17 +284,17 @@ class TestPlayerAndSourceComeFromController(unittest.TestCase):
             self.assertEqual(self.h.ctrl.get_source_description(), "Active Database: a.pgn, b.pgn")
 
     def test_export_header_survives_a_blank_rebuilt_combo(self):
-        """The export names the player and source from the controller, not the combos."""
+        """The export names the source from the controller, not the combo."""
         game = _game({"0": [_entry("3x3", "Why1", "n", is_shallow=True)]})
         self.h = _Harness([game])
         view = self.h.view()
-        for combo, index in ((view._player_combo, -1), (view._source_combo, 0)):
+        for combo, index in ((view._source_combo, 0),):
             combo.blockSignals(True)
             combo.setCurrentIndex(index)
             combo.blockSignals(False)
         view._copy_log_to_clipboard()
         text, html = _clipboard()
-        self.assertIn("Chess Log — Alice", text)
+        self.assertTrue(text.startswith("Chess Log\n"), text)
         self.assertIn("Source: Active Database", text)
 
 
@@ -349,51 +341,20 @@ class TestThemeRebuildRestoresSelectors(unittest.TestCase):
     def tearDown(self):
         self.h.close()
 
-    def test_source_player_and_timeout_shown_without_side_effects(self):
+    def test_source_and_timeout_shown_without_side_effects(self):
         game = _game({"0": [_entry("3x3", "Why1", "n")]})
         self.h = _Harness([game])
         self.h.ctrl._source_selection = 2
-        self.h.ctrl._last_players = [("Alice", 3), ("Bob", 1)]
         fired = []
-        for sig in ("results_invalidated", "player_selection_cleared"):
-            getattr(self.h.ctrl, sig).connect(lambda *a, n=sig: fired.append(n))
-        with patch.object(self.h.ctrl, "_kick_debounce") as kick, \
-                patch.object(self.h.ctrl, "set_source_selection") as set_src, \
-                patch.object(self.h.ctrl, "set_player_selection") as set_pl, \
+        getattr(self.h.ctrl, "results_invalidated").connect(lambda *a: fired.append(1))
+        with patch.object(self.h.ctrl, "set_source_selection") as set_src, \
                 patch.object(self.h.ctrl, "get_narrative_timeout_seconds", return_value=90):
             view = self.h.view()
         self.assertEqual(view._source_combo.currentIndex(), 2)
-        self.assertEqual(view._player_combo.currentText(), "Alice (3 logged)")
-        self.assertEqual(view._player_combo.currentData(), "Alice")
         self.assertEqual(view._timeout_spin.value(), 90)
         self.assertEqual(fired, [])
-        kick.assert_not_called()
         set_src.assert_not_called()
-        set_pl.assert_not_called()
-        self.assertEqual(self.h.ctrl.get_player_display_name(), "Alice")
         self.assertEqual(self.h.ctrl.get_source_selection(), 2)
-
-    def test_no_player_selected_shows_placeholder(self):
-        self.h = _Harness([], player="")
-        self.h.ctrl._source_selection = 1
-        self.h.ctrl._last_players = [("Alice", 3)]
-        view = self.h.view()
-        self.assertEqual(view._source_combo.currentIndex(), 1)
-        self.assertEqual(view._player_combo.currentIndex(), -1)
-        self.assertEqual(view._player_combo.lineEdit().placeholderText(), "Select player")
-
-    def test_player_kept_when_list_not_delivered_yet(self):
-        self.h = _Harness([])
-        view = self.h.view()
-        self.assertEqual(view._player_combo.currentData(), "Alice")
-
-    def test_controller_remembers_list_and_drops_it_on_source_change(self):
-        self.h = _Harness([])
-        self.h.ctrl._on_players_ready([("Alice", 2)])
-        self.assertEqual(self.h.ctrl.get_last_players(), [("Alice", 2)])
-        with patch.object(self.h.ctrl, "_start_dropdown_worker"):
-            self.h.ctrl.set_source_selection(2)
-        self.assertEqual(self.h.ctrl.get_last_players(), [])
 
 
 @requires_qt
@@ -438,7 +399,7 @@ class TestViewKeepsNoCopiesGuard(unittest.TestCase):
     EXPORT_METHODS = (
         "_copy_section_to_clipboard", "_narrative_html_for_copy", "_copy_log_to_clipboard",
         "_report_html_for_copy", "_build_check_log_tag_groups", "_check_log_moments",
-        "_export_pdf_report", "_export_narrative_pdf", "_export_header", "_narrative_text",
+        "_export_pdf_report", "_export_narrative_pdf", "_export_source_label", "_narrative_text",
         "_narrative_metadata",
     )
 
@@ -458,7 +419,6 @@ class TestViewKeepsNoCopiesGuard(unittest.TestCase):
         from app.views.detail_chess_log_tab_view import DetailChessLogTabView
         for name in self.EXPORT_METHODS:
             src = inspect.getsource(getattr(DetailChessLogTabView, name))
-            self.assertNotIn("_player_combo", src, name)
             self.assertNotIn("_source_combo", src, name)
 
     def test_only_the_controller_clear_method_resets_results(self):

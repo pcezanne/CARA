@@ -2209,7 +2209,7 @@ class TestF5SortScenario(unittest.TestCase):
         db.sort(column=DatabaseModel.COL_NUM, order=Qt.SortOrder.DescendingOrder)
 
         # Simulate theme-rebuild: new view restores cache via set_controller
-        with patch.object(ctrl, "_start_dropdown_worker"):
+        with patch.object(ctrl, "_refresh_logged_moments_state"):
             view = DetailChessLogTabView({})
             view.set_controller(ctrl)
 

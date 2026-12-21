@@ -226,15 +226,16 @@ class TestTabCopyAndExport(unittest.TestCase):
 
     def test_html_report_has_no_chart_lines(self):
         from app.services.chess_log_html_service import ChessLogHTMLService
-        html = ChessLogHTMLService({}).report_html("P", "Active Database", "", [])
+        html = ChessLogHTMLService({}).report_html("Active Database", "", [])
         self.assertNotIn("Category chart", html)
         self.assertNotIn("Charts", html)
 
-    def test_html_report_title_names_the_player(self):
+    def test_html_report_title_is_chess_log_with_no_player(self):
         from app.services.chess_log_html_service import ChessLogHTMLService
-        html = ChessLogHTMLService({}).report_html("Alice", "Active Database", "", [])
-        self.assertIn("<h2", html)
-        self.assertIn("Chess Log &#8212; Alice", html)
+        html = ChessLogHTMLService({}).report_html("Active Database", "", [])
+        self.assertIn("<strong>Chess Log</strong></h2>", html)
+        self.assertNotIn("Chess Log &#8212;", html)
+        self.assertNotIn("Player:", html)
 
     def test_view_source_has_no_chart_wording(self):
         src = (_ROOT / "app" / "views" / "detail_chess_log_tab_view.py").read_text(encoding="utf-8")

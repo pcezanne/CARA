@@ -1,4 +1,4 @@
-"""Tests for chess_log_stats_service: the player list and the report counts."""
+"""Tests for chess_log_stats_service: the report counts."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from app.services.chess_log_storage_service import ChessLogStorageService
 from app.services.chess_log_stats_service import (
     SHALLOW_FLAG_LABEL,
     compute_narrative_counts,
-    get_all_players,
 )
 
 
@@ -46,192 +45,13 @@ def _why_entry(cat: str = "Why1", why: str = "") -> dict:
     return ChessLogStorageService.make_entry("3x3", cat, why)
 
 
-# ---------------------------------------------------------------------------
-# get_all_players
-# ---------------------------------------------------------------------------
-
-class TestGetAllPlayers(unittest.TestCase):
-    """get_all_players: threshold >= 2 logged games, sorted by count desc then name.
-
-    Path key conventions (from pgn_variation_path.py):
-      "0"   → length 1 (odd)  → White just moved
-      "0.0" → length 2 (even) → Black just moved
-    """
-
-    # White's move tagged, Black's move tagged, or both.
-    _WHITE_TAG = {"0": [_why_entry("C")]}
-    _BLACK_TAG = {"0.0": [_why_entry("C")]}
-    _BOTH_TAG  = {"0": [_why_entry("C")], "0.0": [_why_entry("C")]}
-
-    def _white_tagged(self, white="Alice", black="Bob", date="2025.01.15"):
-        """Game where only White's move is tagged."""
-        return _make_game(white=white, black=black, date=date, entries_per_path=self._WHITE_TAG)
-
-    def _black_tagged(self, white="Alice", black="Bob", date="2025.01.15"):
-        """Game where only Black's move is tagged."""
-        return _make_game(white=white, black=black, date=date, entries_per_path=self._BLACK_TAG)
-
-    def _both_tagged(self, white="Alice", black="Bob", date="2025.01.15"):
-        """Game where both colors have tagged moves."""
-        return _make_game(white=white, black=black, date=date, entries_per_path=self._BOTH_TAG)
-
-    def _untagged(self, white="Alice", black="Bob", date="2025.01.15"):
-        return _make_game(white=white, black=black, date=date)
-
-    def _names(self, games):
-        return [name for name, _ in get_all_players(games, get_tags_for_game=ChessLogStorageService.load_resolved_paths)]
-
-    # --- per-color correctness (the bug being fixed) ---
-
-    def test_only_white_tagged_credits_white_not_black(self):
-        # ExamplePlayer (White) tags their own moves; ExampleOpponent (Black) tags nothing.
-        games = [
-            self._white_tagged("ExamplePlayer", "ExampleOpponent", "2025.01.01"),
-            self._white_tagged("ExamplePlayer", "ExampleOpponent", "2025.02.01"),
-        ]
-        names = self._names(games)
-        self.assertIn("ExamplePlayer", names)
-        self.assertNotIn("ExampleOpponent", names)  # ExampleOpponent's moves were never tagged
-
-    def test_only_black_tagged_credits_black_not_white(self):
-        games = [
-            self._black_tagged("Alice", "Bob", "2025.01.01"),
-            self._black_tagged("Alice", "Bob", "2025.02.01"),
-        ]
-        names = self._names(games)
-        self.assertIn("Bob", names)
-        self.assertNotIn("Alice", names)
-
-    def test_both_colors_tagged_credits_both(self):
-        games = [
-            self._both_tagged("Alice", "Bob", "2025.01.01"),
-            self._both_tagged("Alice", "Bob", "2025.02.01"),
-        ]
-        names = self._names(games)
-        self.assertIn("Alice", names)
-        self.assertIn("Bob", names)
-
-    def test_untagged_game_credits_neither(self):
-        games = [self._untagged("Alice", "Bob")] * 5
-        self.assertEqual(get_all_players(games, get_tags_for_game=ChessLogStorageService.load_resolved_paths), [])
-
-    # --- threshold filter ---
-
-    def test_player_with_one_tagged_game_excluded(self):
-        games = [self._white_tagged("Alice", "Bob")]
-        self.assertNotIn("Alice", self._names(games))
-
-    def test_player_with_two_tagged_games_included(self):
-        games = [
-            self._white_tagged("Alice", "Opp1", "2025.01.01"),
-            self._white_tagged("Alice", "Opp2", "2025.02.01"),
-        ]
-        self.assertIn("Alice", self._names(games))
-
-    def test_untagged_games_do_not_count_toward_threshold(self):
-        # 1 white-tagged + 1 untagged → still only 1 qualifying → excluded
-        games = [
-            self._white_tagged("Alice", "Bob", "2025.01.01"),
-            self._untagged("Alice", "Carlos", "2025.02.01"),
-        ]
-        self.assertNotIn("Alice", self._names(games))
-
-    def test_empty_names_excluded(self):
-        # White name is empty; only Alice (Black) has tagged moves
-        games = [
-            self._black_tagged(white="", black="Alice", date="2025.01.01"),
-            self._black_tagged(white="", black="Alice", date="2025.02.01"),
-        ]
-        self.assertNotIn("", self._names(games))
-        self.assertIn("Alice", self._names(games))
-
-    def test_no_games_returns_empty(self):
-        self.assertEqual(get_all_players([], get_tags_for_game=ChessLogStorageService.load_resolved_paths), [])
-
-    def test_returns_tuples_of_name_and_count(self):
-        games = [
-            self._white_tagged("Alice", "Opp1", "2025.01.01"),
-            self._white_tagged("Alice", "Opp2", "2025.02.01"),
-        ]
-        result = get_all_players(games, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertEqual(result[0], ("Alice", 2))
-
-    # --- sort order ---
-
-    def test_sorted_by_count_descending(self):
-        # Alice (White) has 3 tagged games; Bob (White) has 2.
-        games = [
-            self._white_tagged("Alice", "Opp1", "2025.01.01"),
-            self._white_tagged("Alice", "Opp2", "2025.02.01"),
-            self._white_tagged("Alice", "Opp3", "2025.03.01"),
-            self._white_tagged("Bob", "Opp4", "2025.04.01"),
-            self._white_tagged("Bob", "Opp5", "2025.05.01"),
-        ]
-        names = self._names(games)
-        self.assertEqual(names.index("Alice"), 0)
-        self.assertEqual(names.index("Bob"), 1)
-
-    def test_ties_broken_by_name_ascending(self):
-        games = [
-            self._white_tagged("Alice", "Opp1", "2025.01.01"),
-            self._white_tagged("Alice", "Opp2", "2025.02.01"),
-            self._white_tagged("Carlos", "Opp3", "2025.03.01"),
-            self._white_tagged("Carlos", "Opp4", "2025.04.01"),
-        ]
-        names = self._names(games)
-        self.assertLess(names.index("Alice"), names.index("Carlos"))
-
-    def test_player_with_two_logged_games_qualifies(self):
-        """A player with 2 games with a logged moment appears in the dropdown."""
-        entry = ChessLogStorageService.make_entry("3x3", "Why1", "I attacked too early")
-        g1 = _make_game(white="Alice", black="Bob", date="2025.01.01",
-                        entries_per_path={"0": [entry]})
-        entry2 = ChessLogStorageService.make_entry("3x3", "Why2", "It lost a tempo")
-        g2 = _make_game(white="Alice", black="Bob", date="2025.02.01",
-                        entries_per_path={"0": [entry2]})
-        names = self._names([g1, g2])
-        self.assertIn("Alice", names)
-
-    def test_count_is_the_number_of_logged_games_not_moments(self):
-        two_moments = {"0": [_why_entry("Why1")], "0.0.0": [_why_entry("Why2")]}
-        g1 = _make_game(white="Alice", black="Bob", entries_per_path=two_moments)
-        g2 = _make_game(white="Alice", black="Bob", date="2025.02.01",
-                        entries_per_path={"0": [_why_entry("Why1")]})
-        players = get_all_players(
-            [g1, g2], get_tags_for_game=ChessLogStorageService.load_resolved_paths
-        )
-        self.assertEqual(players, [("Alice", 2)])
-
-    def test_orphan_path_keys_are_not_credited(self):
-        g1 = _make_game(white="Alice", black="Bob", entries_per_path={"99999": [_why_entry("Why1")]})
-        g2 = _make_game(white="Alice", black="Bob", date="2025.02.01",
-                        entries_per_path={"99999": [_why_entry("Why1")]})
-        self.assertNotIn("Alice", self._names([g1, g2]))
-
-
 class TestOtherPresetsAreIgnored(unittest.TestCase):
-    """Moments of other presets (CLAMP, CCT) never reach the player list or the counts."""
+    """Moments of other presets (CLAMP, CCT) never reach the counts."""
 
     def _legacy_game(self, date="2025.01.15", preset="CLAMP", cat="C"):
         return _make_game(date=date, entries_per_path={
             "0": [ChessLogStorageService.make_entry(preset, cat, "old note")],
         })
-
-    def test_player_with_only_legacy_games_is_not_listed(self):
-        games = [self._legacy_game("2025.01.01"), self._legacy_game("2025.02.01", "CCT", "Checks")]
-        players = get_all_players(
-            games, get_tags_for_game=ChessLogStorageService.load_resolved_paths
-        )
-        self.assertEqual(players, [])
-
-    def test_legacy_games_do_not_add_to_a_players_count(self):
-        g1 = _make_game(date="2025.01.01", entries_per_path={"0": [_why_entry("Why1")]})
-        g2 = _make_game(date="2025.02.01", entries_per_path={"0": [_why_entry("Why2")]})
-        g3 = self._legacy_game("2025.03.01")
-        players = get_all_players(
-            [g1, g2, g3], get_tags_for_game=ChessLogStorageService.load_resolved_paths
-        )
-        self.assertEqual(players, [("Alice", 2)])
 
     def test_legacy_moments_are_not_counted(self):
         game = _make_game(entries_per_path={
@@ -239,7 +59,7 @@ class TestOtherPresetsAreIgnored(unittest.TestCase):
             "0.0.0": [_why_entry("Why1", "kept")],
         })
         counts = compute_narrative_counts(
-            [game], "Alice", "both", ChessLogStorageService.load_resolved_paths
+            [game], ChessLogStorageService.load_resolved_paths
         )
         self.assertEqual(counts, (1, 1, 1, 0))
 
@@ -270,8 +90,8 @@ class TestComputeNarrativeCounts(unittest.TestCase):
     def _get_tags(self, game):
         return ChessLogStorageService.load_resolved_paths(game)
 
-    def _counts(self, games, player="Alice", color_filter="both"):
-        return compute_narrative_counts(games, player, color_filter, self._get_tags)
+    def _counts(self, games):
+        return compute_narrative_counts(games, self._get_tags)
 
     def test_no_games(self):
         n, g, m, s = self._counts([])
@@ -333,34 +153,11 @@ class TestComputeNarrativeCounts(unittest.TestCase):
         n, g, m, s = self._counts([game])
         self.assertEqual((n, g, m, s), (1, 1, 1, 1))
 
-    def test_opponent_moment_excluded(self):
-        # Black-path moment when filtering for Alice (White) → excluded from m and s
-        e = ChessLogStorageService.make_entry("3x3", "Why1", "why")
-        game = self._make_game(entries_per_path={self._BLACK_PATH: [e]})
-        n, g, m, s = self._counts([game])
-        self.assertEqual(n, 1)
-        self.assertEqual(g, 0)
-        self.assertEqual(m, 0)
-        self.assertEqual(s, 0)
-
-    def test_color_filter_white_only(self):
+    def test_moments_on_both_sides_all_count(self):
         e = ChessLogStorageService.make_entry("3x3", "Why1", "why")
         game = self._make_game(entries_per_path={self._WHITE_PATH: [e], self._BLACK_PATH: [e]})
-        n, g, m, s = self._counts([game], color_filter="white")
-        self.assertEqual((n, g, m), (1, 1, 1))
-
-    def test_color_filter_black_counts_only_black_moves_in_games_as_black(self):
-        e = ChessLogStorageService.make_entry("3x3", "Why1", "why")
-        as_black = self._make_game(white="Bob", black="Alice",
-                                   entries_per_path={self._WHITE_PATH: [e], self._BLACK_PATH: [e]})
-        as_white = self._make_game(entries_per_path={self._WHITE_PATH: [e]})
-        n, g, m, s = self._counts([as_black, as_white], color_filter="black")
-        self.assertEqual((n, g, m), (1, 1, 1))
-
-    def test_player_name_case_insensitive(self):
-        e = ChessLogStorageService.make_entry("3x3", "Why1", "why")
-        game = self._make_game(entries_per_path={self._WHITE_PATH: [e]})
-        self.assertEqual(self._counts([game], player="aLiCe")[:3], (1, 1, 1))
+        n, g, m, s = self._counts([game])
+        self.assertEqual((n, g, m), (1, 1, 2))
 
     def test_multiple_flags_on_one_moment_count_once(self):
         # 3x3 moment with multiple entries, each is_shallow=True → still s=1
@@ -380,13 +177,13 @@ class TestComputeNarrativeCounts(unittest.TestCase):
         self.assertEqual(s, 0)
 
     def test_combined_set_exact_counts(self):
-        """Full test: N=6, G=5, M=5, S=4.
+        """Full test: N=6, G=5, M=6, S=4.
 
         g2 (Shallow) and g3 (Shallow Ignored) both count in s — Ignored
         flags count.  g4 (3x3 Vague) and g5 (3x3 Shallow Ignored) likewise.
         g1 (unflagged) does not.
         """
-        # Game 1: Alice White, White path unflagged (s=0), Black path excluded
+        # Game 1: Alice White, White path unflagged (s=0), Black path counts too
         g1 = self._make_game(entries_per_path={
             self._WHITE_PATH: [ChessLogStorageService.make_entry("3x3", "Why1", "why")],
             self._BLACK_PATH: [ChessLogStorageService.make_entry("3x3", "Why1", "opp")],
@@ -427,13 +224,8 @@ class TestComputeNarrativeCounts(unittest.TestCase):
         n, g, m, s = self._counts([g1, g2, g3, g4, g5, g6])
         self.assertEqual(n, 6, f"N expected 6, got {n}")
         self.assertEqual(g, 5, f"G expected 5, got {g}")
-        self.assertEqual(m, 5, f"M expected 5, got {m}")
+        self.assertEqual(m, 6, f"M expected 6, got {m}")
         self.assertEqual(s, 4, f"S expected 4, got {s}")
-
-    def test_player_not_in_game_excluded_from_n(self):
-        game = self._make_game(white="Charlie", black="Bob")
-        n, g, m, s = self._counts([game], player="Alice")
-        self.assertEqual(n, 0)
 
 
 # ---------------------------------------------------------------------------

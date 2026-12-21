@@ -103,13 +103,13 @@ def _make_stub_controller():
     ctrl.get_last_narrative_result.return_value = ("", [], None)
     ctrl.get_last_shallow_result.return_value = (frozenset(), frozenset(), None)
     ctrl.get_current_source_filenames.return_value = []
-    ctrl.get_player_display_name.return_value = "Alice"
+    ctrl.has_logged_moments.return_value = True
     ctrl.get_source_label.return_value = "Active Database"
     ctrl.get_source_description.return_value = "Active Database"
     ctrl.get_check_log_moments.return_value = []
     ctrl.get_last_narrative_metadata.return_value = ("", "", 0, 0, 0, 0)
     for sig in (
-        "players_ready", "player_selection_cleared", "narrative_ready", "narrative_failed",
+        "logged_moments_changed", "narrative_ready", "narrative_failed",
         "shallow_ready", "shallow_failed", "shallow_partial",
         "ai_configured_changed", "ai_model_changed", "results_invalidated",
     ):
@@ -185,16 +185,15 @@ class TestTabCopyLog(unittest.TestCase):
         self.assertTrue(QApplication.clipboard().mimeData().hasText())
 
     def test_plain_text_unchanged_format(self):
-        # Plain text must still contain the "Chess Log —" prefix
+        # Plain text opens with the "Chess Log" title line (there is no player to name)
         self._view._copy_log_to_clipboard()
         plain = _get_clipboard_text()
-        self.assertIn("Chess Log —", plain)
+        self.assertTrue(plain.startswith("Chess Log\nSource:"), plain)
 
     def test_header_comes_from_controller_not_combo_text(self):
-        # Player and data source are the controller's, not the combo boxes' display text.
+        # The data source is the controller's, not the combo box's display text.
         self._view._copy_log_to_clipboard()
         plain = _get_clipboard_text()
-        self.assertIn("Chess Log — Alice", plain)
         self.assertNotIn("logged)", plain)
         self.assertIn("Source: Active Database", plain)
 

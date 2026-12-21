@@ -1,7 +1,7 @@
 """Controller for the Chess Log tab.
 
-Owns Data Source + Player selection state, three worker threads:
-  - ChessLogPlayerDropdownWorker — populates player dropdown from selected games
+Owns Data Source selection state (every logged moment in the chosen source
+counts; there is no player selection), two worker threads:
   - ChessLogNarrativeThread     — runs chess_log_narrative_service.generate_narrative()
   - ChessLogShallowThread       — runs Check Logs
 
@@ -20,14 +20,9 @@ from PyQt6.QtCore import QMutex, QMutexLocker, QObject, QThread, QTimer, pyqtSig
 from app.models.database_model import GameData
 from app.services.ai_service import TokenUsage
 from app.services.chess_log_narrative_service import NarrativeResult, generate_narrative
-from app.services.chess_log_stats_service import (
-    compute_narrative_counts,
-    get_all_players,
-)
+from app.services.chess_log_stats_service import compute_narrative_counts
 from app.services.chess_log_storage_service import ChessLogStorageService
 from app.services.user_settings_service import UserSettingsService
-from app.utils.chess_log_color_scoping import own_moves_paths
-from app.utils.player_matcher import game_matches_player_color
 from app.utils.ai_provider_config import (
     get_available_models as _get_available_models,
     resolve_default_provider,
@@ -38,37 +33,6 @@ _PROVIDER_DISPLAY: Dict[str, str] = {
     "openai": "OpenAI",
     "custom": "Custom",
 }
-
-
-class ChessLogPlayerDropdownWorker(QThread):
-    """Populate the player dropdown from the current game set."""
-
-    players_ready = pyqtSignal(list)   # List[Tuple[str, int]]
-
-    def __init__(
-        self,
-        games: List[GameData],
-        snapshot: Optional[Dict[int, Dict[str, Any]]] = None,
-    ) -> None:
-        super().__init__()
-        self._games = games
-        self._snapshot = snapshot  # {id(game): paths_data} captured on the main thread
-        self._cancelled = False
-        self._mutex = QMutex()
-
-    def cancel(self) -> None:
-        with QMutexLocker(self._mutex):
-            self._cancelled = True
-
-    def run(self) -> None:
-        with QMutexLocker(self._mutex):
-            if self._cancelled:
-                return
-        snap = self._snapshot
-        players = get_all_players(self._games, get_tags_for_game=lambda g: snap.get(id(g), {}))
-        with QMutexLocker(self._mutex):
-            if not self._cancelled:
-                self.players_ready.emit(players)
 
 
 class ChessLogShallowThread(QThread):
@@ -274,8 +238,6 @@ class ChessLogNarrativeThread(QThread):
         model: str,
         api_key: str,
         base_url_override: Optional[str],
-        player: str,
-        color_filter: str,
         config: Optional[Dict[str, Any]],
         timeout_seconds: int = 60,
         token_limit: Optional[int] = None,
@@ -287,8 +249,6 @@ class ChessLogNarrativeThread(QThread):
         self._model = model
         self._api_key = api_key
         self._base_url_override = base_url_override
-        self._player = player
-        self._color_filter = color_filter
         self._config = config
         self._timeout_seconds = timeout_seconds
         self._token_limit = token_limit
@@ -312,8 +272,6 @@ class ChessLogNarrativeThread(QThread):
                 model=self._model,
                 api_key=self._api_key,
                 base_url_override=self._base_url_override,
-                player=self._player,
-                color_filter=self._color_filter,
                 config=self._config,
                 timeout_seconds=self._timeout_seconds,
                 token_limit=self._token_limit,
@@ -361,8 +319,7 @@ class CheckLogMoment:
 class ChessLogTabController(QObject):
     """Controller for the Chess Log detail tab."""
 
-    players_ready = pyqtSignal(list)       # List[Tuple[str, int]]
-    player_selection_cleared = pyqtSignal()  # view should reset player combo to unselected
+    logged_moments_changed = pyqtSignal(bool)  # True when the chosen data source holds at least one logged moment
     narrative_ready = pyqtSignal(str, list, object)  # narrative_text, shallow_flags, Optional[TokenUsage]
     narrative_failed = pyqtSignal(str)
     shallow_ready = pyqtSignal(object, object, object, object)  # (shallow_keys, vague_keys, classified_keys, Optional[TokenUsage])
@@ -373,7 +330,7 @@ class ChessLogTabController(QObject):
     check_record_failed = pyqtSignal(str, bool)
     ai_configured_changed = pyqtSignal(bool)  # True when LLM becomes available or unavailable
     ai_model_changed = pyqtSignal()           # default provider or model changed in AI Settings
-    results_invalidated = pyqtSignal()        # stored results were cleared (game set, source, player or colour changed); view resets its display
+    results_invalidated = pyqtSignal()        # stored results were cleared (game set or source changed); view resets its display
 
     def __init__(
         self,
@@ -387,14 +344,10 @@ class ChessLogTabController(QObject):
         self._ai_baseline: tuple = (False, None)
 
         self._source_selection: int = 0   # 0=None, 1=Active, 2=All, 3=SelectedActive, 4=SelectedAll
-        self._current_player: str = ""
-        self._color_filter: str = "both"
-        self._player_explicit_selected: bool = False
+        # Last answer sent through logged_moments_changed (None until the first one).
+        self._announced_has_moments: Optional[bool] = None
         self._get_selected_games_callback: Optional[Callable[[bool], List[GameData]]] = None
 
-        self._dropdown_worker: Optional[ChessLogPlayerDropdownWorker] = None
-        # Last Player-dropdown list the worker produced; a rebuilt view repopulates from it.
-        self._last_players: List[Tuple[str, int]] = []
         self._narrative_thread: Optional[ChessLogNarrativeThread] = None
         self._shallow_thread: Optional[ChessLogShallowThread] = None
 
@@ -425,7 +378,7 @@ class ChessLogTabController(QObject):
         self._selection_debounce.timeout.connect(self._on_selection_debounced)
         self._selection_debounce_ms = 100
         # Coalesces the burst of chess_log_changed / game-set signals (one per
-        # game on a multi-game save) into a single dropdown + game-set refresh.
+        # game on a multi-game save) into a single moments-state + game-set refresh.
         self._data_changed_debounce = QTimer(self)
         self._data_changed_debounce.setSingleShot(True)
         self._data_changed_debounce.timeout.connect(self._on_data_changed_debounced)
@@ -462,7 +415,7 @@ class ChessLogTabController(QObject):
         """Inject ChessLogController for Chess Log dialogs.
 
         Subscribes to its chess_log_changed signal: any Chess Log change (pending
-        edits included) schedules one debounced dropdown + game-set refresh.
+        edits included) schedules one debounced moments-state + game-set refresh.
         """
         old = self._chess_log_controller
         if old is not None:
@@ -482,9 +435,11 @@ class ChessLogTabController(QObject):
         """Public wrapper around _resolve_games()."""
         return self._resolve_games()
 
-    def has_player_selected(self) -> bool:
-        """True iff the user has explicitly picked a player in the Player dropdown."""
-        return self._player_explicit_selected
+    def has_logged_moments(self) -> bool:
+        """True iff the chosen data source holds at least one logged moment."""
+        if self._chess_log_controller is None:
+            return False
+        return self._count_logged_moments(self._resolve_games()) > 0
 
     def get_tags_for_game(self, game: GameData) -> Dict[str, Any]:
         """Return Chess Log moments for *game* (delegates to ChessLogController).
@@ -554,14 +509,6 @@ class ChessLogTabController(QObject):
         """Return the Data Source index (0=None … 4=SelectedAll)."""
         return self._source_selection
 
-    def get_last_players(self) -> List[Tuple[str, int]]:
-        """Return the latest Player-dropdown list as (name, logged count) pairs."""
-        return list(self._last_players)
-
-    def get_player_display_name(self) -> str:
-        """Return the selected player's name as listed in the Player dropdown, or ''."""
-        return self._current_player
-
     def get_source_label(self) -> str:
         """Return the Data Source label (e.g. 'Active Database') for the current selection."""
         if 0 <= self._source_selection < len(SOURCE_LABELS):
@@ -575,28 +522,25 @@ class ChessLogTabController(QObject):
         return f"{label}: {', '.join(files)}" if files else label
 
     def get_check_log_moments(self) -> List["CheckLogMoment"]:
-        """Return the saved Check Logs flags for the games in scope and selected player.
+        """Return the saved Check Logs flags for every game in scope.
 
         Exports (text, HTML, PDF) all list these.  Only saved is_shallow/is_vague
         flags count, never a classifier verdict that was cancelled or edited since,
         so the result agrees with Show Shallow/Vague Logs and the narrative header's
-        flagged count.  Scope mirrors compute_narrative_counts: games matching the
-        player and colour filter, and only the player's own moves (``own_moves_paths``).
+        flagged count.  Scope mirrors compute_narrative_counts: every logged moment
+        in every game of the chosen data source.
         """
         chess_log_ctrl = self._chess_log_controller
-        if chess_log_ctrl is None or not self._current_player:
+        if chess_log_ctrl is None:
             return []
-        player_cf = self._current_player.casefold().strip()
         games = [
             g for g in self._resolve_games()
-            if game_matches_player_color(g, player_cf, self._color_filter)
-            and getattr(g, "has_chess_log_tags", False)
+            if getattr(g, "has_chess_log_tags", False)
         ]
         shallow_keys, vague_keys = chess_log_ctrl.get_shallow_vague_keys(games)
         moments: List[CheckLogMoment] = []
         for game in games:
-            own = own_moves_paths(game, chess_log_ctrl.get_tags_for_game(game), player_cf)
-            for path_key, entries in own.items():
+            for path_key, entries in chess_log_ctrl.get_tags_for_game(game).items():
                 if not entries:
                     continue
                 by_preset: Dict[str, List[Dict[str, Any]]] = {}
@@ -699,23 +643,8 @@ class ChessLogTabController(QObject):
     def set_source_selection(self, source: int) -> None:
         """Set the Data Source (0=None, 1=Active, 2=All, 3=SelectedActive, 4=SelectedAll)."""
         self._source_selection = source
-        self._player_explicit_selected = False
-        self._last_players = []
         self._clear_result_cache()
-        if source == 0:
-            return
-        self._start_dropdown_worker(self._resolve_games())
-
-    def set_player_selection(self, player: str) -> None:
-        self._current_player = player or ""
-        self._player_explicit_selected = True
-        self._clear_result_cache()
-        self._kick_debounce()
-
-    def set_color_filter(self, color_filter: str) -> None:
-        self._color_filter = color_filter
-        self._clear_result_cache()
-        self._kick_debounce()
+        self._refresh_logged_moments_state(force=True)
 
     def notify_selection_changed(self) -> None:
         """Called when database table selection changes (sources 3/4 only)."""
@@ -728,9 +657,6 @@ class ChessLogTabController(QObject):
         if self._source_selection == 0:
             self.narrative_failed.emit("Please select a Data Source first.")
             return
-        if not self._current_player:
-            self.narrative_failed.emit("Please select a player first.")
-            return
         provider_tuple = resolve_default_provider(self._live_settings())
         if not provider_tuple:
             self.narrative_failed.emit("No AI provider configured.")
@@ -740,11 +666,11 @@ class ChessLogTabController(QObject):
         provider_display = _PROVIDER_DISPLAY.get(provider.lower(), provider)
         self._pending_narrative_model_label = f"{provider_display} {model}"
         games = self._resolve_games()
-        if not games:
-            self.narrative_failed.emit("No games in scope.")
+        snapshot = self._snapshot_tags(games)
+        if self._count_logged_moments(games, snapshot) == 0:
+            self.narrative_failed.emit("No logged moments to summarize.")
             return
         self._cancel_narrative_thread()
-        snapshot = self._snapshot_tags(games)
         self._narrative_request_games = games
         self._narrative_request_snapshot = snapshot
         thread = ChessLogNarrativeThread(
@@ -753,8 +679,6 @@ class ChessLogTabController(QObject):
             model=model,
             api_key=api_key,
             base_url_override=base_url,
-            player=self._current_player,
-            color_filter=self._color_filter,
             config=self._config,
             timeout_seconds=self.get_narrative_timeout_seconds(),
             token_limit=self._narrative_token_limit,
@@ -827,7 +751,7 @@ class ChessLogTabController(QObject):
             games = self._resolve_games()
             snapshot = self._snapshot_tags(games)
         self._cached_narrative_counts = compute_narrative_counts(
-            games, self._current_player, self._color_filter,
+            games,
             lambda g: snapshot.get(id(g), {}),
         )
         self.narrative_ready.emit(narrative, flags, usage)
@@ -846,7 +770,7 @@ class ChessLogTabController(QObject):
     def _on_shallow_thread_ready(self, shallow_keys, vague_keys, classified_keys, usage, model_label: str = "") -> None:
         """Record the run's results, cache them and pass them to the view."""
         if self._shallow_launch_gen != self._game_set_generation:
-            # The tab moved on (source, player or database changed) while the run was going.
+            # The tab moved on (source or database changed) while the run was going.
             # There is no dialog to show, but what the run classified is still recorded.
             self._record_orphaned_run(shallow_keys, vague_keys, classified_keys, model_label)
             return
@@ -962,17 +886,10 @@ class ChessLogTabController(QObject):
         self._data_changed_debounce.start(self._data_changed_debounce_ms)
 
     def _on_data_changed_debounced(self) -> None:
-        """Refresh after a Chess Log or game-set change.
-
-        With a player selected the dropdown refreshes and the game set is
-        re-checked; otherwise only the dropdown counts need updating.
-        """
+        """Refresh after a Chess Log or game-set change: re-check the game set and the moments state."""
         if self._source_selection == 0:
             return
-        if self._player_explicit_selected:
-            self._refresh_players_and_game_set()
-        else:
-            self._start_dropdown_worker(self._resolve_games())
+        self._refresh_moments_and_game_set()
 
     def _watch_database_models(self) -> None:
         """Subscribe to game-set changes of every open database (idempotent)."""
@@ -996,18 +913,42 @@ class ChessLogTabController(QObject):
     def _on_selection_debounced(self) -> None:
         if self._source_selection == 0:
             return
-        if not self._player_explicit_selected:
-            return
         if self._source_selection in (3, 4):
-            self._refresh_players_and_game_set()
+            self._refresh_moments_and_game_set()
         else:
             self._check_game_set_changed()
 
-    def _refresh_players_and_game_set(self) -> None:
+    def _refresh_moments_and_game_set(self) -> None:
         games = self._resolve_games()
-        snapshot = self._snapshot_tags(games)
-        self._start_dropdown_worker(games, snapshot=snapshot)
+        self._refresh_logged_moments_state(games)
         self._check_game_set_changed(games=games)
+
+    def _count_logged_moments(
+        self,
+        games: List[GameData],
+        snapshot: Optional[Dict[int, Dict[str, Any]]] = None,
+    ) -> int:
+        """Number of logged moments across *games* (reads a snapshot when one is given)."""
+        if snapshot is not None:
+            return compute_narrative_counts(games, lambda g: snapshot.get(id(g), {}))[2]
+        return compute_narrative_counts(games, self.get_tags_for_game)[2]
+
+    def _refresh_logged_moments_state(
+        self, games: Optional[List[GameData]] = None, *, force: bool = False
+    ) -> None:
+        """Tell the view whether the chosen data source holds any logged moment.
+
+        Emits ``logged_moments_changed`` only when the answer differs from the last one
+        announced; *force* (a new data source or active database) always announces it.
+        """
+        if self._chess_log_controller is None:
+            return
+        if games is None:
+            games = self._resolve_games()
+        has_moments = self._count_logged_moments(games) > 0
+        if force or has_moments != self._announced_has_moments:
+            self._announced_has_moments = has_moments
+            self.logged_moments_changed.emit(has_moments)
 
     def _snapshot_tags(self, games: List[GameData]) -> Dict[int, Dict[str, Any]]:
         """Capture a main-thread snapshot of tags for all games.
@@ -1031,24 +972,6 @@ class ChessLogTabController(QObject):
         if self._last_game_set_key is not None and new_key != self._last_game_set_key:
             self._clear_result_cache()
         self._last_game_set_key = new_key
-
-    def _start_dropdown_worker(
-        self,
-        games: List[GameData],
-        snapshot: Optional[Dict[int, Dict[str, Any]]] = None,
-    ) -> None:
-        self._cancel_dropdown_worker()
-        if snapshot is None:
-            snapshot = self._snapshot_tags(games)
-        worker = ChessLogPlayerDropdownWorker(games=games, snapshot=snapshot)
-        worker.players_ready.connect(self._on_players_ready)
-        worker.finished.connect(self._on_dropdown_worker_finished)
-        self._dropdown_worker = worker
-        worker.start()
-
-    def _on_players_ready(self, players: List[str]) -> None:
-        self._last_players = list(players)
-        self.players_ready.emit(players)
 
     def _resolve_games(self) -> List[GameData]:
         if self._source_selection == 0:
@@ -1095,19 +1018,6 @@ class ChessLogTabController(QObject):
             return [db.display_name for db in panel.get_all_database_models()]
         return []
 
-    def _cancel_dropdown_worker(self) -> None:
-        if self._dropdown_worker:
-            try:
-                if self._dropdown_worker.isRunning():
-                    self._dropdown_worker.cancel()
-                    self._dropdown_worker.finished.disconnect()
-                    self._dropdown_worker = None
-                    return
-                self._dropdown_worker.finished.disconnect()
-            except RuntimeError:
-                pass
-            self._dropdown_worker = None
-
     def _cancel_narrative_thread(self) -> None:
         if self._narrative_thread:
             try:
@@ -1120,14 +1030,6 @@ class ChessLogTabController(QObject):
             except RuntimeError:
                 pass
             self._narrative_thread = None
-
-    def _on_dropdown_worker_finished(self) -> None:
-        try:
-            if self._dropdown_worker:
-                self._dropdown_worker.finished.disconnect()
-        except RuntimeError:
-            pass
-        self._dropdown_worker = None
 
     def _on_narrative_finished(self) -> None:
         try:
@@ -1150,18 +1052,10 @@ class ChessLogTabController(QObject):
         self._watch_database_models()
 
     def _on_active_database_changed(self, database) -> None:
-        """Reset player selection when the active database changes (sources 1 and 2 only)."""
+        """Drop stored results and re-check the moments when the active database changes (sources 1 and 2 only)."""
         self._watch_database_models()
         if self._source_selection not in (1, 2):
             return
-        self.clear_player_selection()
-        games = self._resolve_games()
-        self._start_dropdown_worker(games)
-
-    def clear_player_selection(self) -> None:
-        """Drop the selected player and everything derived from it; the view resets to match."""
         self._cancel_shallow_thread()
-        self._current_player = ""
-        self._player_explicit_selected = False
         self._clear_result_cache()
-        self.player_selection_cleared.emit()
+        self._refresh_logged_moments_state(force=True)

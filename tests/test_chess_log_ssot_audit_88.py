@@ -197,81 +197,18 @@ class TestB2ChartsNotRefreshedOnSave(unittest.TestCase):
 
         ctrl = _charts_controller()
         ctrl._source_selection = 1
-        ctrl._player_explicit_selected = True
-        ctrl._current_player = "W"
         owner = ChessLogController(
             config={}, game_controller=MagicMock(), database_controller=None,
         )
         ctrl.set_chess_log_controller(owner)
         game = _make_game()
-        with patch.object(ctrl, "_start_dropdown_worker"), \
+        with patch.object(ctrl, "_refresh_logged_moments_state"), \
                 patch.object(ctrl, "_resolve_games", return_value=[]), \
                 patch.object(ctrl, "_check_game_set_changed") as refresh:
             owner._write_store(game, id(game), {"0": [_make_entry("3x3", "Why1")]})
             ctrl._data_changed_debounce.stop()
             ctrl._on_data_changed_debounced()
         refresh.assert_called_once()
-
-
-@requires_qt
-class TestB3PlayerComboSilentClear(unittest.TestCase):
-    """B3: _on_players_ready blanks the player combo with signals blocked."""
-
-    def test_vanished_player_clears_results_and_controller_selection(self):
-        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
-
-        ctrl = _charts_controller()
-        view = DetailChessLogTabView({})
-        view.set_controller(ctrl)
-        view._on_players_ready([("X", 1)])
-        view._player_combo.setCurrentIndex(0)      # user picks X
-        ctrl.set_player_selection("X")
-        ctrl._cached_narrative = "narrative about X"
-        # X's last moment is cleared; the refreshed dropdown no longer lists X.
-        view._on_players_ready([("Y", 2)])
-        self.assertEqual(view._player_combo.currentIndex(), -1)
-        # The combo says "no player", so nothing about X may remain in force.
-        self.assertFalse(ctrl.has_player_selected())
-        self.assertEqual(view._narrative_text(), "")
-
-    def _selected_view(self, ctrl):
-        from app.views.detail_chess_log_tab_view import DetailChessLogTabView
-        view = DetailChessLogTabView({})
-        view.set_controller(ctrl)
-        view._on_players_ready([("X", 1), ("Y", 2)])
-        view._player_combo.setCurrentIndex(0)
-        ctrl.set_player_selection("X")
-        return view
-
-    def test_refresh_still_listing_player_keeps_selection_and_results(self):
-        ctrl = _charts_controller()
-        view = self._selected_view(ctrl)
-        ctrl._cached_narrative = "cached about X"
-        view._on_players_ready([("X", 3), ("Y", 2)])
-        self.assertEqual(view._player_combo.currentData(), "X")
-        self.assertTrue(ctrl.has_player_selected())
-        self.assertEqual(ctrl._cached_narrative, "cached about X")
-        self.assertEqual(view._narrative_text(), "cached about X")
-
-    def test_vanished_player_disables_ai_buttons(self):
-        ctrl = _charts_controller()
-        view = self._selected_view(ctrl)
-        view._source_combo.blockSignals(True)
-        view._source_combo.setCurrentIndex(1)
-        view._source_combo.blockSignals(False)
-        with patch.object(ctrl, "is_ai_configured", return_value=True):
-            view._refresh_ai_state()
-            self.assertTrue(view._show_shallow_btn.isEnabled())
-            view._on_players_ready([("Y", 2)])
-            self.assertFalse(view._show_shallow_btn.isEnabled())
-            # The Narrative button is enabled by AI configuration alone (existing
-            # design); with no player the controller refuses the request instead.
-            self.assertFalse(ctrl.has_player_selected())
-            ctrl._source_selection = 1
-            failures = []
-            ctrl.narrative_failed.connect(failures.append)
-            ctrl.request_narrative()
-            self.assertEqual(failures, ["Please select a player first."])
 
 
 @requires_qt

@@ -148,26 +148,17 @@ class TestBuildPromptGameNotes(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# build_prompt — player filter
+# build_prompt — every game in scope is included
 # ---------------------------------------------------------------------------
 
-class TestBuildPromptPlayerFilter(unittest.TestCase):
+class TestBuildPromptIncludesEveryGame(unittest.TestCase):
 
-    def test_player_filter_excludes_unrelated_games(self):
-        g1 = _make_game(white="Alice", black="Bob",
-                        entries_per_path={"0": [_threex("Why1", "note from alice")]})
-        g2 = _make_game(white="Carlos", black="Dave",
-                        entries_per_path={"0": [_threex("Why2", "note from carlos")]})
-        prompt = build_prompt([g1, g2], player="Alice", config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertIn("note from alice", prompt)
-        self.assertNotIn("note from carlos", prompt)
-
-    def test_empty_player_includes_all(self):
+    def test_games_with_unrelated_players_are_all_included(self):
         g1 = _make_game(white="Alice", black="Bob",
                         entries_per_path={"0": [_threex("Why1", "alice note")]})
         g2 = _make_game(white="Carlos", black="Dave",
                         entries_per_path={"0": [_threex("Why2", "carlos note")]})
-        prompt = build_prompt([g1, g2], player="", config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
+        prompt = build_prompt([g1, g2], config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         self.assertIn("alice note", prompt)
         self.assertIn("carlos note", prompt)
 
@@ -563,7 +554,7 @@ class TestCalendarLabelInstruction(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# build_prompt — games block (dates, order, (you), notes, moments)
+# build_prompt — games block (dates, order, notes, moments)
 # ---------------------------------------------------------------------------
 
 _GET_TAGS = ChessLogStorageService.load_resolved_paths
@@ -606,7 +597,7 @@ class TestGamesBlockDatesInWords(unittest.TestCase):
         ]
 
     def _prompt(self, games):
-        return build_prompt(games, player="Alex Example", config=_CONFIG, get_tags_for_game=_GET_TAGS)
+        return build_prompt(games, config=_CONFIG, get_tags_for_game=_GET_TAGS)
 
     def test_each_form_in_header(self):
         prompt = self._prompt(self._games())
@@ -668,8 +659,8 @@ class TestGamesBlock(unittest.TestCase):
                        entries_per_path={"0": [_threex("Why1", "may twentieth moment")]}),
         ]
 
-    def _prompt(self, games, player="Alex Example"):
-        return build_prompt(games, player=player, config=_CONFIG, get_tags_for_game=_GET_TAGS)
+    def _prompt(self, games):
+        return build_prompt(games, config=_CONFIG, get_tags_for_game=_GET_TAGS)
 
     def test_span_line_and_order(self):
         prompt = self._prompt(self._games())
@@ -679,7 +670,7 @@ class TestGamesBlock(unittest.TestCase):
         self.assertEqual(order, sorted(order))
 
     def test_partial_date_shown_in_words(self):
-        self.assertIn("### May 2026: Alex Example (White, you) vs Opp C (Black), *", self._prompt(self._games()))
+        self.assertIn("### May 2026: Alex Example (White) vs Opp C (Black), *", self._prompt(self._games()))
 
     def test_all_undated_keeps_original_order(self):
         games = [
@@ -692,14 +683,11 @@ class TestGamesBlock(unittest.TestCase):
         self.assertIn("2 games (all undated)", prompt)
         self.assertLess(prompt.index("First"), prompt.index("Second"))
 
-    def test_you_marking_follows_the_players_color(self):
+    def test_headers_have_no_you_marking(self):
         prompt = self._prompt(self._games())
-        self.assertIn("Opp A (White) vs Alex Example (Black, you)", prompt)
-        self.assertIn("Alex Example (White, you) vs Opp B (Black)", prompt)
-
-    def test_no_you_marking_without_a_player(self):
-        prompt = self._prompt(self._games(), player="")
-        self.assertNotIn(", you)", prompt)
+        self.assertIn("Opp A (White) vs Alex Example (Black)", prompt)
+        self.assertIn("Alex Example (White) vs Opp B (Black)", prompt)
+        self.assertNotIn(", you", prompt)
 
     def test_note_without_moments_is_sent(self):
         game = _make_game(white="Alex Example", black="Opp", date="2026.02.02",
@@ -719,14 +707,14 @@ class TestGamesBlock(unittest.TestCase):
         self.assertNotIn("Empty", prompt)
         self.assertIn("4 games,", prompt)
 
-    def test_opponents_moment_is_excluded(self):
+    def test_moments_on_both_sides_are_included(self):
         game = _make_game(white="Alex Example", black="Opp", date="2026.04.04", entries_per_path={
             "0": [_threex("Why1", "mine")],
             "0.0": [_threex("Why2", "opponent side moment")],
         })
         prompt = self._prompt([game])
         self.assertIn("mine", prompt)
-        self.assertNotIn("opponent side moment", prompt)
+        self.assertIn("opponent side moment", prompt)
 
     def test_moments_in_ply_order_with_labels(self):
         game = _make_game(white="Alex Example", black="Opp", date="2026.04.04", entries_per_path={

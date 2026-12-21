@@ -63,8 +63,7 @@ class TestCheckLogsModelResolutionLog(unittest.TestCase):
         mock_ctrl.get_last_shallow_result.return_value = (frozenset(), frozenset(), None)
         mock_ctrl.get_cached_shallow_model_label.return_value = ""
         mock_ctrl.get_source_selection.return_value = 0
-        mock_ctrl.get_last_players.return_value = []
-        mock_ctrl.has_player_selected.return_value = False
+        mock_ctrl.has_logged_moments.return_value = False
 
         view = DetailChessLogTabView(config={})
         view.set_controller(mock_ctrl)

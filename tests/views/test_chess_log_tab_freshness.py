@@ -83,7 +83,7 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
     def _simulate_theme_rebuild(self, ctrl):
         """Return a fresh view wired to ctrl — the same as apply_theme's _setup_ui does."""
         view = DetailChessLogTabView(_MINIMAL_CONFIG)
-        with patch.object(ctrl, "_start_dropdown_worker"):
+        with patch.object(ctrl, "_refresh_logged_moments_state"):
             view.set_controller(ctrl)
         return view
 
@@ -165,7 +165,7 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
         ctrl._on_narrative_thread_ready("Stale narrative.", [], None)
         ctrl._source_selection = 1  # needed so _on_active_database_changed acts
 
-        with patch.object(ctrl, "_start_dropdown_worker"), \
+        with patch.object(ctrl, "_refresh_logged_moments_state"), \
              patch.object(ctrl, "_cancel_shallow_thread"):
             ctrl._on_active_database_changed(MagicMock())
 
@@ -179,7 +179,7 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
         ctrl._on_shallow_thread_ready(_SHALLOW_KEYS, frozenset(), frozenset(), None)
         ctrl._source_selection = 1
 
-        with patch.object(ctrl, "_start_dropdown_worker"), \
+        with patch.object(ctrl, "_refresh_logged_moments_state"), \
              patch.object(ctrl, "_cancel_shallow_thread"):
             ctrl._on_active_database_changed(MagicMock())
 
@@ -187,25 +187,12 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
 
         self.assertEqual(ctrl.get_last_shallow_result()[:2], (frozenset(), frozenset()))
 
-    def test_player_change_clears_both_before_rebuild(self):
-        ctrl = _make_ctrl()
-        ctrl._on_narrative_thread_ready("Player A narrative.", [], None)
-        ctrl._on_shallow_thread_ready(_SHALLOW_KEYS, frozenset(), frozenset(), None)
-
-        with patch.object(ctrl, "_kick_debounce"):
-            ctrl.set_player_selection("Player B")
-
-        view = self._simulate_theme_rebuild(ctrl)
-
-        self.assertEqual(view._narrative_text(), "")
-        self.assertEqual(ctrl.get_last_shallow_result()[:2], (frozenset(), frozenset()))
-
     def test_source_change_clears_both_before_rebuild(self):
         ctrl = _make_ctrl()
         ctrl._on_narrative_thread_ready("Source A narrative.", [], None)
         ctrl._on_shallow_thread_ready(_SHALLOW_KEYS, frozenset(), frozenset(), None)
 
-        with patch.object(ctrl, "_start_dropdown_worker"):
+        with patch.object(ctrl, "_refresh_logged_moments_state"):
             ctrl.set_source_selection(2)
 
         view = self._simulate_theme_rebuild(ctrl)
@@ -217,13 +204,13 @@ class TestThemeRebuildPreservesResults(unittest.TestCase):
 @requires_qt
 class TestGameSetChangeClearsDisplay(unittest.TestCase):
     """#77: narrative edit, token labels, and flagged box must visually clear when
-    the game set changes (DB switch, player change, source change).  Each test
+    the game set changes (DB switch, source change).  Each test
     that mutates display state must fail before the fix and pass after."""
 
     def setUp(self):
         self._ctrl = _make_ctrl()
         self._view = DetailChessLogTabView(_MINIMAL_CONFIG)
-        with patch.object(self._ctrl, "_start_dropdown_worker"):
+        with patch.object(self._ctrl, "_refresh_logged_moments_state"):
             self._view.set_controller(self._ctrl)
         self._ctrl._on_narrative_thread_ready("Old narrative text.", [], None)
         self._ctrl._on_shallow_thread_ready(_SHALLOW_KEYS, frozenset(), frozenset(), None)
@@ -234,7 +221,7 @@ class TestGameSetChangeClearsDisplay(unittest.TestCase):
         with patch.object(self._ctrl, "_kick_debounce"):
             self._ctrl._clear_result_cache()
 
-    # --- DB switch / reset_player_selection ---
+    # --- DB switch ---
 
     def test_db_switch_clears_narrative_edit_text(self):
         """A controller-side clear (DB switch) empties the narrative display."""
@@ -256,35 +243,8 @@ class TestGameSetChangeClearsDisplay(unittest.TestCase):
         self._clear_via_controller()
         self.assertEqual(self._view._narrative_token_label.text(), "")
 
-    # --- player change ---
-
-    def test_player_change_clears_narrative_edit_text(self):
-        """Choosing a player clears the narrative display (through the controller)."""
-        with patch.object(self._ctrl, "_kick_debounce"):
-            self._ctrl.set_player_selection("Player B")
-        self.assertEqual(self._view._narrative_edit.toPlainText().strip(), "")
-
-    def test_player_change_clears_stored_narrative(self):
-        self.assertEqual(self._view._narrative_text(), "Old narrative text.")
-        with patch.object(self._ctrl, "_kick_debounce"):
-            self._ctrl.set_player_selection("Player B")
-        self.assertEqual(self._view._narrative_text(), "")
-
-    def test_player_change_clears_stored_check_logs_result(self):
-        with patch.object(self._ctrl, "_kick_debounce"):
-            self._ctrl.set_player_selection("Player B")
-        self.assertEqual(self._ctrl.get_last_shallow_result()[:2], (frozenset(), frozenset()))
-
-    def test_view_player_handler_clears_nothing_itself(self):
-        """_on_player_changed only forwards to the controller; the controller clears."""
-        self._view._player_combo.addItem("Player B (1 logged)", "Player B")
-        with patch.object(self._ctrl, "_kick_debounce"):
-            self._view._on_player_changed(0)
-        self.assertEqual(self._ctrl.get_player_display_name(), "Player B")
-        self.assertEqual(self._view._narrative_text(), "")
-
     def test_source_change_clears_through_controller(self):
-        with patch.object(self._ctrl, "_start_dropdown_worker"):
+        with patch.object(self._ctrl, "_refresh_logged_moments_state"):
             self._view._on_source_changed(2)
         self.assertEqual(self._view._narrative_text(), "")
         self.assertEqual(self._view._narrative_edit.toPlainText().strip(), "")

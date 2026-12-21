@@ -94,17 +94,16 @@ class TestReadersHideOldEntries(unittest.TestCase):
     def test_narrative_prompt_excludes_old_entries(self):
         from app.config.config_loader import ConfigLoader
         from app.services.chess_log_narrative_service import build_prompt
-        prompt = build_prompt([self.game], player="Alice", config=ConfigLoader().load(),
+        prompt = build_prompt([self.game], config=ConfigLoader().load(),
                               get_tags_for_game=self.ctrl.get_tags_for_game)
         self.assertIn("kept 3x3 answer", prompt)
         for text in ("old clamp note", "old cct note", "CLAMP", "CCT"):
             self.assertNotIn(text, prompt)
 
-    def test_counts_and_player_list_ignore_old_entries(self):
-        from app.services.chess_log_stats_service import compute_narrative_counts, get_all_players
+    def test_counts_ignore_old_entries(self):
+        from app.services.chess_log_stats_service import compute_narrative_counts
         self.assertEqual(
-            compute_narrative_counts([self.game], "Alice", "both", self.ctrl.get_tags_for_game), (1, 1, 2, 0))
-        self.assertEqual(get_all_players([self.game], get_tags_for_game=self.ctrl.get_tags_for_game), [])
+            compute_narrative_counts([self.game], self.ctrl.get_tags_for_game), (1, 1, 2, 0))
 
     def test_exported_rows_exclude_old_entries(self):
         from app.views.dialogs.logged_moments import build_logged_moment_groups
@@ -222,10 +221,8 @@ class TestGameSetChangeCoversEverySource(unittest.TestCase):
     def _ctrl(self, source):
         from app.controllers.chess_log_tab_controller import ChessLogTabController
         c = ChessLogTabController(config={}, database_controller=MagicMock())
-        c._start_dropdown_worker = MagicMock()
+        c._refresh_logged_moments_state = MagicMock()
         c._source_selection = source
-        c._player_explicit_selected = True
-        c._current_player = "Alice"
         return c
 
     def test_each_source_clears_on_a_different_set_and_keeps_on_the_same(self):
@@ -275,8 +272,6 @@ class TestGameSetChangeCoversEverySource(unittest.TestCase):
                 c._on_active_database_changed(MagicMock())
                 self.assertEqual(c._cached_narrative, "")
                 self.assertEqual(c._cached_shallow_keys, frozenset())
-                self.assertEqual(c._current_player, "")
-                self.assertFalse(c._player_explicit_selected)
 
     def test_active_database_switch_leaves_selected_games_sources_to_the_selection(self):
         """Sources 3 and 4 follow the selection, not the active database (see the test above)."""

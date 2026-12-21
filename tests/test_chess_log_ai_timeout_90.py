@@ -35,10 +35,8 @@ def _controller(config=None):
     ctrl = ChessLogTabController(config=_config() if config is None else config, database_controller=MagicMock())
     ctrl.set_chess_log_controller(StorageBackedChessLogController())
     ctrl._source_selection = 1
-    ctrl._current_player = "Alice"
     ctrl._resolve_games = MagicMock(return_value=[MagicMock()])
-    ctrl._start_dropdown_worker = MagicMock()
-    ctrl._cancel_dropdown_worker = MagicMock()
+    ctrl._count_logged_moments = MagicMock(return_value=1)
     return ctrl
 
 

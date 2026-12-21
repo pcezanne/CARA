@@ -56,14 +56,12 @@ def _make_stub_controller(ai_configured: bool = False, models=None, timeout: int
     ctrl.get_narrative_token_limit.return_value = 12000
     ctrl.get_narrative_model_override.return_value = None
     ctrl.get_source_selection.return_value = 0
-    ctrl.get_last_players.return_value = []
-    ctrl.has_player_selected.return_value = False
-    ctrl.get_player_display_name.return_value = ""
+    ctrl.has_logged_moments.return_value = True
     ctrl.get_last_narrative_result.return_value = ("", [], None)
     ctrl.get_last_shallow_result.return_value = (frozenset(), frozenset(), None)
     # Simulate signal attributes so connect() calls succeed
     for sig in (
-        "players_ready", "player_selection_cleared", "narrative_ready", "narrative_failed",
+        "logged_moments_changed", "narrative_ready", "narrative_failed",
         "shallow_ready", "shallow_failed", "shallow_partial",
         "ai_configured_changed", "ai_model_changed", "results_invalidated",
     ):
@@ -99,27 +97,37 @@ class TestDetailChessLogTabViewPlaceholder(unittest.TestCase):
         return view
 
     def test_placeholder_hidden_on_startup(self):
-        # The only message left in the area is "No players found in this data."
+        # The only message left in the area is "No logged moments in this data."
         view = self._make_view()
         self.assertTrue(view._placeholder.isHidden())
         self.assertEqual(view._placeholder.text(), "")
 
-    def test_no_players_shows_the_message_and_players_hide_it(self):
+    def test_no_moments_shows_the_message_and_moments_hide_it(self):
         view = self._make_view()
-        view._on_players_ready([])
+        view._source_combo.blockSignals(True)
+        view._source_combo.setCurrentIndex(1)
+        view._source_combo.blockSignals(False)
+        view._on_logged_moments_changed(False)
         self.assertFalse(view._placeholder.isHidden())
-        self.assertEqual(view._placeholder.text(), "No players found in this data.")
-        view._on_players_ready([("Alice", 2)])
+        self.assertEqual(view._placeholder.text(), "No logged moments in this data.")
+        view._on_logged_moments_changed(True)
+        self.assertTrue(view._placeholder.isHidden())
+
+    def test_no_source_chosen_shows_no_message(self):
+        view = self._make_view()
+        view._on_logged_moments_changed(False)
         self.assertTrue(view._placeholder.isHidden())
 
     def test_choosing_another_source_hides_the_message(self):
         view = self._make_view()
-        view._on_players_ready([])
-        view._reset_player_selection()
+        view._source_combo.blockSignals(True)
+        view._source_combo.setCurrentIndex(1)
+        view._source_combo.blockSignals(False)
+        view._on_logged_moments_changed(False)
+        view._on_source_changed(2)
         self.assertTrue(view._placeholder.isHidden())
 
 
-@unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
 class TestDetailChessLogTabViewNarrativePanel(unittest.TestCase):
 
     def test_generate_button_disabled_when_unconfigured(self):
@@ -201,7 +209,7 @@ class TestDetailChessLogTabViewFlaggedLabel(unittest.TestCase):
 class TestDetailChessLogTabViewSelector(unittest.TestCase):
 
     def test_combo_boxes_use_triangle_only_click_mechanism(self):
-        """Both combos must be editable with a read-only QLineEdit.
+        """The source combo must be editable with a read-only QLineEdit.
 
         This is the same mechanism Player Stats uses: setEditable(True) causes Qt
         to split the widget into a text area (QLineEdit) and a triangle button.
@@ -209,7 +217,7 @@ class TestDetailChessLogTabViewSelector(unittest.TestCase):
         does nothing — only the triangle button opens the dropdown.
         """
         view = DetailChessLogTabView(config={})
-        for attr in ("_source_combo", "_player_combo"):
+        for attr in ("_source_combo",):
             combo = getattr(view, attr)
             self.assertTrue(combo.isEditable(), f"{attr} must be editable (triangle-only)")
             le = combo.lineEdit()
@@ -220,54 +228,8 @@ class TestDetailChessLogTabViewSelector(unittest.TestCase):
         view = DetailChessLogTabView(config={})
         self.assertEqual(view._source_combo.count(), len(_SOURCE_LABELS))
 
-    def test_player_combo_starts_empty_and_unselected(self):
-        view = DetailChessLogTabView(config={})
-        self.assertEqual(view._player_combo.count(), 0)
-        self.assertEqual(view._player_combo.currentIndex(), -1)
-
-    def test_players_ready_populates_player_combo(self):
-        view = DetailChessLogTabView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_players_ready([("Alice", 5), ("Bob", 3)])
-        self.assertEqual(view._player_combo.count(), 2)
-
-    def test_players_ready_with_no_prior_selection_stays_unselected(self):
-        view = DetailChessLogTabView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_players_ready([("Alice", 5), ("Bob", 3)])
-        self.assertEqual(view._player_combo.currentIndex(), -1)
-
-    def test_players_ready_preserves_current_selection_when_made(self):
-        view = DetailChessLogTabView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_players_ready([("Alice", 5), ("Bob", 3)])
-        view._player_combo.setCurrentIndex(0)  # Alice selected; itemData = "Alice"
-        view._on_players_ready([("Alice", 5), ("Bob", 3), ("Carlos", 2)])
-        # Raw name preserved via itemData, even though display text includes count suffix
-        self.assertEqual(view._player_combo.itemData(view._player_combo.currentIndex()), "Alice")
-
-    def test_display_text_includes_tagged_count(self):
-        view = DetailChessLogTabView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_players_ready([("Alice", 7)])
-        self.assertIn("7 logged", view._player_combo.itemText(0))
-
-    def test_item_data_is_raw_name(self):
-        view = DetailChessLogTabView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_players_ready([("Alice", 7)])
-        self.assertEqual(view._player_combo.itemData(0), "Alice")
-
-    def test_reset_player_selection_sets_index_minus_one(self):
-        view = DetailChessLogTabView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_players_ready([("Alice", 5), ("Bob", 3)])
-        view._player_combo.setCurrentIndex(0)
-        view._reset_player_selection()
-        self.assertEqual(view._player_combo.currentIndex(), -1)
-
     def test_results_invalidated_clears_narrative_display(self):
-        """DB switch and player change clear results in the controller, which emits
+        """DB switch and source change clear results in the controller, which emits
         results_invalidated; the view then empties its display.  The view keeps no
         result copy (#91), so there is nothing else for it to clear."""
         view = DetailChessLogTabView(config={})
@@ -278,13 +240,6 @@ class TestDetailChessLogTabViewSelector(unittest.TestCase):
         self.assertEqual(view._narrative_edit.toPlainText().strip(), "")
         self.assertFalse(hasattr(view, "_last_shallow_keys"))
         self.assertFalse(hasattr(view, "_last_narrative"))
-
-    def test_players_ready_with_empty_list_shows_no_players_placeholder(self):
-        view = DetailChessLogTabView(config={})
-        view.set_controller(_make_stub_controller())
-        view._on_players_ready([])
-        self.assertEqual(view._player_combo.count(), 0)
-        self.assertIn("No players", view._placeholder.text())
 
 
 @unittest.skipUnless(_QT_AVAILABLE, "Qt not available in this environment")
@@ -316,28 +271,14 @@ class TestDetailChessLogTabViewNarrativeControls(unittest.TestCase):
         view = self._make_view(ai=False)
         self.assertFalse(view._show_shallow_btn.isEnabled())
 
-    def test_show_shallow_btn_disabled_when_configured_but_no_source_or_player(self):
+    def test_show_shallow_btn_disabled_when_configured_but_no_source(self):
         view = self._make_view(ai=True, models=["gpt-4o"])
-        # source combo starts at index 0 ("None"), no player selected
+        # source combo starts at index 0 ("None")
         self.assertFalse(view._show_shallow_btn.isEnabled())
 
-    def test_show_shallow_btn_disabled_when_source_selected_but_no_player(self):
+    def test_show_shallow_btn_enabled_when_configured_and_source_selected(self):
         view = self._make_view(ai=True, models=["gpt-4o"])
         view._source_combo.setCurrentIndex(1)  # "Active Database"
-        self.assertFalse(view._show_shallow_btn.isEnabled())
-
-    def test_show_shallow_btn_disabled_when_player_selected_but_no_source(self):
-        view = self._make_view(ai=True, models=["gpt-4o"])
-        view._player_combo.addItem("Alice (3 tagged)", "Alice")
-        view._player_combo.setCurrentIndex(0)
-        # source still at index 0 ("None")
-        self.assertFalse(view._show_shallow_btn.isEnabled())
-
-    def test_show_shallow_btn_enabled_when_source_and_player_selected(self):
-        view = self._make_view(ai=True, models=["gpt-4o"])
-        view._source_combo.setCurrentIndex(1)  # "Active Database"
-        view._player_combo.addItem("Alice (3 tagged)", "Alice")
-        view._player_combo.setCurrentIndex(0)
         self.assertTrue(view._show_shallow_btn.isEnabled())
 
     # --- Shallow hint label ---
@@ -355,16 +296,9 @@ class TestDetailChessLogTabViewNarrativeControls(unittest.TestCase):
         # source at index 0 ("None")
         self.assertIn("Data Source", view._shallow_hint.text())
 
-    def test_shallow_hint_text_when_source_but_no_player(self):
-        view = self._make_view(ai=True, models=["gpt-4o"])
-        view._source_combo.setCurrentIndex(1)
-        self.assertIn("player", view._shallow_hint.text())
-
     def test_shallow_hint_cleared_when_all_ready(self):
         view = self._make_view(ai=True, models=["gpt-4o"])
         view._source_combo.setCurrentIndex(1)
-        view._player_combo.addItem("Alice (3 tagged)", "Alice")
-        view._player_combo.setCurrentIndex(0)
         self.assertEqual("", view._shallow_hint.text())
 
     # --- Model combo ---
@@ -696,14 +630,13 @@ class TestExportPdfReportNarrativeMetadata(unittest.TestCase):
             10, 7, 18, 14,           # n, g, m, s
         )
         ctrl.get_current_source_filenames.return_value = ["DB.pgn"]
-        ctrl.get_player_display_name.return_value = "Alice"
         ctrl.get_source_description.return_value = "Active Database: DB.pgn"
         ctrl.get_check_log_moments.return_value = []
         view.set_controller(ctrl)
 
         captured: dict = {}
 
-        def _fake_export(_svc, path, player_name, source_label, narrative_text,
+        def _fake_export(_svc, path, source_label, narrative_text,
                          shallow_rows, *, model_label="", generated_at="",
                          n_games=0, g_games=0, m_moments=0, s_flagged=0):
             captured.update(
@@ -735,14 +668,13 @@ class TestExportPdfReportNarrativeMetadata(unittest.TestCase):
         ctrl.get_last_narrative_result.return_value = ("", [], None)
         ctrl.get_last_shallow_result.return_value = (frozenset(), frozenset(), None)
         ctrl.get_current_source_filenames.return_value = []
-        ctrl.get_player_display_name.return_value = "Alice"
         ctrl.get_source_description.return_value = "Active Database"
         ctrl.get_check_log_moments.return_value = []
         view.set_controller(ctrl)
 
         captured: dict = {}
 
-        def _fake_export(_svc, path, player_name, source_label, narrative_text,
+        def _fake_export(_svc, path, source_label, narrative_text,
                          shallow_rows, *, model_label="", generated_at="",
                          n_games=0, g_games=0, m_moments=0, s_flagged=0):
             captured.update(

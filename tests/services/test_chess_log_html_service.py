@@ -360,15 +360,15 @@ class TestNewlinesInNotes(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestNarrativeHeaderLines(unittest.TestCase):
-    def test_narrative_html_header_player_source_counts(self):
+    def test_narrative_html_header_source_counts(self):
         h = _svc().narrative_html(
-            "Alice", "62-game library", "## Heading\n\nBody.",
+            "62-game library", "## Heading\n\nBody.",
             n_games=62, g_games=47, m_moments=120, s_flagged=115,
             generated_at="2026-10-31 14:22",
             model_label="claude-sonnet-4-6",
         )
         self.assertIn("Chess Log &#8212; Narrative Summary", h)
-        self.assertIn("Player: Alice", h)
+        self.assertNotIn("Player:", h)
         self.assertIn("Source: 62-game library", h)
         self.assertIn("62 games", h)
         self.assertIn("47 with logged moments", h)
@@ -380,7 +380,7 @@ class TestNarrativeHeaderLines(unittest.TestCase):
 
     def test_flagged_count_uses_the_shallow_vague_label(self):
         h = _svc().narrative_html(
-            "Alice", "my-library", "## Summary\n\nText.",
+            "my-library", "## Summary\n\nText.",
             n_games=10, g_games=8, m_moments=25, s_flagged=5,
             generated_at="2026-11-01 10:00",
             model_label="claude-sonnet-4-6",
@@ -612,7 +612,7 @@ class TestHtmlDocumentWrapper(unittest.TestCase):
     def test_middle_dot_in_counts_is_ncr(self):
         # The counts line in narrative_html uses · as separator
         h = _svc().narrative_html(
-            "Alice", "src", "## H\n\nBody.",
+            "src", "## H\n\nBody.",
             n_games=5, g_games=3, m_moments=10, s_flagged=8,
         )
         self.assertIn("&#183;", h)   # middle dot (U+00B7)
@@ -633,7 +633,7 @@ class TestHtmlDocumentWrapper(unittest.TestCase):
         self.assertIn('<meta charset="utf-8">', h)
 
     def test_report_html_has_meta_charset(self):
-        h = _svc().report_html("Player", "src", "", [])
+        h = _svc().report_html("src", "", [])
         self.assertIn('<meta charset="utf-8">', h)
 
 
@@ -714,7 +714,7 @@ class TestHeadingMargins(unittest.TestCase):
         self.assertIn(f'style="{self._H3_STYLE}"', h)
 
     def test_narrative_section_h3_has_correct_style(self):
-        h = _svc().narrative_html("P", "src", "## Section Heading\n\nBody text.")
+        h = _svc().narrative_html("src", "## Section Heading\n\nBody text.")
         self.assertIn("margin-top:1.2em", h)
         self.assertIn("font-weight:bold", h)
         self.assertIn("font-size:1.2em", h)
@@ -734,7 +734,7 @@ class TestHeadingMargins(unittest.TestCase):
 
     def test_no_double_style_on_h3_with_id(self):
         import re
-        h = _svc().narrative_html("P", "src", "## Heading\n\nBody.")
+        h = _svc().narrative_html("src", "## Heading\n\nBody.")
         tags = re.findall(r"<h3[^>]*>", h)
         for tag in tags:
             self.assertEqual(tag.count("style="), 1, f"double style in: {tag}")

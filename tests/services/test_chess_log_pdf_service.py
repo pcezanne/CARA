@@ -58,15 +58,6 @@ class TestFilenameHelpers(unittest.TestCase):
         name = default_chess_log_report_pdf_filename()
         self.assertTrue(name.endswith(".pdf"), name)
 
-    def test_charts_filename_includes_player_name(self):
-        name = default_chess_log_report_pdf_filename("Alice")
-        self.assertIn("Alice", name)
-
-    def test_charts_filename_sanitizes_spaces(self):
-        name = default_chess_log_report_pdf_filename("Paul Morphy")
-        self.assertTrue(name.endswith(".pdf"), name)
-        self.assertNotIn(" ", name)
-
     def test_narrative_filename_has_pdf_extension(self):
         if not _QT_OK:
             self.skipTest("Qt unavailable")
@@ -79,18 +70,6 @@ class TestFilenameHelpers(unittest.TestCase):
         name = default_chess_log_narrative_pdf_filename()
         self.assertIn("NarrativeSummary", name)
 
-    def test_narrative_filename_includes_player_name(self):
-        if not _QT_OK:
-            self.skipTest("Qt unavailable")
-        name = default_chess_log_narrative_pdf_filename("Alice")
-        self.assertIn("Alice", name)
-
-    def test_narrative_filename_sanitizes_spaces(self):
-        if not _QT_OK:
-            self.skipTest("Qt unavailable")
-        name = default_chess_log_narrative_pdf_filename("Paul Morphy")
-        self.assertTrue(name.endswith(".pdf"), name)
-        self.assertNotIn(" ", name)
 
 
 @requires_qt
@@ -104,7 +83,6 @@ class TestExportNarrativeReport(unittest.TestCase):
         try:
             result = svc.export_narrative_report(
                 tmp_path,
-                player_name="Alice",
                 source_label="Active Database",
                 narrative_text="A test narrative.",
                 model_label="Anthropic claude-opus-4-7",
@@ -125,7 +103,7 @@ class TestExportNarrativeReport(unittest.TestCase):
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
             tmp_path = Path(tmp.name)
         try:
-            result = svc.export_narrative_report(tmp_path, "", "", "")
+            result = svc.export_narrative_report(tmp_path, "", "")
             self.assertTrue(result)
         finally:
             tmp_path.unlink(missing_ok=True)
@@ -141,7 +119,6 @@ class TestExportNarrativeReport(unittest.TestCase):
         try:
             svc.export_narrative_report(
                 tmp_path,
-                player_name="Alice",
                 source_label="my-library",
                 narrative_text="## Summary\n\nText.",
                 model_label="claude-sonnet-4-6",
@@ -218,7 +195,6 @@ class TestExportTagsSmoke(unittest.TestCase):
         try:
             result = svc.export_report(
                 tmp_path,
-                player_name="Alice",
                 source_label="Active Database",
                 narrative_text="Test narrative text.",
                 shallow_rows=[],
@@ -612,7 +588,6 @@ class TestExportReportWithTable(unittest.TestCase):
         try:
             result = svc.export_report(
                 tmp_path,
-                player_name="Alice",
                 source_label="Active Database",
                 narrative_text=narrative,
                 shallow_rows=[],
@@ -1153,7 +1128,6 @@ class TestNarrativeTokenLabelAbsentFromPDF(unittest.TestCase):
         try:
             svc.export_report(
                 tmp_path,
-                player_name="Alice",
                 source_label="Test DB",
                 narrative_text="Here is the narrative text.",
                 shallow_rows=[],
@@ -1287,8 +1261,7 @@ class TestCheckLogsPDFMetadataLines(unittest.TestCase):
                 if export_charts:
                     svc.export_report(
                         tmp_path,
-                        player_name="Alice",
-                        source_label=source_label,
+                                source_label=source_label,
                         narrative_text="",
                         shallow_rows=[snap] if charts_model_label else [],
                         model_label=charts_model_label,
@@ -1345,7 +1318,7 @@ class TestCheckLogsPDFMetadataLines(unittest.TestCase):
             export_charts=True,
             charts_model_label="",
         )
-        self.assertIn("Player: Alice", text)
+        self.assertNotIn("Player:", text)
         self.assertIn("Source: Active Database: MyDB", text)
         self.assertIn("Generated:", text)
         self.assertNotIn("Exported:", text)
@@ -1360,16 +1333,20 @@ class TestReportPdfFilename(unittest.TestCase):
     """No pypdf needed: only the file name is checked."""
 
     def test_filename(self):
-        """The report file is CARA-ChessLog-Report-<player>-<timestamp>.pdf."""
-        name = default_chess_log_report_pdf_filename("Alice")
-        self.assertTrue(name.startswith("CARA-ChessLog-Report-Alice-"), name)
+        """The report file is CARA-ChessLog-Report-<timestamp>.pdf."""
+        name = default_chess_log_report_pdf_filename()
+        self.assertRegex(name, r"^CARA-ChessLog-Report-\d{4}-\d{2}-\d{2}-\d{6}\.pdf$")
         self.assertNotIn("Charts", name)
-        self.assertTrue(name.endswith(".pdf"))
 
-    def test_filename_without_player(self):
-        name = default_chess_log_report_pdf_filename("")
-        self.assertTrue(name.startswith("CARA-ChessLog-Report-"), name)
-        self.assertTrue(name.endswith(".pdf"))
+    def test_narrative_filename_has_no_player(self):
+        name = default_chess_log_narrative_pdf_filename()
+        self.assertRegex(name, r"^CARA-ChessLogNarrativeSummary-\d{4}-\d{2}-\d{2}-\d{6}\.pdf$")
+
+    def test_functions_take_no_player(self):
+        with self.assertRaises(TypeError):
+            default_chess_log_report_pdf_filename("Alice")
+        with self.assertRaises(TypeError):
+            default_chess_log_narrative_pdf_filename("Alice")
 
 
 @requires_qt
@@ -1381,7 +1358,6 @@ class TestReportHeaderMetadata(unittest.TestCase):
     def _export_report_and_extract(
         self,
         *,
-        player_name: str = "Alice",
         source_label: str = "Active Database",
         narrative_text: str = "",
         model_label: str = "",
@@ -1405,7 +1381,6 @@ class TestReportHeaderMetadata(unittest.TestCase):
                 mock_dt.now.return_value = _fixed_dt
                 svc.export_report(
                     tmp_path,
-                    player_name=player_name,
                     source_label=source_label,
                     narrative_text=narrative_text,
                     shallow_rows=[],
@@ -1424,7 +1399,6 @@ class TestReportHeaderMetadata(unittest.TestCase):
     def test_with_narrative_shows_counts_generated_ai_model(self):
         """When narrative is present, counts/Generated/AI model appear; no Exported line."""
         text = self._export_report_and_extract(
-            player_name="Alice",
             source_label="Active Database: DB.pgn",
             narrative_text="This is the narrative.",
             model_label="Anthropic claude-opus-4-7",
@@ -1434,7 +1408,7 @@ class TestReportHeaderMetadata(unittest.TestCase):
             m_moments=20,
             s_flagged=15,
         )
-        self.assertIn("Player: Alice", text)
+        self.assertNotIn("Player:", text)
         self.assertIn("Source: Active Database: DB.pgn", text)
         self.assertIn("12 games", text)
         self.assertIn("8 with logged moments", text)
@@ -1448,7 +1422,6 @@ class TestReportHeaderMetadata(unittest.TestCase):
     def test_without_narrative_shows_player_source_generated(self):
         """When no narrative, Player, Source, and Generated (export time) appear; no counts/AI model."""
         text = self._export_report_and_extract(
-            player_name="Alice",
             source_label="Active Database: DB.pgn",
             narrative_text="",
             model_label="Anthropic claude-opus-4-7",
@@ -1458,7 +1431,7 @@ class TestReportHeaderMetadata(unittest.TestCase):
             m_moments=20,
             s_flagged=15,
         )
-        self.assertIn("Player: Alice", text)
+        self.assertNotIn("Player:", text)
         self.assertIn("Source: Active Database: DB.pgn", text)
         self.assertIn("Generated:", text)
         self.assertNotIn("Exported:", text)
@@ -1466,10 +1439,11 @@ class TestReportHeaderMetadata(unittest.TestCase):
         self.assertNotIn("not flagged", text)
         self.assertNotIn("Shallow", text)
 
-    def test_title_names_the_player_not_charts(self):
-        """Title is 'Chess Log — {player}'."""
-        text = self._export_report_and_extract(player_name="Alice", narrative_text="")
-        self.assertIn("Chess Log \u2014 Alice", text)
+    def test_title_is_chess_log_with_no_player(self):
+        """Title is 'Chess Log'; there is no player."""
+        text = self._export_report_and_extract(narrative_text="")
+        self.assertIn("Chess Log", text)
+        self.assertNotIn("Chess Log \u2014", text)
         self.assertNotIn("Charts", text)
 
     def test_with_narrative_generated_uses_captured_time_not_now(self):

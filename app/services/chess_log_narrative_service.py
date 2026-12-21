@@ -27,9 +27,7 @@ from app.services.ai_service import AIService, TokenUsage
 from app.services.chess_log_moment_renderer import display_move_label
 from app.services.chess_log_storage_service import ChessLogStorageService
 from app.services.notes_storage_service import NotesStorageService
-from app.utils.chess_log_color_scoping import own_moves_paths
 from app.utils.pgn_variation_path import decode_path
-from app.utils.player_matcher import game_matches_player_color as _game_matches_player_color
 from app.views.dialogs._tag_row_helpers import ply_for_path
 
 
@@ -85,8 +83,6 @@ def build_system_prompt(cl_prompts: Dict[str, Any]) -> str:
 
 def build_prompt(
     games: List[GameData],
-    player: str = "",
-    color_filter: str = "both",
     config: Optional[Dict[str, Any]] = None,
     *,
     get_tags_for_game: Callable,
@@ -95,8 +91,7 @@ def build_prompt(
 
     Args:
         games:            Games to draw data from (already filtered to the desired scope).
-        player:           Player name for scoping (empty = all players).
-        color_filter:     "white" / "black" / "both".
+                          Every logged moment in them is included.
         config:           App config dict; must contain prompts.chess_log.* keys.
         get_tags_for_game: Called to read moments for each game.  Pass a
                           main-thread snapshot so the background worker never
@@ -119,18 +114,14 @@ def build_prompt(
         raise ValueError(
             "Chess Log prompts are missing from config.json — reinstall or restore the file."
         )
-    player_cf = (player or "").casefold().strip()
 
     preset_names: Set[str] = set()
     flat_counts: Dict[str, Dict[str, int]] = {}
     blocks: List[_GameBlock] = []
 
     for game in games:
-        if not _game_matches_player_color(game, player_cf, color_filter):
-            continue
-
         moments: List[Tuple[int, str, str]] = []
-        paths_data = own_moves_paths(game, get_tags_for_game(game), player_cf)
+        paths_data = get_tags_for_game(game)
         if paths_data:
             pgn_game = _parse_pgn(game)
             for path_key, entries in paths_data.items():
@@ -167,7 +158,7 @@ def build_prompt(
     category_counts_block = (
         _format_category_counts(flat_counts) if flat_counts else "(no moments logged)"
     )
-    games_block = _format_games_block(blocks, player_cf)
+    games_block = _format_games_block(blocks)
 
     preamble = cl_prompts["narrative_preamble"].format(
         glossary_section=glossary_section,
@@ -192,8 +183,6 @@ def generate_narrative(
     model: str,
     api_key: str,
     base_url_override: Optional[str],
-    player: str = "",
-    color_filter: str = "both",
     config: Optional[Dict[str, Any]] = None,
     timeout_seconds: int = 60,
     token_limit: Optional[int] = None,
@@ -208,8 +197,6 @@ def generate_narrative(
         model:              Model ID.
         api_key:            API key.
         base_url_override:  Custom endpoint base URL (None for OpenAI/Anthropic).
-        player:             Player filter (empty = all players).
-        color_filter:       "white" / "black" / "both".
         config:             Optional config dict forwarded to AIService.
         timeout_seconds:    Request timeout passed to AIService.send_message.
         token_limit:        Max tokens passed to AIService.send_message (None = AIService default).
@@ -223,12 +210,7 @@ def generate_narrative(
         NarrativeResult with success, text, shallow_flags (always []), usage, and model.
         On failure: success=False, text=error_message.
     """
-    player_cf = (player or "").casefold().strip()
-    has_data = any(
-        bool(own_moves_paths(g, get_tags_for_game(g), player_cf))
-        for g in games
-        if _game_matches_player_color(g, player_cf, color_filter)
-    )
+    has_data = any(bool(get_tags_for_game(g)) for g in games)
     if not has_data:
         return NarrativeResult(
             success=False,
@@ -250,8 +232,6 @@ def generate_narrative(
 
     prompt = build_prompt(
         games,
-        player=player,
-        color_filter=color_filter,
         config=config,
         get_tags_for_game=get_tags_for_game,
     )
@@ -372,19 +352,15 @@ def _date_words(date: str) -> str:
     return f"{month} {int(parts[2])}, {year}"
 
 
-def _header_line(game: Any, date_label: str, player_cf: str) -> str:
+def _header_line(game: Any, date_label: str) -> str:
     white = (getattr(game, "white", "") or "?").strip() or "?"
     black = (getattr(game, "black", "") or "?").strip() or "?"
     result = (getattr(game, "result", "") or "").strip() or "*"
 
-    def mark(name: str, color: str) -> str:
-        you = ", you" if player_cf and name.casefold() == player_cf else ""
-        return f"{name} ({color}{you})"
-
-    return f"### {date_label}: {mark(white, 'White')} vs {mark(black, 'Black')}, {result}"
+    return f"### {date_label}: {white} (White) vs {black} (Black), {result}"
 
 
-def _format_games_block(blocks: List[_GameBlock], player_cf: str) -> str:
+def _format_games_block(blocks: List[_GameBlock]) -> str:
     if not blocks:
         return "(no games with logged moments or whole-game notes)"
     dated = []
@@ -404,7 +380,7 @@ def _format_games_block(blocks: List[_GameBlock], player_cf: str) -> str:
     out = [span]
     for key, b in dated + undated:
         label = _date_words(b.game.date) if key is not None else "undated"
-        parts = [_header_line(b.game, label, player_cf)]
+        parts = [_header_line(b.game, label)]
         parts.append(f"Whole-game note:\n{b.note}" if b.note else "(no whole-game note)")
         parts.append("Logged moments:\n" + "\n\n".join(b.moments) if b.moments else "(no logged moments)")
         out.append("\n\n".join(parts))

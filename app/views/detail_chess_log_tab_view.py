@@ -2,8 +2,8 @@
 
 Layout: single QScrollArea wrapping the entire pane, mirroring Player Stats.
 Inside (top to bottom):
-  [Data Source + Player selector rows]
-  [Placeholder label, shown only when the data holds no players]
+  [Data Source selector row]
+  [Placeholder label, shown only when the chosen data holds no logged moments]
   [Narrative panel: Generate button, QTextEdit, "Also flagged" collapsible]
 
 The narrative panel is disabled (with an explanatory hint) when no LLM is configured.
@@ -62,7 +62,7 @@ class DetailChessLogTabView(QWidget):
         self._config = config
         self._controller: Optional[ChessLogTabController] = None
         self._content_layout = None
-        # No result copies live here: the narrative, the Check Logs result, the player
+        # No result copies live here: the narrative, the Check Logs result
         # and the data source are all read from the controller on demand.
         # Partial-fail notice from shallow_partial signal; consumed by the next
         # shallow_ready handler to show inline in the dialog rather than a
@@ -82,8 +82,7 @@ class DetailChessLogTabView(QWidget):
     def set_controller(self, controller: ChessLogTabController) -> None:
         if self._controller:
             try:
-                self._controller.players_ready.disconnect(self._on_players_ready)
-                self._controller.player_selection_cleared.disconnect(self._reset_player_selection)
+                self._controller.logged_moments_changed.disconnect(self._on_logged_moments_changed)
                 self._controller.narrative_ready.disconnect(self._on_narrative_ready)
                 self._controller.narrative_failed.disconnect(self._on_narrative_failed)
                 self._controller.shallow_ready.disconnect(self._on_shallow_ready)
@@ -100,8 +99,7 @@ class DetailChessLogTabView(QWidget):
         if not controller:
             return
 
-        controller.players_ready.connect(self._on_players_ready)
-        controller.player_selection_cleared.connect(self._reset_player_selection)
+        controller.logged_moments_changed.connect(self._on_logged_moments_changed)
         controller.narrative_ready.connect(self._on_narrative_ready)
         controller.narrative_failed.connect(self._on_narrative_failed)
         controller.shallow_ready.connect(self._on_shallow_ready)
@@ -132,7 +130,7 @@ class DetailChessLogTabView(QWidget):
             self._refresh_ai_state()
 
     def _restore_selectors(self, controller: ChessLogTabController) -> None:
-        """Show the controller's source, player and timeout; signals blocked so nothing reselects."""
+        """Show the controller's source and timeout; signals blocked so nothing reselects."""
         self._timeout_spin.blockSignals(True)
         self._timeout_spin.setValue(controller.get_narrative_timeout_seconds())
         self._timeout_spin.blockSignals(False)
@@ -141,18 +139,7 @@ class DetailChessLogTabView(QWidget):
         self._source_combo.setCurrentIndex(controller.get_source_selection())
         self._source_combo.blockSignals(False)
 
-        player = controller.get_player_display_name() if controller.has_player_selected() else ""
-        self._player_combo.blockSignals(True)
-        self._player_combo.clear()
-        for name, count in controller.get_last_players():
-            self._player_combo.addItem(f"{name} ({count} logged)", name)
-        idx = self._player_combo.findData(player) if player else -1
-        if player and idx < 0:
-            # List not delivered yet; players_ready replaces this item when it arrives.
-            self._player_combo.addItem(player, player)
-            idx = self._player_combo.count() - 1
-        self._player_combo.setCurrentIndex(idx)
-        self._player_combo.blockSignals(False)
+        self._on_logged_moments_changed(controller.has_logged_moments())
 
     def refresh_ai_state(self) -> None:
         """Called externally when AI model settings change."""
@@ -188,7 +175,7 @@ class DetailChessLogTabView(QWidget):
 
         content_layout.addWidget(self._build_selector())
 
-        # Shown only when the data holds no players.
+        # Shown only when the chosen data holds no logged moments.
         self._placeholder = QLabel("")
         self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._placeholder.setWordWrap(True)
@@ -214,7 +201,7 @@ class DetailChessLogTabView(QWidget):
         outer.setContentsMargins(8, 6, 8, 6)
         outer.setSpacing(4)
 
-        label_names = ("Data Source:", "Player:")
+        label_names = ("Data Source:",)
         fm = QFontMetrics(selector_font)
         label_width = max(fm.horizontalAdvance(s) for s in label_names) + 8
 
@@ -234,22 +221,6 @@ class DetailChessLogTabView(QWidget):
         source_row.addWidget(self._source_combo, 1)
         source_row.addStretch()
         outer.addLayout(source_row)
-
-        player_row = QHBoxLayout()
-        player_row.setSpacing(8)
-        player_label = QLabel("Player:")
-        player_label.setFont(selector_font)
-        player_label.setMinimumWidth(label_width)
-        player_row.addWidget(player_label)
-        self._player_combo = QComboBox()
-        self._player_combo.setFont(selector_font)
-        self._player_combo.setEditable(True)
-        self._player_combo.lineEdit().setReadOnly(True)
-        self._player_combo.lineEdit().setPlaceholderText("Select player")
-        self._player_combo.setCurrentIndex(-1)
-        self._player_combo.currentIndexChanged.connect(self._on_player_changed)
-        player_row.addWidget(self._player_combo, 1)
-        outer.addLayout(player_row)
 
         return frame
 
@@ -450,20 +421,10 @@ class DetailChessLogTabView(QWidget):
     # ------------------------------------------------------------------
 
     def _on_source_changed(self, index: int) -> None:
-        self._reset_player_selection()
+        self._set_placeholder_text("")
+        self._refresh_ai_state()
         if self._controller:
             self._controller.set_source_selection(index)
-
-    def _on_player_changed(self, index: int) -> None:
-        self._refresh_ai_state()
-        if not self._controller:
-            return
-        if index < 0:
-            self._controller.clear_player_selection()
-            return
-        raw_name = self._player_combo.itemData(index)
-        if raw_name:
-            self._controller.set_player_selection(raw_name)
 
     def _on_generate_clicked(self) -> None:
         if self._controller:
@@ -472,23 +433,12 @@ class DetailChessLogTabView(QWidget):
             self._narrative_token_label.setText("")
             self._controller.request_narrative()
 
-    def _on_players_ready(self, players: List) -> None:
-        current_raw = self._player_combo.itemData(self._player_combo.currentIndex())
-        had_selection = self._player_combo.currentIndex() >= 0
-        self._player_combo.blockSignals(True)
-        self._player_combo.clear()
-        for name, count in players:
-            self._player_combo.addItem(f"{name} ({count} logged)", name)
-        if had_selection and players:
-            idx = self._player_combo.findData(current_raw)
-            self._player_combo.setCurrentIndex(idx)  # -1 if not found → stay unselected
-        else:
-            self._player_combo.setCurrentIndex(-1)
-        self._player_combo.blockSignals(False)
-        if had_selection and self._player_combo.currentIndex() < 0 and self._controller:
-            # The selected player vanished from the list; the controller owns the selection.
-            self._controller.clear_player_selection()
-        self._set_placeholder_text("" if players else "No players found in this data.")
+    def _on_logged_moments_changed(self, has_moments: bool) -> None:
+        """Show the placeholder when a data source is chosen but holds no logged moments."""
+        source_selected = self._source_combo.currentIndex() > 0
+        self._set_placeholder_text(
+            "" if has_moments or not source_selected else "No logged moments in this data."
+        )
 
     def _on_narrative_ready(self, narrative: str, flags: List[str], usage) -> None:
         self._narrative_edit.setMarkdown(sanitize_narrative_markdown(narrative))
@@ -560,13 +510,6 @@ class DetailChessLogTabView(QWidget):
         self._shallow_token_label.setText("")
         self._pending_partial_message = None
         self._pending_record_failure = None
-
-    def _reset_player_selection(self) -> None:
-        self._player_combo.blockSignals(True)
-        self._player_combo.setCurrentIndex(-1)
-        self._player_combo.blockSignals(False)
-        self._set_placeholder_text("")
-        self._refresh_ai_state()
 
     def _set_placeholder_text(self, text: str) -> None:
         """Show *text* in the placeholder row; empty hides the row."""
@@ -665,8 +608,7 @@ class DetailChessLogTabView(QWidget):
     def _refresh_ai_state(self, prefer_default: bool = False) -> None:
         configured = bool(self._controller and self._controller.is_ai_configured())
         source_selected = self._source_combo.currentIndex() > 0
-        player_selected = self._player_combo.currentIndex() >= 0
-        shallow_enabled = configured and source_selected and player_selected
+        shallow_enabled = configured and source_selected
         self._generate_btn.setEnabled(configured)
         self._show_shallow_btn.setEnabled(shallow_enabled)
         self._ai_hint.setVisible(not configured)
@@ -677,9 +619,6 @@ class DetailChessLogTabView(QWidget):
             self._shallow_hint.setVisible(True)
         elif not source_selected:
             self._shallow_hint.setText("Select a Data Source to enable Check Logs.")
-            self._shallow_hint.setVisible(True)
-        elif not player_selected:
-            self._shallow_hint.setText("Select a player to enable Check Logs.")
             self._shallow_hint.setVisible(True)
         else:
             self._shallow_hint.setText("")
@@ -758,11 +697,11 @@ class DetailChessLogTabView(QWidget):
             return ("", "", 0, 0, 0, 0)
         return self._controller.get_last_narrative_metadata()
 
-    def _export_header(self) -> Tuple[str, str]:
-        """(player name, source description) for exports, both read from the controller."""
+    def _export_source_label(self) -> str:
+        """Source description for exports, read from the controller."""
         if not self._controller:
-            return "", ""
-        return self._controller.get_player_display_name(), self._controller.get_source_description()
+            return ""
+        return self._controller.get_source_description()
 
     def _copy_section_to_clipboard(self, section_name: str) -> None:
         from PyQt6.QtWidgets import QApplication
@@ -779,10 +718,9 @@ class DetailChessLogTabView(QWidget):
         """Build HTML for the Narrative Summary clipboard action."""
         from app.services.chess_log_html_service import ChessLogHTMLService
         narrative = sanitize_narrative_markdown(self._narrative_text())
-        player_name, source_label = self._export_header()
+        source_label = self._export_source_label()
         generated_at, model_label, n, g, m, s = self._narrative_metadata()
         return ChessLogHTMLService(self._config).narrative_html(
-            player_name,
             source_label,
             narrative,
             n_games=n,
@@ -802,9 +740,8 @@ class DetailChessLogTabView(QWidget):
         from PyQt6.QtCore import QMimeData
         # Plain text: keep today's format exactly (decision 9).
         lines: List[str] = []
-        player_name = self._controller.get_player_display_name() if self._controller else ""
         source_text = self._controller.get_source_label() if self._controller else ""
-        lines.append(f"Chess Log — {player_name}")
+        lines.append("Chess Log")
         lines.append(f"Source: {source_text}")
         lines.append("")
         lines.append("")
@@ -845,7 +782,7 @@ class DetailChessLogTabView(QWidget):
         if rendered is None:
             rendered = self._render_check_log_moments()
 
-        player_name, source_label = self._export_header()
+        source_label = self._export_source_label()
         narrative = sanitize_narrative_markdown(self._narrative_text())
         generated_at = model_label = ""
         n = g = m = s = 0
@@ -853,7 +790,6 @@ class DetailChessLogTabView(QWidget):
             generated_at, model_label, n, g, m, s = self._narrative_metadata()
 
         return ChessLogHTMLService(self._config).report_html(
-            player_name,
             source_label,
             narrative,
             [],
@@ -922,8 +858,8 @@ class DetailChessLogTabView(QWidget):
             default_chess_log_report_pdf_filename,
         )
 
-        player_name, source_label = self._export_header()
-        suggested = default_chess_log_report_pdf_filename(player_name)
+        source_label = self._export_source_label()
+        suggested = default_chess_log_report_pdf_filename()
         path, _ = QFileDialog.getSaveFileName(
             self, "Export PDF Report", suggested, "PDF Files (*.pdf)"
         )
@@ -939,7 +875,6 @@ class DetailChessLogTabView(QWidget):
             generated_at, narrative_model_label, n, g, m, s = self._narrative_metadata()
         ChessLogPDFService(self._config).export_report(
             Path(path),
-            player_name,
             source_label,
             narrative_text,
             shallow_rows,
@@ -964,8 +899,8 @@ class DetailChessLogTabView(QWidget):
             MessageDialog.show_information(self._config, "No Narrative", "Generate a Narrative Summary first.", self)
             return
 
-        player_name, source_label = self._export_header()
-        suggested = default_chess_log_narrative_pdf_filename(player_name)
+        source_label = self._export_source_label()
+        suggested = default_chess_log_narrative_pdf_filename()
         path, _ = QFileDialog.getSaveFileName(
             self, "Export Narrative Summary", suggested, "PDF Files (*.pdf)"
         )
@@ -976,7 +911,6 @@ class DetailChessLogTabView(QWidget):
 
         ChessLogPDFService(self._config).export_narrative_report(
             Path(path),
-            player_name,
             source_label,
             narrative,
             model_label=model_label,

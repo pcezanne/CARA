@@ -113,18 +113,17 @@ class TestEntryFlagWritersAreTheEditPaths(unittest.TestCase):
 
 
 class TestTabStateIsWrittenByItsController(unittest.TestCase):
-    """Source, player, colour, results, model override and Tokens live in ChessLogTabController."""
+    """Source, results, model override and Tokens live in ChessLogTabController."""
 
     _STATE = {
         "_cached_narrative", "_cached_narrative_flags", "_cached_narrative_usage",
         "_cached_narrative_counts", "_cached_narrative_generated_at",
         "_cached_narrative_model_label", "_cached_shallow_keys", "_cached_vague_keys",
         "_cached_shallow_usage", "_cached_shallow_model_label", "_cached_shallow_timestamp",
-        "_last_players", "_player_explicit_selected",
         "_narrative_model_override", "_narrative_token_limit", "_last_game_set_key",
-        "_color_filter", "_source_selection", "_current_player",
+        "_source_selection",
     }
-    # Player Stats has its own, unrelated _source_selection / _current_player.
+    # Player Stats has its own, unrelated _source_selection.
     _OTHER_OWNERS = {_TAB_CTRL, "app/controllers/player_stats_controller.py"}
 
     def test_views_and_other_code_never_touch_the_state(self):
@@ -134,11 +133,6 @@ class TestTabStateIsWrittenByItsController(unittest.TestCase):
         cache = {"_clear_result_cache"}
         expected = {
             "_source_selection": {"set_source_selection"},
-            "_current_player": {"set_player_selection", "clear_player_selection"},
-            "_player_explicit_selected": {"set_source_selection", "set_player_selection",
-                                          "clear_player_selection"},
-            "_color_filter": {"set_color_filter"},
-            "_last_players": {"set_source_selection", "_on_players_ready"},
             "_narrative_token_limit": {"set_narrative_token_limit"},
             "_narrative_model_override": {"set_narrative_model_override", "on_ai_settings_changed"},
             "_last_game_set_key": cache | {"_check_game_set_changed"},

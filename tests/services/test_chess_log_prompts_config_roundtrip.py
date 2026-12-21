@@ -206,7 +206,7 @@ class TestFullPrompt3x3AllWhys(unittest.TestCase):
 
     def test_full_prompt(self):
         games = self._make_games()
-        prompt = build_prompt(games, player="Alice", color_filter="white", config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
+        prompt = build_prompt(games, config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         _assert_or_write("full_prompt_3x3_all_whys", prompt)
 
 
@@ -238,7 +238,7 @@ class TestFullPrompt3x3BlankWhy2Why3(unittest.TestCase):
 
     def test_full_prompt(self):
         games = self._make_games()
-        prompt = build_prompt(games, player="Alice", color_filter="white", config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
+        prompt = build_prompt(games, config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         _assert_or_write("full_prompt_3x3_blank_why2_why3", prompt)
 
 
@@ -272,7 +272,7 @@ class TestFullPromptWithGameNotes(unittest.TestCase):
 
     def test_full_prompt(self):
         games = self._make_games()
-        prompt = build_prompt(games, player="Alice", color_filter="white", config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
+        prompt = build_prompt(games, config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
         _assert_or_write("full_prompt_with_game_notes", prompt)
 
 
@@ -287,8 +287,7 @@ class TestFullPromptDatedGames(unittest.TestCase):
         return [
             _make_game(1, A, "Blake Sample", "2026.05.??",
                        entries_per_path={"0": [_threex("Why1", "I wanted a quick centre."),
-                                               _threex("Why2", "I ignored the clock again and rushed the move.")],
-                                         "0.0": [_threex("Why2", "Opponent-side moment that must never appear.")]},
+                                               _threex("Why2", "I ignored the clock again and rushed the move.")]},
                        notes="Clock trouble from move 15 onward; I stopped checking replies."),
             _make_game(2, "Casey Demo", A, "2026.01.09",
                        entries_per_path={"0.0": [_threex("Why1", "I thought the pin was harmless."),
@@ -311,9 +310,8 @@ class TestFullPromptDatedGames(unittest.TestCase):
         ]
 
     def test_full_prompt(self):
-        prompt = build_prompt(self._make_games(), player="Alex Example", color_filter="both",
+        prompt = build_prompt(self._make_games(),
                               config=_CONFIG, get_tags_for_game=ChessLogStorageService.load_resolved_paths)
-        self.assertNotIn("must never appear", prompt)
         _assert_or_write("full_prompt_dated_games", prompt)
 
 

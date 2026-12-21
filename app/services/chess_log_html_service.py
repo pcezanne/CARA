@@ -73,7 +73,6 @@ class ChessLogHTMLService:
 
     def narrative_html(
         self,
-        player_name: str,
         source_label: str,
         narrative_text: str,
         *,
@@ -86,7 +85,7 @@ class ChessLogHTMLService:
     ) -> str:
         parts = [
             self._narrative_header_html(
-                player_name, source_label, n_games, g_games, m_moments, s_flagged,
+                source_label, n_games, g_games, m_moments, s_flagged,
                 generated_at, model_label,
             )
         ]
@@ -100,7 +99,6 @@ class ChessLogHTMLService:
 
     def report_html(
         self,
-        player_name: str,
         source_label: str,
         narrative_text: str,
         check_log_groups: List[Dict],
@@ -116,7 +114,7 @@ class ChessLogHTMLService:
         """*moments_html* (from ChessLogMomentRenderer) replaces *check_log_groups*."""
         parts = [
             self._report_header_html(
-                player_name, source_label, n_games, g_games, m_moments, s_flagged,
+                source_label, n_games, g_games, m_moments, s_flagged,
                 generated_at, model_label, bool(narrative_text),
             )
         ]
@@ -195,7 +193,6 @@ class ChessLogHTMLService:
 
     def _narrative_header_html(
         self,
-        player_name: str,
         source_label: str,
         n_games: int,
         g_games: int,
@@ -205,8 +202,6 @@ class ChessLogHTMLService:
         model_label: str,
     ) -> str:
         parts = ["<h2>Chess Log — Narrative Summary</h2>"]
-        if player_name:
-            parts.append(f"<p>Player: {html.escape(player_name, quote=False)}</p>")
         if source_label:
             parts.append(f"<p>Source: {html.escape(source_label, quote=False)}</p>")
         counts = (
@@ -223,7 +218,6 @@ class ChessLogHTMLService:
 
     def _report_header_html(
         self,
-        player_name: str,
         source_label: str,
         n_games: int,
         g_games: int,
@@ -233,10 +227,7 @@ class ChessLogHTMLService:
         model_label: str,
         has_narrative: bool,
     ) -> str:
-        display_name = player_name or "Chess Log"
-        parts = [f"<h2>Chess Log — {html.escape(display_name, quote=False)}</h2>"]
-        if player_name:
-            parts.append(f"<p>Player: {html.escape(player_name, quote=False)}</p>")
+        parts = ["<h2>Chess Log</h2>"]
         if source_label:
             parts.append(f"<p>Source: {html.escape(source_label, quote=False)}</p>")
         if has_narrative:

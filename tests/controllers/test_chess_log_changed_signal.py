@@ -155,10 +155,8 @@ class TestSubscribersRefreshOnce(unittest.TestCase):
         charts = ChessLogTabController({}, MagicMock())
         charts.set_chess_log_controller(owner)
         charts._source_selection = 1
-        charts._player_explicit_selected = True
-        charts._current_player = "W"
         charts._data_changed_debounce_ms = 1
-        charts._start_dropdown_worker = MagicMock()
+        charts._refresh_logged_moments_state = MagicMock()
         charts._check_game_set_changed = MagicMock()
         charts._resolve_games = lambda: [game]
 
@@ -178,7 +176,7 @@ class TestSubscribersRefreshOnce(unittest.TestCase):
         owner.add_moment_at_active_path([{"preset": "3x3", "cat": "Why1", "why": "x"}])
         self._settle(charts)
         charts._check_game_set_changed.assert_called_once()
-        charts._start_dropdown_worker.assert_called_once()
+        charts._refresh_logged_moments_state.assert_called_once()
         model.notify_chess_log_changed.assert_called_once()
 
     def test_clear_one_each(self):

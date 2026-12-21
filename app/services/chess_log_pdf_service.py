@@ -33,19 +33,14 @@ def default_chess_log_tags_pdf_filename(*, is_shallow_only: bool = False) -> str
     return f"CARA-ChessLog-{kind}-{ts}.pdf"
 
 
-def default_chess_log_report_pdf_filename(player_name: str = "") -> str:
+def default_chess_log_report_pdf_filename() -> str:
     ts = datetime.now().strftime("%Y-%m-%d-%H%M%S")
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in player_name)[:40]
-    return f"CARA-ChessLog-Report-{safe}-{ts}.pdf" if safe else f"CARA-ChessLog-Report-{ts}.pdf"
+    return f"CARA-ChessLog-Report-{ts}.pdf"
 
 
-def default_chess_log_narrative_pdf_filename(player_name: str = "") -> str:
+def default_chess_log_narrative_pdf_filename() -> str:
     ts = datetime.now().strftime("%Y-%m-%d-%H%M%S")
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in player_name)[:40]
-    return (
-        f"CARA-ChessLogNarrativeSummary-{safe}-{ts}.pdf" if safe
-        else f"CARA-ChessLogNarrativeSummary-{ts}.pdf"
-    )
+    return f"CARA-ChessLogNarrativeSummary-{ts}.pdf"
 
 
 class ChessLogPDFService(BasePDFReportService):
@@ -176,7 +171,6 @@ class ChessLogPDFService(BasePDFReportService):
     def export_report(
         self,
         path: Path,
-        player_name: str,
         source_label: str,
         narrative_text: str,
         shallow_rows: List[TagRowSnapshot],
@@ -199,15 +193,7 @@ class ChessLogPDFService(BasePDFReportService):
             self._page_number = 1
             self._draw_page_chrome(painter, content)
 
-            display_name = player_name or "Chess Log"
-            title = f"Chess Log — {display_name}"
-            y = self._draw_report_header(painter, content, title)
-            if player_name:
-                y = self._draw_text_line(
-                    painter, f"Player: {player_name}",
-                    content.left(), y, content.width(),
-                    self._font_body, self._muted,
-                )
+            y = self._draw_report_header(painter, content, "Chess Log")
             if source_label:
                 y = self._draw_text_line(
                     painter, f"Source: {source_label}",
@@ -282,7 +268,6 @@ class ChessLogPDFService(BasePDFReportService):
     def export_narrative_report(
         self,
         path: Path,
-        player_name: str,
         source_label: str,
         narrative_text: str,
         *,
@@ -305,12 +290,6 @@ class ChessLogPDFService(BasePDFReportService):
             self._draw_page_chrome(painter, content)
 
             y = self._draw_report_header(painter, content, "Chess Log — Narrative Summary")
-            if player_name:
-                y = self._draw_text_line(
-                    painter, f"Player: {player_name}",
-                    content.left(), y, content.width(),
-                    self._font_body, self._muted,
-                )
             if source_label:
                 y = self._draw_text_line(
                     painter, f"Source: {source_label}",

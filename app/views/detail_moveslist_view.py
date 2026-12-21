@@ -546,7 +546,29 @@ class DetailMovesListView(QWidget):
             self.config, move_number, san, is_white,
             existing_entries, self,
         )
-        if not entries:
+        if entries is None:  # Cancel
+            return
+        if not entries:  # OK with every answer blank
+            had_moment = any(e.get("preset") == "3x3" for e in existing_entries)
+            if not had_moment:
+                return  # new moment: nothing to log, nothing to ask
+            move_label = f"{move_number}. {san}" if is_white else f"{move_number}\u2026 {san}"
+            from app.views.dialogs.confirmation_dialog import ConfirmationDialog
+            from app.views.dialogs.message_dialog import MessageDialog
+            from app.services.progress_service import ProgressService
+            if not ConfirmationDialog.show_confirmation(
+                self.config, "Chess Log", f"Remove the logged moment on {move_label}?", self
+            ):
+                return
+            if self._chess_log_controller.remove_moment_at_active_path(self):
+                ProgressService.get_instance().set_status("Logged moment removed")
+            else:
+                MessageDialog.show_warning(
+                    self.config, "Chess Log",
+                    "The moment was NOT removed. Writing the change into the game failed, "
+                    "so the moment is unchanged.",
+                    self,
+                )
             return
 
         if not self._chess_log_controller.add_moment_at_active_path(entries, self):

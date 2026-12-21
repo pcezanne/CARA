@@ -148,6 +148,36 @@ class ChessLogController(QObject):
         self._write_store(game, id(game), new_data, notify=False)
         return self._save_single_game(game)
 
+    def remove_moment_at_active_path(self, parent_widget=None) -> bool:
+        """Remove the 3x3 moment at the active path and write that into the game.
+
+        Entries of other presets at the same path are kept; when nothing is left
+        at the path, the path key is deleted.  Callers ask the user to confirm first.
+
+        Returns:
+            False when there is no active game or the write failed (the cache is
+            then restored from the game).  True otherwise, including when there was
+            no 3x3 entry at the path (nothing is changed or written then).
+        """
+        game = self._game_controller.get_game_model().active_game
+        if game is None:
+            return False
+        if id(game) != self._cached_game_id:
+            self._load_into_cache(game)
+
+        path_key = encode_path(self._game_controller.get_game_model().get_active_path())
+        current = self._cached_paths_data.get(path_key, [])
+        if not any(e.get("preset") == ChessLogStorageService.PRESET for e in current):
+            return True
+        kept = [e for e in current if e.get("preset") != ChessLogStorageService.PRESET]
+        new_data = dict(self._cached_paths_data)
+        if kept:
+            new_data[path_key] = kept
+        else:
+            del new_data[path_key]
+        self._write_store(game, id(game), new_data, notify=False)
+        return self._save_single_game(game)
+
     def clear_tags_for_current_game(self) -> bool:
         """Remove all moments from the active game, including ones of other presets
         that are otherwise hidden, and write that into the game.

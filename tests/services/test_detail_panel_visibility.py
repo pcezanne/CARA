@@ -275,14 +275,12 @@ if _QT_AVAILABLE:
         mw._clear_chess_log_for_current_game = lambda: None
         mw._export_logged_moments_pdf = lambda: None
         mw._show_saved_shallow_logs = lambda: None
-        mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
         # set_menubar_themable_action_icon reads mw.config for icon tinting; empty
         # dict is fine — menu_icon_tint_rgb falls back to (200, 200, 200).
         mw.config = {}
 
         # Build the real Chess Log menu.  This sets clear_chess_log_action,
-        # export_logged_moments_pdf_action, show_saved_shallow_logs_action and
-        # highlight_chess_log_moves_action on mw.
+        # export_logged_moments_pdf_action, show_saved_shallow_logs_action.
         setup_chess_log_menu(mw, mw.menuBar())
 
         # F-key action (View menu would normally create this).
@@ -372,7 +370,6 @@ if _QT_AVAILABLE:
             self._hide()
             self.assertTrue(self.mw.clear_chess_log_action.isVisible())
             self.assertTrue(self.mw.export_logged_moments_pdf_action.isVisible())
-            self.assertTrue(self.mw.highlight_chess_log_moves_action.isVisible())
 
         # --- show-again tests ---
 

@@ -1583,14 +1583,6 @@ class MainWindow(QMainWindow):
                 self,
             )
 
-    def _on_highlight_chess_log_moves_toggled(self, checked: bool) -> None:
-        """Handle 'Highlight Logged Moments in Moves List' toggle."""
-        if not hasattr(self, '_settings_service') or self._settings_service is None:
-            return
-        self._settings_service.update_chess_log_settings({"highlight_chess_log_moves_in_list": checked})
-        if hasattr(self, 'detail_panel') and hasattr(self.detail_panel, 'moveslist_model'):
-            self.detail_panel.moveslist_model.set_highlight_chess_log_moves(checked)
-
     def _show_ai_model_settings(self) -> None:
         """Show the AI model settings dialog."""
         from app.views.dialogs.ai_model_settings_dialog import AIModelSettingsDialog
@@ -4673,9 +4665,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'highlight_annotated_moves_action'):
             self.highlight_annotated_moves_action.setChecked(highlight_annotated_moves)
 
-        # Chess Log moves list indicator: wire controller and load toggle state
-        chess_log_settings = settings.get("chess_log", {})
-        highlight_chess_log_moves = chess_log_settings.get("highlight_chess_log_moves_in_list", False)
+        # Chess Log moves list indicator: wire controller (always on)
         if hasattr(self, 'detail_panel') and hasattr(self.detail_panel, 'moveslist_model'):
             moveslist_model = self.detail_panel.moveslist_model
             chess_log_ctrl = self.controller.get_chess_log_controller() if self.controller else None
@@ -4686,9 +4676,6 @@ class MainWindow(QMainWindow):
                 moveslist_model.set_chess_log_icon_provider(ChessLogMomentIconProvider(self.config))
             except Exception:
                 pass
-            moveslist_model.set_highlight_chess_log_moves(highlight_chess_log_moves)
-        if hasattr(self, 'highlight_chess_log_moves_action'):
-            self.highlight_chess_log_moves_action.setChecked(highlight_chess_log_moves)
         
         # ===== BOARD MENU SETTINGS (in menu order) =====
         # Show Game Info

@@ -161,7 +161,6 @@ class TestChessLogSettingsHaveOneWritePath(unittest.TestCase):
                 if isinstance(node, ast.Attribute) and node.attr == "update_chess_log_settings":
                     callers.add(rel)
         self.assertEqual(callers, {
-            "app/main_window.py",                                   # highlight-in-list toggle
             _TAB_CTRL,                                           # Chess Log AI timeout
         })
 

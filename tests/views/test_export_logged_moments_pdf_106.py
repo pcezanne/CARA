@@ -96,7 +96,6 @@ class TestMenu(unittest.TestCase):
         for name in ("_clear_chess_log_for_current_game",
                      "_export_logged_moments_pdf", "_show_saved_shallow_logs"):
             setattr(mw, name, lambda *a, **k: None)
-        mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
         mw._apply_menu_styling = lambda menu: None
         mw.config = {}
         setup_chess_log_menu(mw, mw.menuBar())
@@ -113,7 +112,6 @@ class TestMenu(unittest.TestCase):
             "Clear Chess Log for current game",
             "Export Logged Moments to PDF…",
             "Show Shallow/Vague Logs",
-            "Highlight Logged Moments in Moves List",
         ])
         self.assertFalse(hasattr(mw, "show_all_chess_logs_action"))
         self.assertTrue(mw.export_logged_moments_pdf_action.shortcut().isEmpty())

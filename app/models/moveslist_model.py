@@ -220,7 +220,6 @@ class MovesListModel(QAbstractTableModel):
         self._annotation_model: Optional["AnnotationModel"] = None
         self._highlight_annotated_moves: bool = False
         self._chess_log_controller = None
-        self._highlight_chess_log_moves: bool = False
         self._chess_log_icon_provider = None
         # Initialize all columns as visible by default
         for col in range(self.columnCount()):
@@ -288,17 +287,6 @@ class MovesListModel(QAbstractTableModel):
         self._chess_log_controller = ctrl
         self._emit_all_rows_changed()
 
-    def set_highlight_chess_log_moves(self, on: bool) -> None:
-        """Enable/disable the per-move Chess Log 'logged moment' decoration.
-
-        When on, tagged plies get a themed SVG icon via Qt.DecorationRole
-        on COL_WHITE / COL_BLACK (drawn to the left of the move by the
-        default delegate). Never emoji.
-        """
-        if self._highlight_chess_log_moves != on:
-            self._highlight_chess_log_moves = on
-            self._emit_all_rows_changed()
-
     def set_chess_log_icon_provider(self, provider) -> None:
         """Install a themed-icon provider (see ChessLogMomentIconProvider).
 
@@ -311,12 +299,11 @@ class MovesListModel(QAbstractTableModel):
 
     def notify_chess_log_changed(self) -> None:
         """Refresh tag indicators after Chess Log entries are added, saved, or cleared."""
-        if self._highlight_chess_log_moves:
-            self._emit_all_rows_changed()
+        self._emit_all_rows_changed()
 
     def _is_ply_tagged(self, ply_index: int) -> bool:
         """Return True if the mainline ply has at least one Chess Log entry in memory."""
-        if not self._highlight_chess_log_moves or self._chess_log_controller is None:
+        if self._chess_log_controller is None:
             return False
         tags = self._chess_log_controller.get_tags_for_current_game()
         path_key = encode_path(mainline_path_for_ply(ply_index))

@@ -118,20 +118,6 @@ class TestDisplayRoleHasNoEmoji(unittest.TestCase):
         path_key = encode_path(mainline_path_for_ply(1))
         ctrl = _make_chess_log_ctrl(tagged_path_keys=[path_key])
         model.set_chess_log_controller(ctrl)
-        model.set_highlight_chess_log_moves(True)
-        text = model.data(model.index(0, MovesListModel.COL_WHITE))
-        self.assertEqual(text, "e4")
-        for ch in _FORBIDDEN_CHARS:
-            self.assertNotIn(ch, text or "")
-
-    def test_display_role_is_plain_text_when_toggle_off(self):
-        from app.models.moveslist_model import MovesListModel
-        from app.utils.pgn_variation_path import encode_path, mainline_path_for_ply
-        model = _make_model()
-        path_key = encode_path(mainline_path_for_ply(1))
-        ctrl = _make_chess_log_ctrl(tagged_path_keys=[path_key])
-        model.set_chess_log_controller(ctrl)
-        model.set_highlight_chess_log_moves(False)
         text = model.data(model.index(0, MovesListModel.COL_WHITE))
         self.assertEqual(text, "e4")
         for ch in _FORBIDDEN_CHARS:
@@ -142,7 +128,6 @@ class TestDisplayRoleHasNoEmoji(unittest.TestCase):
         model = _make_model()
         ctrl = _make_chess_log_ctrl(tagged_path_keys=[])
         model.set_chess_log_controller(ctrl)
-        model.set_highlight_chess_log_moves(True)
         text = model.data(model.index(0, MovesListModel.COL_WHITE))
         self.assertEqual(text, "e4")
         for ch in _FORBIDDEN_CHARS:
@@ -169,7 +154,6 @@ class TestDecorationRoleIcon(unittest.TestCase):
         from PyQt6.QtGui import QIcon
         from app.models.moveslist_model import MovesListModel
         model = self._tagged_white_model()
-        model.set_highlight_chess_log_moves(True)
         icon = model.data(
             model.index(0, MovesListModel.COL_WHITE),
             Qt.ItemDataRole.DecorationRole,
@@ -186,31 +170,17 @@ class TestDecorationRoleIcon(unittest.TestCase):
         ctrl = _make_chess_log_ctrl(tagged_path_keys=[])
         model.set_chess_log_controller(ctrl)
         model.set_chess_log_icon_provider(ChessLogMomentIconProvider(_dark_config()))
-        model.set_highlight_chess_log_moves(True)
         icon = model.data(
             model.index(0, MovesListModel.COL_WHITE),
             Qt.ItemDataRole.DecorationRole,
         )
         self.assertIsNone(icon)
 
-    def test_toggle_off_suppresses_icon_on_tagged_ply(self):
-        from PyQt6.QtCore import Qt
-        from app.models.moveslist_model import MovesListModel
-        model = self._tagged_white_model()
-        model.set_highlight_chess_log_moves(False)
-        for col in (MovesListModel.COL_WHITE, MovesListModel.COL_BLACK):
-            icon = model.data(
-                model.index(0, col),
-                Qt.ItemDataRole.DecorationRole,
-            )
-            self.assertIsNone(icon)
-
     def test_icon_has_selected_mode_pixmap(self):
         from PyQt6.QtCore import Qt
         from PyQt6.QtGui import QIcon
         from app.models.moveslist_model import MovesListModel
         model = self._tagged_white_model()
-        model.set_highlight_chess_log_moves(True)
         icon = model.data(
             model.index(0, MovesListModel.COL_WHITE),
             Qt.ItemDataRole.DecorationRole,
@@ -237,7 +207,6 @@ class TestIconProviderRebuildsOnThemeChange(unittest.TestCase):
         model = _make_model()
         path_key = encode_path(mainline_path_for_ply(1))
         model.set_chess_log_controller(_make_chess_log_ctrl(tagged_path_keys=[path_key]))
-        model.set_highlight_chess_log_moves(True)
 
         dark_provider = ChessLogMomentIconProvider(_dark_config())
         model.set_chess_log_icon_provider(dark_provider)
@@ -270,32 +239,42 @@ class TestIconProviderRebuildsOnThemeChange(unittest.TestCase):
         self.assertNotEqual(colors["normal"], colors["active"])
 
 
-class TestTogglePersistence(unittest.TestCase):
-    """Persistence round-trip — no Qt needed."""
+class TestAlwaysOn(unittest.TestCase):
+    """Logged moments are always highlighted: no toggle, no setting (#116)."""
 
-    def test_toggle_persists_via_update_chess_log_settings(self):
+    @unittest.skipUnless(_QT_OK, "Qt platform plugin unavailable in this environment")
+    def test_model_has_no_toggle_and_icon_shows_without_setup(self):
+        from PyQt6.QtCore import Qt
+        from app.models.moveslist_model import MovesListModel
+        from app.utils.chess_log_moment_icon import ChessLogMomentIconProvider
+        from app.utils.pgn_variation_path import encode_path, mainline_path_for_ply
+        model = _make_model()
+        self.assertFalse(hasattr(model, "set_highlight_chess_log_moves"))
+        path_key = encode_path(mainline_path_for_ply(1))
+        model.set_chess_log_controller(_make_chess_log_ctrl(tagged_path_keys=[path_key]))
+        model.set_chess_log_icon_provider(ChessLogMomentIconProvider(_dark_config()))
+        icon = model.data(model.index(0, MovesListModel.COL_WHITE), Qt.ItemDataRole.DecorationRole)
+        self.assertIsNotNone(icon)
+
+    def test_clear_logged_moments_calls_main_window_clear(self):
+        from types import SimpleNamespace
+        from app.views.detail_moveslist_view import DetailMovesListView
+        calls = []
+        win = SimpleNamespace(_clear_chess_log_for_current_game=lambda: calls.append(1))
+        fake = SimpleNamespace(window=lambda: win)
+        DetailMovesListView._on_clear_logged_moments(fake)
+        self.assertEqual(calls, [1])
+
+    def test_old_setting_key_is_ignored_on_load(self):
+        import json, tempfile
+        from pathlib import Path
         from app.services.user_settings_service import UserSettingsService
-        uss = MagicMock(spec=UserSettingsService)
-        uss.get_chess_log.return_value = {}
-
-        # Simulate the main_window handler persisting the toggle
-        checked = True
-        uss.update_chess_log_settings({"highlight_chess_log_moves_in_list": checked})
-        uss.update_chess_log_settings.assert_called_once_with(
-            {"highlight_chess_log_moves_in_list": True}
-        )
-
-    def test_toggle_loads_from_chess_log_settings(self):
-        uss = MagicMock()
-        uss.get_chess_log.return_value = {"highlight_chess_log_moves_in_list": True}
-        settings = {"chess_log": uss.get_chess_log()}
-        loaded = settings.get("chess_log", {}).get("highlight_chess_log_moves_in_list", False)
-        self.assertTrue(loaded)
-
-    def test_toggle_defaults_to_false_when_key_absent(self):
-        settings = {"chess_log": {}}
-        loaded = settings.get("chess_log", {}).get("highlight_chess_log_moves_in_list", False)
-        self.assertFalse(loaded)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "user_settings.json"
+            path.write_text(json.dumps({"chess_log": {"highlight_chess_log_moves_in_list": True}}))
+            svc = UserSettingsService(settings_path=path)
+            svc.load()
+            self.assertIsInstance(svc.get_chess_log(), dict)
 
 
 if __name__ == "__main__":

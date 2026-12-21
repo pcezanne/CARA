@@ -31,11 +31,3 @@ def setup_chess_log_menu(mw, menu_bar: QMenuBar) -> None:
     )
     mw.show_saved_shallow_logs_action.triggered.connect(mw._show_saved_shallow_logs)
     chess_log_menu.addAction(mw.show_saved_shallow_logs_action)
-
-    chess_log_menu.addSeparator()
-
-    mw.highlight_chess_log_moves_action = QAction("Highlight Logged Moments in Moves List", mw)
-    mw.highlight_chess_log_moves_action.setCheckable(True)
-    mw.highlight_chess_log_moves_action.setChecked(False)
-    mw.highlight_chess_log_moves_action.triggered.connect(mw._on_highlight_chess_log_moves_toggled)
-    chess_log_menu.addAction(mw.highlight_chess_log_moves_action)

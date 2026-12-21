@@ -596,6 +596,13 @@ class DetailMovesListView(QWidget):
         )
         dlg.exec()
 
+    def _on_clear_logged_moments(self) -> None:
+        """Clear Logged Moments: same action as Chess Log -> Clear Chess Log for current game."""
+        win = self.window()
+        clear = getattr(win, "_clear_chess_log_for_current_game", None)
+        if callable(clear):
+            clear()
+
     def _on_moves_table_context_menu(self, pos: QPoint) -> None:
         """Show context menu for copy actions at the cell under the cursor."""
         from app.views.style import StyleManager
@@ -675,6 +682,12 @@ class DetailMovesListView(QWidget):
         if not can_show:
             show_tags_action.setToolTip("No logged moments in this game.")
         show_tags_action.triggered.connect(self._on_show_tags)
+
+        clear_tags_action = menu.addAction("Clear Logged Moments")
+        clear_tags_action.setEnabled(can_show)
+        if not can_show:
+            clear_tags_action.setToolTip("No logged moments in this game.")
+        clear_tags_action.triggered.connect(self._on_clear_logged_moments)
 
         menu.addSeparator()
         menu.addAction("Copy Table as CSV (Visual Columns)").triggered.connect(self._copy_table_csv_visual)

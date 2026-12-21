@@ -62,7 +62,6 @@ class TestChessLogMenuLabels(unittest.TestCase):
         for name in ("_clear_chess_log_for_current_game",
                      "_export_logged_moments_pdf", "_show_saved_shallow_logs"):
             setattr(mw, name, lambda *a, **k: None)
-        mw._on_highlight_chess_log_moves_toggled = lambda checked=False: None
         mw._apply_menu_styling = lambda menu: None
         mw.config = {}
         setup_chess_log_menu(mw, mw.menuBar())
@@ -86,7 +85,7 @@ class TestChessLogMenuLabels(unittest.TestCase):
         )
         self.assertTrue(mw.export_logged_moments_pdf_action.shortcut().isEmpty())
         self.assertEqual(mw.show_saved_shallow_logs_action.text(), "Show Shallow/Vague Logs")
-        self.assertEqual(mw.highlight_chess_log_moves_action.text(), "Highlight Logged Moments in Moves List")
+        self.assertFalse(hasattr(mw, "highlight_chess_log_moves_action"))
 
     def test_tab_context_menu_labels(self):
         from PyQt6.QtWidgets import QWidget
@@ -106,6 +105,9 @@ class TestChessLogMenuLabels(unittest.TestCase):
         src = (_ROOT / "app" / "views" / "detail_moveslist_view.py").read_text(encoding="utf-8")
         self.assertIn('menu.addAction("Log this moment…")', src)
         self.assertIn('menu.addAction("Show Logged Moments")', src)
+        self.assertIn('menu.addAction("Clear Logged Moments")', src)
+        self.assertLess(src.index('menu.addAction("Show Logged Moments")'),
+                        src.index('menu.addAction("Clear Logged Moments")'))
 
 
 @requires_qt

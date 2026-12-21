@@ -2210,11 +2210,12 @@
                 <p><strong>Logging the same move again.</strong> Logging a move again replaces its answers at the move, so this is also how you change a logged moment from the Moves List.</p>
                 <p id="chess-log-how-many"><strong>How many moments.</strong> Aim for about three moments per game: enough to see a pattern, few enough that each one still stands out when you review the game later. That is why CARA asks for confirmation when a game already has three moments and you log a new move. The <strong>Chess Log — More than three moments?</strong> dialog appears before the Log this moment dialog opens and ends with "Add this moment anyway?"; choose <strong>Yes</strong> or <strong>No</strong>. Whichever you answer, CARA doesn't ask again for the rest of the session, nor again for that game once the game is saved.</p>
                 <p><strong>What OK does.</strong> The moment is written into the game at once and the database is marked as having unsaved changes (see <a href="#chess-log-saving">section 5.9.5</a>). If writing into the game fails, CARA says that the moment was <strong>not</strong> saved and you need to log it again. The <strong>Log</strong> column of the game table (see <a href="#game-table">section 4.4.2</a>) and the Moves List icon update immediately.</p>
-                <p><strong>Highlight in Moves List.</strong> <span class="menu-item">Chess Log → Highlight Logged Moments in Moves List</span> shows a small icon to the left of each logged move, in the Moves List's own colors. The setting is saved in your user settings.</p>
+                <p><strong>Highlight in Moves List.</strong> Every logged move shows a small icon to the left of the move in the Moves List, in the Moves List's own colors. There is no setting for this.</p>
 
                 <h5 id="chess-log-reviewing">5.9.4 Reviewing and editing logged moments</h5>
                 <p>Your logged moments stay editable: reread them, sharpen a note or change an answer whenever you like, one game at a time.</p>
                 <p><strong>One game.</strong> Right-click any move in the Moves List and choose <span class="menu-item">Show Logged Moments</span> to open the <strong>Logged Moments</strong> dialog. The item is unavailable, with the tooltip "No logged moments in this game.", when the game has none.</p>
+                <p><strong>Clear from the Moves List.</strong> Right-click any move and choose <span class="menu-item">Clear Logged Moments</span> to remove every logged moment from the current game. It asks "Remove all logged moments from the current game?" first, and does exactly what <span class="menu-item">Chess Log → Clear Chess Log for current game</span> does. The item is unavailable, with the tooltip "No logged moments in this game.", when the game has none.</p>
                 <p>The dialog shows one game, with a heading line above its rows (players, result, date, and number of moves). To get every game's moments in one file, use <span class="menu-item">Chess Log → Export Logged Moments to PDF…</span> (see <a href="#chess-log-menu">section 6.14.2</a>).</p>
                 <p><strong>In the dialog.</strong> Each row shows:</p>
                 <ul>
@@ -2798,7 +2799,7 @@
                 </ul>
                 <p>Toggle any column's visibility by selecting it from the appropriate submenu. Changes are applied immediately but are not persisted until you save the profile.<br>See <a href="#moves-list">section 4.5.1</a> for more information.</p>
 
-                <p><strong>Chess Log entries in the Moves List context menu:</strong> Right-clicking a move in the Moves List also offers <span class="menu-item">Log this moment…</span> (see <a href="#chess-log-logging">section 5.9.3</a>) and <span class="menu-item">Show Logged Moments</span> (see <a href="#chess-log-reviewing">section 5.9.4</a>). <span class="menu-item">Show Logged Moments</span> is unavailable when the game has no logged moments.</p>
+                <p><strong>Chess Log entries in the Moves List context menu:</strong> Right-clicking a move in the Moves List also offers <span class="menu-item">Log this moment…</span> (see <a href="#chess-log-logging">section 5.9.3</a>), <span class="menu-item">Show Logged Moments</span> and <span class="menu-item">Clear Logged Moments</span> (see <a href="#chess-log-reviewing">section 5.9.4</a>). Both are unavailable when the game has no logged moments.</p>
             </div>
 
             <!-- Game Analysis Menu -->
@@ -3084,8 +3085,6 @@
                 <h5>6.14.3 Show Shallow/Vague Logs</h5>
                 <p>Opens the saved Check Logs results for the active database without a new AI request.<br>See <a href="#chess-log-shallow-vague">section 5.9.8</a> for more information.</p>
 
-                <h5>6.14.4 Highlight Logged Moments in Moves List</h5>
-                <p>Toggles whether logged moves show a small icon to the left of the move in the Moves List. The setting is saved in your user settings.<br>See <a href="#chess-log-logging">section 5.9.3</a> for more information.</p>
 
             </div>
 
@@ -3586,7 +3585,7 @@
                     <li><strong>ai_models:</strong> AI model configurations for OpenAI and Anthropic providers</li>
                     <li><strong>ai_summary:</strong> AI Summary preferences</li>
                     <li><strong>annotations:</strong> Annotation color palette and font settings</li>
-                    <li><strong>chess_log:</strong> Chess Log preferences: <code>highlight_chess_log_moves_in_list</code> and <code>ai_timeout_seconds</code> (Chess Log's AI timeout)</li>
+                    <li><strong>chess_log:</strong> Chess Log preferences: <code>ai_timeout_seconds</code> (Chess Log's AI timeout)</li>
                 </ul>
                 
                 <h5>7.2.2 Manual Editing Considerations</h5>

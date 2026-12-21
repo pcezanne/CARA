@@ -80,8 +80,9 @@ Right-click a move in the Moves List → "Log this moment…". OK writes the mom
 5. --- separator ---
 6. Log this moment…
 7. **Show Logged Moments** — opens `ShowTagsDialog` scoped to the current game, sorted by ply ascending. Enabled iff the game has at least one logged entry. Disabled with tooltip "No logged moments in this game." when the game has zero moments.
-8. --- separator ---
-9. Copy Table as CSV / TSV (4 actions)
+8. **Clear Logged Moments** — calls `MainWindow._clear_chess_log_for_current_game` (same confirmation, status and failure warning as Chess Log → Clear Chess Log for current game; no second copy of the logic). Same enabled rule and tooltip as Show Logged Moments.
+9. --- separator ---
+10. Copy Table as CSV / TSV (4 actions)
 
 ### Show Logged Moments dialog
 
@@ -127,7 +128,7 @@ Differences from a live Check Logs run: window title is "Shallow/Vague Logs"; `c
 
 ### Moves List highlight
 
-Chess Log menu → "Highlight Logged Moments in Moves List" (checkable toggle): when on, moves that have at least one logged entry in the current game's in-memory cache render a themed "logged moment" icon (`app/resources/icons/chess_log_moment.svg`) to the **left** of the move text in the Moves List. Returned via `Qt.DecorationRole` on `COL_WHITE` / `COL_BLACK`; Qt's default delegate handles the left-of-text placement — no custom delegate. Tinting follows the Moves List's own theme colors (normal move-text color on regular rows; `active_move.text_color` on the current-move row; `selection_text_color` via the icon's `QIcon.Mode.Selected` pixmap when a row is selected), rebuilt from `ChessLogMomentIconProvider` on each theme change. The state is persisted to `user_settings.json` under `chess_log_settings.highlight_chess_log_moves_in_list` and restored on startup. The highlight is applied by `MovesListModel.set_highlight_chess_log_moves` and refreshed automatically via `notify_chess_log_changed` whenever Chess Log entries are added, saved, or cleared.
+Always on (no menu item, no setting; an old `highlight_chess_log_moves_in_list` key in `user_settings.json` is ignored): moves that have at least one logged entry in the current game's in-memory cache render a themed "logged moment" icon (`app/resources/icons/chess_log_moment.svg`) to the **left** of the move text in the Moves List. Returned via `Qt.DecorationRole` on `COL_WHITE` / `COL_BLACK`; Qt's default delegate handles the left-of-text placement — no custom delegate. Tinting follows the Moves List's own theme colors (normal move-text color on regular rows; `active_move.text_color` on the current-move row; `selection_text_color` via the icon's `QIcon.Mode.Selected` pixmap when a row is selected), rebuilt from `ChessLogMomentIconProvider` on each theme change. The highlight is refreshed automatically via `notify_chess_log_changed` whenever Chess Log entries are added, saved, or cleared.
 
 **No emoji on Chess Log surfaces.** All Chess Log indicators that would otherwise be pictographic characters ship as themed SVGs loaded through `app/utils/themed_icon.py`, so they recolor with the active theme and render identically across platforms.
 

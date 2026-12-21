@@ -153,9 +153,16 @@ class TestScrollbarStyling(unittest.TestCase):
             self.assertIn(edit, called_widgets)
 
     def test_3x3_edit_min_height_from_config(self):
+        from app.views.dialogs.moment_dialog import MomentDialog
         dlg = _make()
         for _, edit in dlg._threexthree_edits:
-            self.assertEqual(edit.minimumHeight(), dlg._three_by_three_edit_min_height)
+            computed = (
+                dlg._three_by_three_visible_lines * edit.fontMetrics().lineSpacing()
+                + 2 * int(edit.document().documentMargin())
+                + 2 * MomentDialog._TEXTEDIT_PADDING_VERTICAL
+                + 2 * int(dlg._input_border_width)
+            )
+            self.assertEqual(edit.minimumHeight(), max(dlg._three_by_three_edit_min_height, computed))
 
 
 @requires_qt

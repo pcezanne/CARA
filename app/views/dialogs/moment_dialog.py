@@ -31,6 +31,8 @@ class MomentDialog(QDialog):
     blanks.  All entries for a single dialog submission belong to one moment in the 3-cap.
     """
 
+    _TEXTEDIT_PADDING_VERTICAL = 6  # vertical half of padding=[8, 6] in _textedit_stylesheet
+
     _3X3_PROMPTS: List[tuple[str, str]] = list(_3X3_PROMPTS_DICT.items())
 
     def __init__(
@@ -80,6 +82,7 @@ class MomentDialog(QDialog):
         self._layout_margins = dc.get("layout", {}).get("margins", [18, 16, 18, 16])
         self._layout_spacing = dc.get("layout", {}).get("spacing", 10)
         self._three_by_three_edit_min_height = dc.get("three_by_three", {}).get("edit_minimum_height", 50)
+        self._three_by_three_visible_lines = int(dc.get("three_by_three", {}).get("edit_visible_lines", 2))
 
         try:
             from app.utils.font_utils import resolve_font_family, scale_font_size
@@ -167,8 +170,29 @@ class MomentDialog(QDialog):
                 self._input_border_rgb,
                 le_ss,
             )
+            edit.setMinimumHeight(max(
+                self._three_by_three_edit_min_height,
+                self._edit_height_for_lines(edit, self._three_by_three_visible_lines),
+            ))
             layout.addWidget(edit, 1)
             self._threexthree_edits.append((key, edit))
+
+    def _edit_height_for_lines(self, edit: QTextEdit, lines: int) -> int:
+        """Height an answer box needs to show ``lines`` full lines without clipping.
+
+        Lines + the document margin on both sides + the stylesheet's vertical padding
+        (``padding=[horizontal, vertical]``, see ``_textedit_stylesheet``) + the border
+        on both sides.
+        """
+        edit.ensurePolished()
+        line_spacing = edit.fontMetrics().lineSpacing()
+        margin = int(edit.document().documentMargin())
+        return (
+            lines * line_spacing
+            + 2 * margin
+            + 2 * self._TEXTEDIT_PADDING_VERTICAL
+            + 2 * int(self._input_border_width)
+        )
 
     def _prefill_existing_entries(self) -> None:
         why_map = {e["cat"]: e.get("why", "") for e in self._existing_entries if e.get("preset") == "3x3"}
@@ -187,7 +211,7 @@ class MomentDialog(QDialog):
             self._input_focus_border_rgb,
             border_width=self._input_border_width,
             border_radius=3,
-            padding=[8, 6],
+            padding=[8, self._TEXTEDIT_PADDING_VERTICAL],
             hover_border_offset=self._input_hover_border_offset,
             disabled_brightness_factor=self._input_disabled_factor,
         )
@@ -245,7 +269,11 @@ class MomentDialog(QDialog):
         existing_entries: Optional[List[Dict[str, Any]]] = None,
         parent=None,
     ) -> Optional[List[Dict[str, Any]]]:
-        """Show the dialog. Returns a list of entries on OK, None on cancel."""
+        """Show the dialog.
+
+        Returns None on Cancel, a list of entries on OK; an empty list means OK
+        with every answer blank.
+        """
         dlg = MomentDialog(
             config, move_number, san, is_white,
             existing_entries, parent,

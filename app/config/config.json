@@ -851,7 +851,10 @@
       },
       "moment": {
         "title": "Log this moment",
-        "width": 500
+        "width": 500,
+        "three_by_three": {
+          "edit_visible_lines": 2
+        }
       },
       "show_tags": {
         "button_save": "Save",

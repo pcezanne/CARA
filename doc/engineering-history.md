@@ -18,7 +18,7 @@ A private `_BusySpinner` class existed inside `bulk_operations_dialog.py`. It wa
 
 ## Shared chart helpers — extracted from `detail_player_stats_view.py`
 
-`smooth_polyline_path`, `ordinal_to_chart_x`, `calendar_axis_ticks`, `GapCompressedTimeLayout`, and related helpers were originally private to `detail_player_stats_view.py`. They were extracted to `app/views/widgets/_chart_layout_helpers.py` when Chess Log Charts was added, so both chart tabs could share them without duplication. If you encounter an old import path pointing into `detail_player_stats_view`, update it.
+`smooth_polyline_path`, `ordinal_to_chart_x`, `calendar_axis_ticks`, `GapCompressedTimeLayout`, and related helpers were originally private to `detail_player_stats_view.py`. They were extracted to `app/views/widgets/_chart_layout_helpers.py` when Chess Log Charts was added, so both chart tabs could share them without duplication. Undone in January 2027: #108 removed the Chess Log charts, so the helpers went back into `detail_player_stats_view.py` and the shared file was deleted.
 
 ---
 
